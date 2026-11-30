@@ -5,6 +5,25 @@ AI 黑板应用：灵感碰撞 / 草稿 / 演算。
 - **模式2**：无限拼接黑板——平移 + 捏合缩放
 - **模式3**：AI 实时参与——管线已通（Mock 传输），正式接模型时换 transport 即可
 
+## 交互（v0.2）
+
+工具浮层（顶部菜单栏 + 粉笔盒）**初始不可见**：
+
+- **双指轻点**呼出/隐藏：两指同落（间隔 ≤150ms）· 每指位移 <10pt · 快速抬起（≤300ms）
+- 5 秒无操作 → ~260ms 淡出；任何指针活动（书写 / 点工具按钮 / 导航）都会推迟淡出
+- web/桌面：**右键** 呼出/隐藏；`?ui=1` 强制呼出（自动化验收用）
+
+| 模式 | 书写 | 双指拖动 | 双指捏合 | 双指轻点 |
+|---|---|---|---|---|
+| 板组 | 单指 / Pencil | 切换黑板 | — | 呼出工具 |
+| 无限画布 | 单指 / Pencil | 平移 | 缩放 | 呼出工具 |
+
+- 导航（切板/平移/缩放）在任一指位移超过 ~12pt 后才**武装**，武装瞬间以当前位置为
+  基线——**画布零跳动**；双指轻点期间画布完全不动（不满足轻点条件也不会误导航）
+- 笔书写时手掌触摸全部忽略（手掌防误触）；首笔 <16px 时落第二指 → 弃笔转双指
+- 粉笔盒 = 7 支预设粉笔（颜色 × 粗细）+ 刷子；顶部菜单 = 项目 · 模式切换 · 撤销 ·
+  清板 · 基准 · 设置（项目/设置为诚实占位页，随持久化落地）
+
 ## 解耦架构（本次的核心设计）
 
 ```
@@ -55,6 +74,7 @@ flutter test                 # 引擎/文档/相机/AI 机制单测
 ```
 
 web 预览查询参数（自动化验收）：
+- `?ui=1` 强制呼出工具浮层
 - `?mode=infinite` 进入无限画布（预置三簇涂鸦 + 适配缩放）
 - `?bench=1` / `?bench=2` 跑模式1/模式2渲染基准
 - `?ai=1` 1.5 秒后自动触发 AI 圈注（Mock）
@@ -73,8 +93,13 @@ lib/infinite/chunk_cache.dart     分块栅格缓存（LRU/预算/失效）
 lib/infinite/infinite_engine.dart 模式2引擎（编辑转发+缓存失效）
 lib/infinite/infinite_view.dart   模式2视图（手势机+双 painter）
 lib/ai/ai_collaborator.dart       模式3协议/传输/AI 协作者
-lib/ui/…                           壳：home / chalk_tray / board_page / painter / bench
-test/…                             engine / document / camera / ai / chunk 机制测试
+lib/ui/studio_mode.dart           模式枚举
+lib/ui/overlay_controller.dart    工具浮层可见性（5 秒无操作淡出）
+lib/ui/top_bar.dart               顶部菜单栏
+lib/ui/chalk_tray.dart            粉笔盒（7 预设 + 刷子）
+lib/ui/pages/…                    项目列表 / 设置（占位页）
+lib/ui/…                          壳：home / board_page / painter / bench
+test/…                             engine / document / camera / ai / chunk / overlay 测试
 ```
 
 ## 已知边界（诚实清单）
@@ -84,5 +109,5 @@ test/…                             engine / document / camera / ai / chunk 机
   暂不重铺纹理）；<0.15× 有 chunk 数保护
 - AI 写入与用户执笔的并发互斥简化为"AI 等笔"（40ms 轮询）
 - Mock 传输只做圈注演示；`HttpAiTransport` 留桩，正式轮接多模态模型
-- 无持久化（`snapshot()` 口径已定，随时可接文件/后端）
-- 双指翻板在 web 鼠标环境不可用（板码点代替）；无限模式 web 用滚轮缩放
+- 无持久化（`snapshot()` 口径已定，随时可接文件/后端）；项目/设置为占位页
+- 双指翻板在 web 鼠标环境不可用（右键呼出工具 + 滚轮缩放代替）

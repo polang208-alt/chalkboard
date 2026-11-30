@@ -14,7 +14,15 @@ class InfiniteView extends StatefulWidget {
   final InfiniteEngine engine;
   final StrokeStyle style; // 当前工具样式（壳层持有，切换工具由壳层重建传入）
 
-  const InfiniteView({super.key, required this.engine, required this.style});
+  /// 双指轻点（呼出/隐藏工具浮层）。web/桌面等价手势是右键。
+  final VoidCallback? onTwoFingerTap;
+
+  const InfiniteView({
+    super.key,
+    required this.engine,
+    required this.style,
+    this.onTwoFingerTap,
+  });
 
   @override
   State<InfiniteView> createState() => _InfiniteViewState();
@@ -23,11 +31,13 @@ class InfiniteView extends StatefulWidget {
 class _PtrTrack {
   final PointerDeviceKind kind;
   ui.Offset pos;
-  _PtrTrack(this.kind, this.pos);
+  final ui.Offset downPos;
+  final Duration downStamp; // 事件时间戳（单调）
+  _PtrTrack(this.kind, this.pos, this.downPos, this.downStamp);
 }
 
 class _InfiniteViewState extends State<InfiniteView> {
-  // 指针状态机：单指/笔=书写；双指=平移+捏合缩放；笔书写时手掌=忽略。
+  // 指针状态机：单指/笔=书写；双指拖动=平移；双指捏合=缩放；双指轻点=呼出工具。
   // 与模式1的翻页手势机平行存在，互不共享状态（解耦规则①）。
   final Map<int, _PtrTrack> _pointers = {};
   bool _navigating = false;
@@ -36,8 +46,22 @@ class _InfiniteViewState extends State<InfiniteView> {
   double _navStartScale = 1;
   int? _strokePtr;
 
+  // 双指轻点判定：两指同落（间隔 ≤150ms）· 每指位移 <10pt · 第二指落到全抬 ≤300ms。
+  // 期间画布完全不动；导航（平移/缩放）在任一指位移 >12pt 后才武装，
+  // 武装瞬间以当前 centroid/span 为基线——画布零跳动。
+  bool _tapPair = false;
+  Duration? _tapSecondDown;
+  final List<double> _tapMoves = [];
+
+  static const double _tapMaxMove = 10.0;
+  static const double _navArmThreshold = 12.0;
+  static const int _tapMaxGapMs = 150;
+  static const int _tapMaxDurationMs = 300;
+
   int get _touchCount =>
       _pointers.values.where((p) => p.kind == PointerDeviceKind.touch).length;
+  bool get _stylusBusy =>
+      _pointers.values.any((p) => p.kind == PointerDeviceKind.stylus);
 
   double _pressureOf(PointerEvent e) {
     if (e.kind == PointerDeviceKind.stylus) {
@@ -57,27 +81,51 @@ class _InfiniteViewState extends State<InfiniteView> {
   }
 
   void _onDown(PointerDownEvent e) {
-    _pointers[e.pointer] = _PtrTrack(e.kind, e.position);
+    _pointers[e.pointer] = _PtrTrack(e.kind, e.position, e.position, e.timeStamp);
 
-    if (e.kind == PointerDeviceKind.stylus || e.kind == PointerDeviceKind.mouse) {
+    if (e.kind == PointerDeviceKind.mouse) {
+      if ((e.buttons & kSecondaryButton) != 0) {
+        widget.onTwoFingerTap?.call(); // 桌面/web：右键呼出/隐藏工具
+        return;
+      }
+      if (!_navigating && _strokePtr == null) _begin(e);
+      return;
+    }
+    if (e.kind == PointerDeviceKind.stylus) {
       if (!_navigating && _strokePtr == null) _begin(e);
       return;
     }
     if (e.kind != PointerDeviceKind.touch) return;
-    if (_navigating) return; // 导航中加指：只更新 centroid/span
+    if (_navigating || _stylusBusy) return; // 导航中加指 / 笔在写时手掌=忽略
 
-    if (_touchCount == 1) {
+    final touches = _touchCount;
+    if (touches == 1) {
       if (_strokePtr == null) _begin(e);
-    } else if (_touchCount >= 2) {
-      // 第二根手指落下：首笔刚起步（<16px）视为想导航，弃笔转导航；
-      // 已在认真书写则当手掌误触，忽略。
-      final doc = widget.engine.doc;
-      final tentative = _strokePtr != null && doc.activeLen < 16.0;
-      if (tentative) {
-        doc.cancelActive();
-        _strokePtr = null;
+    } else if (touches == 2) {
+      if (_strokePtr != null) {
+        // 第二指落下：首笔刚起步（<16px）→ 弃笔转双指；已在认真书写 → 手掌，忽略
+        final doc = widget.engine.doc;
+        if (doc.activeLen < 16.0) {
+          doc.cancelActive();
+          _strokePtr = null;
+        } else {
+          return;
+        }
       }
-      if (_strokePtr == null) _startNav();
+      if (_strokePtr == null) {
+        // 双指候选：可能是轻点（呼出工具）或拖动/捏合（导航），先不动画布
+        final stamps = _pointers.values
+            .where((p) => p.kind == PointerDeviceKind.touch)
+            .map((p) => p.downStamp)
+            .toList()
+          ..sort();
+        _tapPair = stamps.length == 2 &&
+            (stamps.last - stamps.first).inMilliseconds <= _tapMaxGapMs;
+        _tapSecondDown = e.timeStamp;
+        _tapMoves.clear();
+      }
+    } else {
+      _tapPair = false; // 第三指：取消轻点判定
     }
   }
 
@@ -102,6 +150,7 @@ class _InfiniteViewState extends State<InfiniteView> {
   }
 
   void _startNav() {
+    _tapPair = false;
     _navigating = true;
     _navLastCentroid = _touchCentroid();
     _navStartSpan = math.max(_touchSpan(), 40);
@@ -129,16 +178,45 @@ class _InfiniteViewState extends State<InfiniteView> {
         widget.engine.camera.toWorld(e.position),
         _pressureOf(e),
       );
+      return;
+    }
+    if (_strokePtr != null) return; // 手掌移动
+
+    // 双指候选期：位移超阈值才武装导航（此刻为基线，画布零跳动）
+    if (_touchCount >= 2) {
+      var maxMove = 0.0;
+      for (final p in _pointers.values) {
+        if (p.kind != PointerDeviceKind.touch) continue;
+        final d = (p.pos - p.downPos).distance;
+        if (d > maxMove) maxMove = d;
+      }
+      if (maxMove > _navArmThreshold) _startNav();
     }
   }
 
   void _onUp(PointerEvent e) {
-    _pointers.remove(e.pointer);
+    final t = _pointers.remove(e.pointer);
     if (e.pointer == _strokePtr) {
       widget.engine.endStroke();
       _strokePtr = null;
     }
     if (_navigating && _touchCount < 2) _navigating = false;
+
+    // 双指轻点判定：全部抬起时核对时长与位移
+    if (_tapPair && t != null && t.kind == PointerDeviceKind.touch) {
+      _tapMoves.add((e.position - t.downPos).distance);
+      if (_touchCount == 0) {
+        final second = _tapSecondDown;
+        final durMs = second == null
+            ? _tapMaxDurationMs + 1
+            : (e.timeStamp - second).inMilliseconds;
+        if (durMs <= _tapMaxDurationMs && _tapMoves.every((d) => d < _tapMaxMove)) {
+          widget.onTwoFingerTap?.call();
+        }
+        _tapPair = false;
+        _tapMoves.clear();
+      }
+    }
   }
 
   void _onSignal(PointerSignalEvent e) {
@@ -152,7 +230,8 @@ class _InfiniteViewState extends State<InfiniteView> {
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(builder: (context, cons) {
-      widget.engine.setViewport(cons.biggest, math.min(MediaQuery.devicePixelRatioOf(context), 2.0));
+      widget.engine.setViewport(
+          cons.biggest, math.min(MediaQuery.devicePixelRatioOf(context), 2.0));
       return Listener(
         behavior: HitTestBehavior.opaque,
         onPointerDown: _onDown,
@@ -168,8 +247,8 @@ class _InfiniteViewState extends State<InfiniteView> {
                 child: RepaintBoundary(
                   child: ListenableBuilder(
                     listenable: widget.engine,
-                    builder: (_, __) =>
-                        CustomPaint(painter: InfiniteBackgroundPainter(widget.engine)),
+                    builder: (_, __) => CustomPaint(
+                        painter: InfiniteBackgroundPainter(widget.engine)),
                   ),
                 ),
               ),
@@ -178,8 +257,8 @@ class _InfiniteViewState extends State<InfiniteView> {
                 child: RepaintBoundary(
                   child: ListenableBuilder(
                     listenable: widget.engine,
-                    builder: (_, __) =>
-                        CustomPaint(painter: InfiniteContentPainter(widget.engine)),
+                    builder: (_, __) => CustomPaint(
+                        painter: InfiniteContentPainter(widget.engine)),
                   ),
                 ),
               ),
@@ -206,7 +285,8 @@ class InfiniteBackgroundPainter extends CustomPainter {
     final paint = Paint()..filterQuality = ui.FilterQuality.none;
     for (var x = (vw.left / 128).floor() * 128; x < vw.right; x += 128) {
       for (var y = (vw.top / 128).floor() * 128; y < vw.bottom; y += 128) {
-        final dst = cam.worldToScreen(ui.Rect.fromLTWH(x.toDouble(), y.toDouble(), 128, 128));
+        final dst = cam.worldToScreen(
+            ui.Rect.fromLTWH(x.toDouble(), y.toDouble(), 128, 128));
         canvas.drawImageRect(tex, src, dst, paint);
       }
     }
