@@ -161,13 +161,24 @@ ui.Rect _bounds(List<StrokePoint> pts) {
 }
 
 /// 首尾相接的段不算（那是闭合圈，不是 ×）。
+/// 交点需在中部：两支弧长均 > 20% 周长——箭头的回钩会贴到主干上形成
+/// "末端自交"，那种交点两支不平衡，不当 ×。
 ui.Offset? _selfIntersection(List<StrokePoint> pts) {
+  final cum = <double>[0.0];
+  for (var i = 0; i + 1 < pts.length; i++) {
+    cum.add(cum.last + (pts[i + 1].pos - pts[i].pos).distance);
+  }
+  final total = cum.last;
   for (var i = 0; i + 2 < pts.length; i++) {
     for (var j = i + 2; j + 1 < pts.length; j++) {
       if (i == 0 && j == pts.length - 2) continue;
       final p = _segIntersect(
         pts[i].pos, pts[i + 1].pos, pts[j].pos, pts[j + 1].pos);
-      if (p != null) return p;
+      if (p != null) {
+        final before = cum[i];
+        final after = total - cum[j + 1];
+        if (before > total * 0.2 && after > total * 0.2) return p;
+      }
     }
   }
   return null;
