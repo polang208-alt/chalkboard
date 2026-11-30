@@ -54,7 +54,8 @@ class InfiniteEngine extends ChangeNotifier {
   void extendStroke(ui.Offset worldP, double pressure) =>
       doc.extendStroke(worldP, pressure);
 
-  void endStroke() => doc.endStroke();
+  /// 返回提交的粉笔笔画；板擦手势（矢量擦除）返回 null。
+  Stroke? endStroke() => doc.endStroke();
 
   void cancelActive() => doc.cancelActive();
 

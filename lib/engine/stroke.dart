@@ -9,6 +9,11 @@ class StrokePoint {
 
 enum Tool { chalk, eraser }
 
+/// 笔画作者：人类粉笔 / AI 执笔。
+/// 模式3 用它区分「谁写的」——AI 看板时排除自己上一轮的输出（防自指回路），
+/// UI 也可据此给 AI 笔画不同视觉语义（一键清除等）。
+enum StrokeAuthor { human, ai }
+
 /// 笔迹风格：粉笔 / 板擦共用同一渲染管线。
 class StrokeStyle {
   final ui.Color color;
@@ -38,5 +43,7 @@ class Stroke {
   final List<StrokePoint> points;
   /// true = 无硬件压力（手指/鼠标），用速度模拟；false = 使用真实压感（Apple Pencil）。
   final bool simulatedPressure;
-  Stroke(this.style, this.points, this.simulatedPressure);
+  final StrokeAuthor author;
+  Stroke(this.style, this.points, this.simulatedPressure,
+      {this.author = StrokeAuthor.human});
 }

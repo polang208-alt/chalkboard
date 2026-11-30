@@ -78,7 +78,8 @@ class BoardEngine extends ChangeNotifier {
   void extendStroke(ui.Offset p, double pressure) =>
       doc.extendStroke(p, pressure);
 
-  void endStroke() => doc.endStroke();
+  /// 返回提交的粉笔笔画；板擦手势（矢量擦除）返回 null。
+  Stroke? endStroke() => doc.endStroke();
 
   void cancelActive() => doc.cancelActive();
 

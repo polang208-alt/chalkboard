@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../ai/ai_collaborator.dart';
+import '../ai/mark_gesture.dart';
 import '../document/board_document.dart';
 import '../engine/board_engine.dart';
 import '../engine/stroke.dart';
@@ -52,6 +54,11 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   final OverlayController _overlay = OverlayController();
   bool _hintVisible = true;
   Timer? _hintTimer;
+  String _hintText = '双指轻点呼出工具（web：右键）';
+
+  // ---- 模式3：标记模式（v0.3） ----
+  /// true = 待用户画指令标记（圈 / ? / → / ×）；下一笔提交时交给分类器。
+  bool _aiArmed = false;
 
   /// 粉笔盒预设：7 支（颜色 × 粗细）。
   static const List<StrokeStyle> _chalkPresets = [
@@ -123,8 +130,12 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         if (mounted) _runBench();
       }
       if (qp['ai'] == '1') {
-        await Future<void>.delayed(const Duration(milliseconds: 1500));
-        if (mounted) _assist();
+        // v0.3 自动化验收：arm 后自动注入一个圈标记，走完整 识别→AI 流程。
+        await Future<void>.delayed(const Duration(milliseconds: 900));
+        if (!mounted) return;
+        setState(() => _aiArmed = true);
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+        if (mounted) _injectCircleMark();
       }
     });
   }
@@ -297,8 +308,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   void _onUp(PointerEvent e) {
     final t = _pointers.remove(e.pointer);
     if (e.pointer == _strokePtr) {
-      _engines[_page].endStroke();
+      final committed = _engines[_page].endStroke();
       _strokePtr = null;
+      if (committed != null) _afterHumanStroke(committed);
     }
     if (_flipping && _touchCount < 2) _settleFlip();
 
@@ -311,7 +323,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
             ? _tapMaxDurationMs + 1
             : (e.timeStamp - second).inMilliseconds;
         if (durMs <= _tapMaxDurationMs && _tapMoves.every((d) => d < _tapMaxMove)) {
-          _overlay.toggle();
+          _onTwoFingerTapAction();
         }
         _tapPair = false;
         _tapMoves.clear();
@@ -391,7 +403,92 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     }
   }
 
-  Future<void> _assist() => _ai.assist(_activeDoc);
+  Future<void> _assist({MarkGesture? mark}) =>
+      _ai.assist(_activeDoc, mark: mark, prompt: mark == null ? '帮我看看这块板子' : '标记指令：${mark.kind.name}');
+
+  /// 无限模式笔画提交回调（InfiniteView 不携带 stroke，取文档末笔）。
+  void _afterInfiniteStroke() {
+    final doc = _infinite.doc;
+    if (doc.strokes.isEmpty) return;
+    _afterHumanStroke(doc.strokes.last);
+  }
+
+  // ================= 模式3：标记模式（v0.3） =================
+
+  /// AI 按钮：点击 = 进入/退出标记待命态。
+  void _toggleAiArm() {
+    if (_ai.busy) return;
+    if (_aiArmed) {
+      setState(() => _aiArmed = false);
+      _flashHint('已取消标记', hold: const Duration(seconds: 2));
+    } else {
+      setState(() => _aiArmed = true);
+      _flashHint('画一个标记：圈住内容 / ? / → / ×（双指轻点取消）',
+          hold: const Duration(seconds: 8));
+    }
+  }
+
+  /// 双指轻点：armed 态优先取消标记模式；否则呼出/隐藏工具。
+  void _onTwoFingerTapAction() {
+    if (_aiArmed) {
+      setState(() => _aiArmed = false);
+      _flashHint('已取消标记', hold: const Duration(seconds: 2));
+    } else {
+      _overlay.toggle();
+    }
+  }
+
+  /// 人类笔画提交后（两模式共用）：armed 态下尝试解释为指令标记。
+  void _afterHumanStroke(Stroke committed) {
+    if (!_aiArmed) return;
+    if (committed.author != StrokeAuthor.human) return;
+    final mark = classifyMark(committed);
+    if (mark == null) {
+      _flashHint('未识别的标记 — 试试：圈 / ? / → / ×（双指轻点取消）',
+          hold: const Duration(seconds: 3));
+      return;
+    }
+    setState(() => _aiArmed = false);
+    _flashHint('已识别：${_markName(mark.kind)} → AI 思考中…',
+        hold: const Duration(seconds: 3));
+    _assist(mark: mark);
+  }
+
+  String _markName(MarkKind k) => switch (k) {
+        MarkKind.circle => '圈（问这个）',
+        MarkKind.question => '？（校验）',
+        MarkKind.arrow => '→（继续）',
+        MarkKind.cross => '×（换方案）',
+      };
+
+  /// 自动化验收（?ai=1）：模拟人类在内容中部画一个圈，走完整识别→AI 流程。
+  void _injectCircleMark() {
+    final doc = _activeDoc;
+    final b = doc.contentBounds ??
+        Rect.fromCenter(center: const Offset(200, 400), width: 260, height: 260);
+    final c = b.center;
+    final r = math.max(b.width, b.height) * 0.62;
+    const style = StrokeStyle(color: Color(0xFFF6F1E4), size: 6);
+    doc.beginStroke(c + Offset(r, 0), .5, style, simulatedPressure: true);
+    for (var i = 1; i <= 26; i++) {
+      final a = i / 26 * 2 * math.pi;
+      doc.extendStroke(c + Offset(r * math.cos(a), r * math.sin(a)), .5);
+    }
+    final committed = doc.endStroke();
+    if (committed != null) _afterHumanStroke(committed);
+  }
+
+  void _flashHint(String text, {Duration hold = const Duration(seconds: 4)}) {
+    if (!mounted) return;
+    setState(() {
+      _hintText = text;
+      _hintVisible = true;
+    });
+    _hintTimer?.cancel();
+    _hintTimer = Timer(hold, () {
+      if (mounted) setState(() => _hintVisible = false);
+    });
+  }
 
   // ================= build =================
 
@@ -414,7 +511,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         : InfiniteView(
             engine: _infinite,
             style: _style,
-            onTwoFingerTap: _overlay.toggle,
+            onTwoFingerTap: _onTwoFingerTapAction,
+            onHumanStrokeEnded: _afterInfiniteStroke,
           );
 
     return Scaffold(
@@ -484,6 +582,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                                 zoomPercent: _infinite.zoomPercent,
                                 onZoomFit: _infinite.zoomToFit,
                                 aiPhase: _ai.phase,
+                                aiArmed: _aiArmed,
                                 onPickChalk: (i) => setState(() {
                                   _chalk = i;
                                   _tool = Tool.chalk;
@@ -492,7 +591,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                                   () => _tool =
                                       _tool == Tool.eraser ? Tool.chalk : Tool.eraser,
                                 ),
-                                onAssist: _assist,
+                                onAssist: _toggleAiArm,
                                 onAddBoard: _addBoard,
                                 onJumpBoard: _jumpBoard,
                               ),
@@ -588,8 +687,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
               color: Colors.black54,
               borderRadius: BorderRadius.circular(10),
             ),
-            child: const Text('双指轻点呼出工具（web：右键）',
-                style: TextStyle(color: Colors.white70, fontSize: 11.5)),
+            child: Text(_hintText,
+                style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
           ),
         ),
       ),

@@ -64,8 +64,11 @@ class BoardDocument extends ChangeNotifier {
     double pressure,
     StrokeStyle style, {
     required bool simulatedPressure,
+    StrokeAuthor author = StrokeAuthor.human,
   }) {
-    active = Stroke(style, <StrokePoint>[StrokePoint(p, pressure)], simulatedPressure);
+    active = Stroke(style, <StrokePoint>[StrokePoint(p, pressure)],
+        simulatedPressure,
+        author: author);
     activeLen = 0;
     if (style.eraser) eraserCursor = p;
     notifyListeners();
@@ -208,6 +211,7 @@ class BoardDocument extends ChangeNotifier {
             'color': s.style.color.toARGB32(),
             'size': s.style.size,
             'eraser': s.style.eraser,
+            'author': s.author.name,
             'points': <List<double>>[
               for (final p in s.points.take(maxPoints))
                 [p.pos.dx, p.pos.dy, p.pressure],
