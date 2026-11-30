@@ -31,12 +31,13 @@ void main() {
 
     test('半开环 + 末端回钩（问号形）→ question', () {
       const c = Offset(100, 100), r = 40.0;
-      final pts = <Offset>[
+      final pts = <Offset>[ 
         // 弧：从 -160° 扫到 100°（留缺口）
-        for (var i = 0; i <= 20; i++) {
-          final a = (-160 + i * 13) * math.pi / 180;
-          c + Offset(r * math.cos(a), r * math.sin(a));
-        },
+        for (var i = 0; i <= 20; i++)
+          c + Offset(
+            r * math.cos((-160 + i * 13) * math.pi / 180),
+            r * math.sin((-160 + i * 13) * math.pi / 180),
+          ),
         // 钩：往回带
         const Offset(88, 152),
         const Offset(82, 158),
@@ -100,7 +101,10 @@ void main() {
     test('板擦笔画 → 非标记', () {
       final s = Stroke(
         const StrokeStyle.eraser(),
-        [for (var i = 0; i < 20; i++) Offset(50.0 + i * 10, 100)],
+        [
+          for (var i = 0; i < 20; i++)
+            StrokePoint(Offset(50.0 + i * 10, 100), .5),
+        ],
         true,
       );
       expect(classifyMark(s), isNull);
