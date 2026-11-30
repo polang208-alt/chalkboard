@@ -1,0 +1,26 @@
+# Codemagic workflow：粉笔黑板 · 无签名 IPA
+#
+# 触发方式：仅 API 手动（POST https://api.codemagic.io/builds），**不设 push 自动触发**，
+# 避免与 GitHub Actions（.github/workflows/build-ipa.yml）双跑。
+# 详见 Alma skill: ~/.config/alma/skills/ios-ipa-build/SKILL.md
+workflows:
+  ios-ipa:
+    name: chalkboard-unsigned-ipa
+    max_build_duration: 20
+    environment:
+      flutter: 3.50.1 # 与两台开发机同版本
+      xcode: latest
+    scripts:
+      - name: Get dependencies
+        script: flutter packages pub get
+      - name: Run tests
+        script: flutter test
+      - name: Build unsigned IPA
+        script: |
+          set -e
+          flutter build ipa --release --no-codesign
+          mkdir -p Payload
+          cp -r build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app Payload/
+          zip -qry chalkboard-unsigned.ipa Payload
+    artifacts:
+      - chalkboard-unsigned.ipa
