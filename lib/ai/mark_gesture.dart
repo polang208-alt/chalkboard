@@ -175,7 +175,10 @@ ui.Offset? _selfIntersection(List<StrokePoint> pts) {
       final p = _segIntersect(
         pts[i].pos, pts[i + 1].pos, pts[j].pos, pts[j + 1].pos);
       if (p != null) {
-        final pos = cum[i] + (pts[i].pos - p).distance; // 交点在笔画上的位置
+        // 交点在笔迹上可能出现两次经过（如钩贴回主干），取后一次位置。
+        final pi = cum[i] + (pts[i].pos - p).distance;
+        final pj = cum[j] + (pts[j].pos - p).distance;
+        final pos = pi > pj ? pi : pj;
         if (pos > total * 0.15 && total - pos > total * 0.15) return p;
       }
     }
