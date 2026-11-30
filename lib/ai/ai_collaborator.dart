@@ -266,6 +266,8 @@ class AiCollaborator extends ChangeNotifier {
         }
       });
     } catch (e) {
+      // ignore: avoid_print
+      print('AI-ERR: $e');
       note = 'AI 失败：$e';
     } finally {
       phase = AiPhase.idle;
