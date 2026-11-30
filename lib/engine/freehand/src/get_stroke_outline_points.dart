@@ -1,0 +1,361 @@
+import 'dart:math';
+import 'dart:ui';
+
+import 'get_stroke_radius.dart';
+import 'types/point_vector.dart';
+import 'types/stroke_options.dart';
+import 'types/stroke_point.dart';
+
+/// Get an array of points representing the outline of a stroke.
+///
+/// Used internally by `getStroke` but possibly of separate interest.
+/// Accepts the result of `getStrokePoints`.
+///
+/// The [rememberSimulatedPressure] argument sets whether to update the
+/// input [points] with the simulated pressure values.
+List<Offset> getStrokeOutlinePoints(
+  List<StrokePoint> points, {
+  required StrokeOptions options,
+  bool rememberSimulatedPressure = false,
+}) {
+  if (rememberSimulatedPressure) {
+    assert(options.simulatePressure && options.isComplete,
+        'rememberSimulatedPressure can only be used when simulatePressure and isComplete are true.');
+  }
+
+  // We can't do anything with an empty array or a stroke with negative size.
+  if (points.isEmpty || options.size <= 0) return [];
+
+  // The total length of the line.
+  final totalLength = points.last.runningLength;
+
+  final taperStart = options.start.taperEnabled
+      ? options.start.customTaper ?? max(options.size, totalLength)
+      : 0.0;
+  final taperEnd = options.end.taperEnabled
+      ? options.end.customTaper ?? max(options.size, totalLength)
+      : 0.0;
+
+  /// The minimum allowed distance between points (squared)
+  final minDistance = pow(options.size * options.smoothing, 2);
+
+  // Our collected left and right points
+  final leftPoints = <PointVector>[];
+  final rightPoints = <PointVector>[];
+
+  // Previous pressure.
+  // We start with average of first 10 pressures,
+  // in order to prevent fat starts for every line.
+  // Drawn lines almost always start slow!
+  var prevPressure = () {
+    double smoothed = points.first.pressure;
+    for (final curr in points.sublist(0, min(10, points.length - 1))) {
+      final pressure = options.simulatePressure
+          ? curr.simulatePressure(smoothed, options.size)
+          : curr.pressure;
+      smoothed = (smoothed + pressure) / 2;
+    }
+    return smoothed;
+  }();
+
+  // The current radius
+  var radius = getStrokeRadius(
+    options.size,
+    options.thinning,
+    points.last.pressure,
+    options.easing,
+  );
+
+  // The radius of the first saved point
+  double? firstRadius;
+
+  // Previous vector
+  var prevVector = points.first.vector;
+
+  // Previous left and right points, used to prevent outline points too close together
+  var pl = points.first.point;
+  var pr = pl;
+
+  // Temporary left and right points
+  var tl = pl;
+  var tr = pr;
+
+  // Keep track of whether the previous point is a sharp corner
+  // ... so that we don't detect the same corner twice
+  var isPrevPointSharpCorner = false;
+
+  // var short = true
+
+  /**
+   * Find the outline's left and right points
+   * 
+   * Iterating through the points and populate the rightPts and leftPts arrays,
+   * skipping the first and last points, which will get caps later on.
+   */
+
+  for (int i = 0; i < points.length; ++i) {
+    final point = points[i].point;
+    final vector = points[i].vector;
+    final runningLength = points[i].runningLength;
+
+    // Removes noise from the end of the line
+    if (i < points.length - 1 &&
+        options.isComplete && // prevent artifacts while drawing
+        !isPrevPointSharpCorner &&
+        totalLength - runningLength < options.size / 2) {
+      continue;
+    }
+
+    /**
+     * Calculate the radius
+     * 
+     * If not thinning, the current point's radius will be half the size; or
+     * otherwise, the size will be based on the current (real or simulated)
+     * pressure.
+     */
+
+    if (options.thinning != 0) {
+      final double pressure;
+      if (options.simulatePressure) {
+        pressure = points[i].simulatePressure(prevPressure, options.size);
+        if (rememberSimulatedPressure) points[i].updatePressure(pressure);
+        prevPressure = pressure;
+      } else {
+        pressure = points[i].pressure;
+      }
+
+      radius = getStrokeRadius(
+        options.size,
+        options.thinning,
+        pressure,
+        options.easing,
+      );
+    } else {
+      radius = options.size / 2;
+    }
+
+    firstRadius ??= radius;
+
+    /**
+     * Apply tapering
+     * 
+     * If the current length if within the taper distance at either the
+     * start or the end, calculate the taper strengths. Apply the smaller
+     * of the two taper strengths to the radius.
+     */
+
+    final ts = runningLength < taperStart
+        ? options.start.easing(runningLength / taperStart)
+        : 1;
+    final te = totalLength - runningLength < taperEnd
+        ? options.end.easing((totalLength - runningLength) / taperEnd)
+        : 1;
+
+    radius = max(0.01, radius * min(ts, te));
+
+    // Add points to left and right
+
+    /**
+     * Handle sharp corners
+     * 
+     * Find the difference (dot product) between the current and next vector.
+     * If the next vector is at more than a right angle to the current vector,
+     * draw a cap at the current point.
+     */
+
+    final nextVector = i < points.length - 1 ? points[i + 1].vector : vector;
+    final nextDpr = i < points.length - 1 ? vector.dpr(nextVector) : 1.0;
+    final prevDpr = vector.dpr(prevVector);
+
+    // dpr<0 is acute, dpr=0 is 90deg, dpr>0 is obtuse.
+    // We accept slightly obtuse angles as sharp corners, ie. dpr<this:
+    final maxDprForSharpCorner = options.size / 128;
+    final isPointSharpCorner =
+        prevDpr < maxDprForSharpCorner && !isPrevPointSharpCorner;
+    final isNextPointSharpCorner = nextDpr < maxDprForSharpCorner;
+
+    if (isPointSharpCorner || isNextPointSharpCorner) {
+      // It's a sharp corner. Draw a rounded cap and move on to the next point
+      // Considering saving these and drawing them later? So that we can avoid
+      // crossing future points.
+
+      final prevOffset = prevVector.perpendicular() * radius;
+      const step = 1 / 13;
+      for (double t = 0; t <= 1; t += step) {
+        tl = (point - prevOffset).rotAround(point, pi * t);
+        leftPoints.add(tl);
+
+        tr = (point + prevOffset).rotAround(point, pi * -t);
+        rightPoints.add(tr);
+      }
+
+      // Flip left and right since direction is changing
+      final nextOffset = nextVector.perpendicular() * radius;
+      tl = (point + nextOffset).rotAround(point, -pi);
+      tr = (point - nextOffset).rotAround(point, pi);
+      leftPoints.add(tl);
+      rightPoints.add(tr);
+      pl = tr;
+      pr = tl;
+
+      if (isNextPointSharpCorner) {
+        isPrevPointSharpCorner = true;
+      }
+      continue;
+    }
+
+    isPrevPointSharpCorner = false;
+
+    // Handle the last point
+    if (i == points.length - 1) {
+      final offset = vector.perpendicular() * radius;
+      leftPoints.add(point - offset);
+      rightPoints.add(point + offset);
+      continue;
+    }
+
+    /**
+     * Add regular points
+     * 
+     * Project points to either side of the current point, using the
+     * calculated size as a distance. If a point's distance to the
+     * previous point on that side is greater than the minimum distance
+     * (or if the corner is kinda sharp), add the points to the side's
+     * points array.
+     */
+
+    final offset = nextVector.lerp(nextDpr, vector).perpendicular() * radius;
+
+    tl = point - offset;
+
+    if (i <= 1 || pl.distanceSquaredTo(tl) > minDistance) {
+      leftPoints.add(tl);
+      pl = tl;
+    }
+
+    tr = point + offset;
+
+    if (i <= 1 || pr.distanceSquaredTo(tr) > minDistance) {
+      rightPoints.add(tr);
+      pr = tr;
+    }
+
+    // Set variables for next iteration
+    prevVector = vector;
+  }
+
+  /**
+   * Drawing caps
+   * 
+   * Now that we have our points on either side of the line, we need to
+   * draw caps at the start and end. Tapered lines don't have caps, but
+   * may have dots for very short lines.
+   */
+
+  final firstPoint = points.first.point;
+  final lastPoint =
+      points.length > 1 ? points.last.point : firstPoint + points.first.vector;
+
+  final startCap = <PointVector>[];
+  final endCap = <PointVector>[];
+
+  /**
+   * Draw a dot for very short or completed strokes
+   * 
+   * If the line is too short to gather left or right points and if the line is
+   * not tapered on either side, draw a dot. If the line is tapered, then only
+   * draw a dot if the line is both very short and complete. If we draw a dot,
+   * we can just return those points.
+   */
+
+  if (points.length == 1) {
+    if (!(taperStart > 0 || taperEnd > 0) || options.isComplete) {
+      final start = firstPoint.project(
+        (firstPoint - lastPoint).perpendicular().unit(),
+        -(firstRadius ?? radius),
+      );
+      final List<PointVector> dotPts = [];
+      const step = 1 / 13;
+      for (double t = step; t <= 1; t += step) {
+        dotPts.add(start.rotAround(firstPoint, pi * 2 * t));
+      }
+      return dotPts;
+    }
+  } else {
+    /**
+     * Draw a start cap
+     * 
+     * Unless the line has a tapered start, or unless the line has a tapered end
+     * and the line is very short, draw a start cap around the first point. Use
+     * the distance between the second left and right point for the cap's radius.
+     * Finally remove the first left and right points. :psyduck:
+     */
+
+    if (taperStart > 0 || (taperEnd > 0 && points.length == 1)) {
+      // The start point is tapered, noop
+    } else if (options.start.cap) {
+      // Draw the round cap - add thirteen points rotating the right point
+      // around the start point to the left point
+      const step = 1 / 13;
+      for (double t = step; t <= 1; t += step) {
+        final pt = rightPoints.first.rotAround(firstPoint, pi * t);
+        startCap.add(pt);
+      }
+    } else {
+      // Draw the flat cap
+      // - add a point to the left and right of the start point
+      final cornersVector = leftPoints.first - rightPoints.first;
+      final offsetA = cornersVector * 0.5;
+      final offsetB = cornersVector * 0.51;
+
+      startCap.add(firstPoint - offsetA);
+      startCap.add(firstPoint - offsetB);
+      startCap.add(firstPoint + offsetB);
+      startCap.add(firstPoint + offsetA);
+    }
+  }
+
+  /**
+   * Draw an end cap
+   * 
+   * If the line does not have a tapered end, and unless the line has a tapered
+   * start and the line is very short, draw a cap around the last point. Finally,
+   * remove the last left and right points. Otherwise, add the last point. Note
+   * that This cap is a full-turn-and-a-half: this prevents incorrect caps on
+   * sharp end turns.
+   */
+
+  final direction = (-points.last.vector).perpendicular();
+
+  if (taperEnd > 0 || (taperStart > 0 && points.length == 1)) {
+    // Tapered end - push the last point to the line
+    endCap.add(lastPoint);
+  } else if (options.end.cap) {
+    // Draw the round end cap
+    final start = lastPoint.project(direction, radius);
+    const step = 1 / 29;
+    for (double t = step; t <= 1; t += step) {
+      endCap.add(start.rotAround(lastPoint, pi * 3 * t));
+    }
+  } else {
+    // Draw the flat end cap
+
+    endCap.add(lastPoint + direction * radius);
+    endCap.add(lastPoint + direction * (radius * 0.99));
+    endCap.add(lastPoint - direction * (radius * 0.99));
+    endCap.add(lastPoint - direction * radius);
+  }
+
+  /**
+   * Return the points in the correct winding order: begin on the left side, then
+   * continue around the end cap, then come back along the right side, and finally
+   * complete the start cap.
+   */
+
+  return [
+    ...leftPoints,
+    ...endCap,
+    ...rightPoints.reversed,
+    ...startCap,
+  ];
+}

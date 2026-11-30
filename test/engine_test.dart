@@ -1,0 +1,76 @@
+import 'dart:ui' show Color, Offset, Size;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:chalkboard_mvp/engine/board_engine.dart';
+import 'package:chalkboard_mvp/engine/stroke.dart';
+
+void main() {
+  const style = StrokeStyle(color: Color(0xFFFFFFFF), size: 6.0);
+
+  group('BoardEngine 笔画机制（栅格关闭）', () {
+    test('生命周期：begin -> extend -> end 入列，active 清空', () {
+      final e = BoardEngine(id: 0, useRaster: false);
+      e.setViewport(const Size(400, 800), 1.0);
+      e.beginStroke(const Offset(10, 10), 0.5, style, simulatedPressure: true);
+      e.extendStroke(const Offset(30, 25), 0.5);
+      e.extendStroke(const Offset(50, 40), 0.5);
+      expect(e.active, isNotNull);
+      expect(e.activeLen, closeTo(50, 1));
+      e.endStroke();
+      expect(e.active, isNull);
+      expect(e.strokes, hasLength(1));
+      expect(e.strokes.first.points, hasLength(3));
+    });
+
+    test('undo 弹栈，clear 清空，空栈返回 null', () {
+      final e = BoardEngine(id: 0, useRaster: false);
+      e.setViewport(const Size(400, 800), 1.0);
+      for (var i = 0; i < 3; i++) {
+        e.beginStroke(Offset(10.0 + i * 10, 10), 0.5, style, simulatedPressure: true);
+        e.extendStroke(Offset(30.0 + i * 10, 25), 0.5);
+        e.endStroke();
+      }
+      expect(e.strokes, hasLength(3));
+      final removed = e.removeLastStroke();
+      expect(removed, isNotNull);
+      expect(e.strokes, hasLength(2));
+      e.clearBoard();
+      expect(e.strokes, isEmpty);
+      expect(e.removeLastStroke(), isNull);
+    });
+
+    test('cancelActive 丢弃未提交笔画，不影响已提交', () {
+      final e = BoardEngine(id: 0, useRaster: false);
+      e.setViewport(const Size(400, 800), 1.0);
+      e.beginStroke(const Offset(5, 5), 0.5, style, simulatedPressure: true);
+      e.endStroke();
+      e.beginStroke(const Offset(50, 50), 0.5, style, simulatedPressure: true);
+      e.extendStroke(const Offset(52, 50), 0.5);
+      e.cancelActive();
+      expect(e.active, isNull);
+      expect(e.strokes, hasLength(1));
+    });
+
+    test('板擦笔画标记与光标生命周期', () {
+      final e = BoardEngine(id: 0, useRaster: false);
+      e.setViewport(const Size(400, 800), 1.0);
+      e.beginStroke(const Offset(20, 20), 0.5, const StrokeStyle.eraser(),
+          simulatedPressure: true);
+      expect(e.eraserCursor, isNotNull);
+      e.extendStroke(const Offset(60, 40), 0.5);
+      expect(e.eraserCursor, const Offset(60, 40));
+      e.endStroke();
+      expect(e.eraserCursor, isNull);
+      expect(e.strokes.first.style.eraser, isTrue);
+    });
+  });
+
+  group('StrokeStyle', () {
+    test('板擦默认恒宽', () {
+      const s = StrokeStyle.eraser();
+      expect(s.eraser, isTrue);
+      expect(s.thinning, 0.0);
+      expect(s.size, 44.0);
+    });
+  });
+}

@@ -1,0 +1,39 @@
+name: build-ipa
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+
+      - name: Pub get
+        run: flutter pub get
+
+      - name: Build archive (no codesign)
+        run: flutter build ipa --release --no-codesign
+
+      - name: Pack unsigned IPA
+        run: |
+          APP="build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app"
+          ls -la "$APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/Runner.app
+          zip -qry chalkboard-unsigned.ipa Payload
+          ls -la chalkboard-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chalkboard-unsigned-ipa
+          path: chalkboard-unsigned.ipa
+          retention-days: 30

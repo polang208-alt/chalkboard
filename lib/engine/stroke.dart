@@ -1,0 +1,42 @@
+import 'dart:ui' as ui;
+
+/// 一个采样点（逻辑坐标 + 压力 0..1）。
+class StrokePoint {
+  final ui.Offset pos;
+  final double pressure;
+  const StrokePoint(this.pos, this.pressure);
+}
+
+enum Tool { chalk, eraser }
+
+/// 笔迹风格：粉笔 / 板擦共用同一渲染管线。
+class StrokeStyle {
+  final ui.Color color;
+  final double size;
+  final bool eraser;
+  final double thinning; // 压力对宽度的影响（粉笔 0.65，板擦 0）
+  final double streamline; // 输入平滑（越高越顺滑、越滞后）
+
+  const StrokeStyle({
+    required this.color,
+    required this.size,
+    this.eraser = false,
+    this.thinning = 0.65,
+    this.streamline = 0.5,
+  });
+
+  const StrokeStyle.eraser({this.size = 44.0})
+      : color = const ui.Color(0xFF000000),
+        eraser = true,
+        thinning = 0.0,
+        streamline = 0.4;
+}
+
+/// 一条笔画。points 可变（活跃笔画持续追加），提交后不可再改。
+class Stroke {
+  final StrokeStyle style;
+  final List<StrokePoint> points;
+  /// true = 无硬件压力（手指/鼠标），用速度模拟；false = 使用真实压感（Apple Pencil）。
+  final bool simulatedPressure;
+  Stroke(this.style, this.points, this.simulatedPressure);
+}

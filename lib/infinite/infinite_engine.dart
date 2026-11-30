@@ -1,0 +1,125 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+
+import '../document/board_document.dart';
+import '../document/camera.dart';
+import '../engine/stroke.dart';
+import 'chunk_cache.dart';
+
+/// 模式2引擎：**一个无限世界文档 + 可动相机 + 分块栅格缓存**。
+///
+/// 与模式1的 BoardEngine 平行存在、互不 import（解耦规则①）：
+/// 两者共享的只有 BoardDocument（事实源）与 StrokeRenderer（渲染纯函数）。
+/// 编辑一律转发文档；缓存失效由文档钩子驱动。
+class InfiniteEngine extends ChangeNotifier {
+  final BoardDocument doc;
+  final CanvasCamera camera;
+  ChunkCache? cache;
+
+  ui.Size viewport = ui.Size.zero;
+
+  InfiniteEngine({BoardDocument? document, CanvasCamera? cam})
+      : doc = document ?? BoardDocument(),
+        camera = cam ?? CanvasCamera() {
+    doc.addListener(notifyListeners);
+    camera.addListener(notifyListeners);
+    doc.onStrokeCommitted = _onCommitted;
+    doc.onStrokesRemoved = _onRemoved;
+    doc.onCleared = _onCleared;
+  }
+
+  double get scale => camera.scale;
+  int get zoomPercent => (camera.scale * 100).round();
+  ChunkCache? get chunkCache => cache;
+
+  /// 视图 LayoutBuilder 调用；chunk 缓存与视口尺寸无关（世界空间），仅随 dpr 重建。
+  void setViewport(ui.Size s, double dpr) {
+    viewport = s;
+    if (cache == null || cache!.renderDpr != dpr) {
+      cache = ChunkCache(doc, renderDpr: dpr);
+    }
+  }
+
+  // ---- 编辑：转发文档（与人类/AI 同一扇门） ----
+  void beginStroke(
+    ui.Offset worldP,
+    double pressure,
+    StrokeStyle style, {
+    required bool simulatedPressure,
+  }) =>
+      doc.beginStroke(worldP, pressure, style, simulatedPressure: simulatedPressure);
+
+  void extendStroke(ui.Offset worldP, double pressure) =>
+      doc.extendStroke(worldP, pressure);
+
+  void endStroke() => doc.endStroke();
+
+  void cancelActive() => doc.cancelActive();
+
+  void undo() => doc.removeLast();
+
+  void clear() => doc.clear();
+
+  // ---- 相机 ----
+  void panBy(ui.Offset screenDelta) => camera.panBy(screenDelta);
+
+  void zoomAt(ui.Offset screenAnchor, double target) =>
+      camera.zoomAt(screenAnchor, target);
+
+  void zoomToFit() {
+    final b = doc.contentBounds;
+    if (b != null && viewport != ui.Size.zero) camera.fit(b, viewport);
+  }
+
+  /// 当前可见的 chunk 坐标（世界空间 256 一块）。病态缩放时返回空（painter 矢量兜底）。
+  List<(int, int)> visibleChunkCoords() {
+    final c = cache;
+    if (c == null || viewport == ui.Size.zero) return const [];
+    final r = camera.visibleWorld(viewport);
+    final cw = c.chunkWorld;
+    final x0 = (r.left / cw).floor();
+    final y0 = (r.top / cw).floor();
+    final x1 = (r.right / cw).ceil() - 1;
+    final y1 = (r.bottom / cw).ceil() - 1;
+    if (x1 - x0 > 64 || y1 - y0 > 64) return const [];
+    final out = <(int, int)>[];
+    for (var cx = x0; cx <= x1; cx++) {
+      for (var cy = y0; cy <= y1; cy++) {
+        out.add((cx, cy));
+      }
+    }
+    return out;
+  }
+
+  // ---- 文档钩子 -> chunk 缓存失效 ----
+  // 任何提交（含板擦——擦除本身也是笔画）都使相交 chunk 失效，下帧懒重建。
+  void _onCommitted(Stroke s) {
+    cache?.invalidate(BoardDocument.strokeBounds(s));
+  }
+
+  void _onRemoved(List<Stroke> removed) {
+    if (removed.isEmpty) return;
+    ui.Rect? acc;
+    for (final s in removed) {
+      final b = BoardDocument.strokeBounds(s);
+      acc = acc == null ? b : acc.expandToInclude(b);
+    }
+    if (acc != null) cache?.invalidate(acc);
+  }
+
+  void _onCleared() => cache?.invalidateAll();
+
+  @override
+  void dispose() {
+    doc.removeListener(notifyListeners);
+    camera.removeListener(notifyListeners);
+    doc.onStrokeCommitted = null;
+    doc.onStrokesRemoved = null;
+    doc.onCleared = null;
+    cache?.invalidateAll();
+    doc.dispose();
+    camera.dispose();
+    super.dispose();
+  }
+}

@@ -1,0 +1,174 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+
+import '../document/board_document.dart';
+import 'stroke.dart';
+import 'stroke_renderer.dart';
+
+export 'stroke_renderer.dart';
+
+/// 模式1引擎：**固定视口**（一屏一板，恒等相机）+ 全量烘焙位图缓存。
+///
+/// 笔画存储委托给 BoardDocument（唯一事实源），本类只负责
+/// "这一屏的内容怎么缓存"——文档变化通过钩子驱动烘焙。
+/// 模式2的 InfiniteEngine 平行存在，两者互不 import（解耦规则①）。
+class BoardEngine extends ChangeNotifier {
+  final int id;
+  final bool useRaster; // tests 里关掉（无 GPU 环境）
+  final BoardDocument doc;
+
+  ui.Size size = ui.Size.zero;
+  double dpr = 1.0;
+  bool seeded = false;
+
+  ui.Image? _raster;
+  bool _rebuildScheduled = false;
+
+  BoardEngine({required this.id, this.useRaster = true, BoardDocument? document})
+      : doc = document ?? BoardDocument() {
+    doc.addListener(notifyListeners);
+    doc.onStrokeCommitted = _onCommitted;
+    doc.onStrokesRemoved = _onRemoved;
+    doc.onCleared = _onCleared;
+  }
+
+  // ---- 文档只读透传（UI / 测试 / AI 快照用） ----
+  List<Stroke> get strokes => doc.strokes;
+  Stroke? get active => doc.active;
+  double get activeLen => doc.activeLen;
+  ui.Offset? get eraserCursor => doc.eraserCursor;
+
+  ui.Image? get raster => _raster;
+
+  int get _pxW => math.max(1, (size.width * dpr).round());
+  int get _pxH => math.max(1, (size.height * dpr).round());
+
+  /// LayoutBuilder 里调用；同值直接返回，且**不 notify**（build 期间禁止）。
+  void setViewport(ui.Size s, double d) {
+    if (s == size && d == dpr) return;
+    final hadContent = doc.strokes.isNotEmpty;
+    size = s;
+    dpr = d;
+    _raster = null; // 尺寸变了，旧位图作废
+    if (useRaster && hadContent && !_rebuildScheduled) {
+      _rebuildScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _rebuildScheduled = false;
+        if (_raster == null && doc.strokes.isNotEmpty) {
+          _rebuildRaster();
+          notifyListeners();
+        }
+      });
+    }
+  }
+
+  // ---- 编辑：全部转发给文档（与 AI 走同一扇门） ----
+  void beginStroke(
+    ui.Offset p,
+    double pressure,
+    StrokeStyle style, {
+    required bool simulatedPressure,
+  }) =>
+      doc.beginStroke(p, pressure, style, simulatedPressure: simulatedPressure);
+
+  void extendStroke(ui.Offset p, double pressure) =>
+      doc.extendStroke(p, pressure);
+
+  void endStroke() => doc.endStroke();
+
+  void cancelActive() => doc.cancelActive();
+
+  Stroke? removeLastStroke() => doc.removeLast()?.stroke;
+
+  void clearBoard() => doc.clear();
+
+  /// 全量重放（undo 代价测量用）。
+  Duration rebuildNow() {
+    final sw = Stopwatch()..start();
+    if (useRaster) _rebuildRaster();
+    return sw.elapsed;
+  }
+
+  // ---- 文档钩子 -> 位图缓存维护 ----
+  void _onCommitted(Stroke s) {
+    if (useRaster) _bake(s);
+  }
+
+  void _onRemoved(List<Stroke> removed) {
+    if (!useRaster) return;
+    if (doc.strokes.isEmpty) {
+      _raster = _blankRaster();
+    } else {
+      _rebuildRaster();
+    }
+  }
+
+  void _onCleared() {
+    if (useRaster) _raster = _blankRaster();
+  }
+
+  ui.Image? _blankRaster() {
+    if (size == ui.Size.zero) return null;
+    final rec = ui.PictureRecorder();
+    final c = ui.Canvas(rec);
+    // CanvasKit 上无任何绘制指令的 picture 会在 toImageSync 抛
+    // "PictureRecorder is not recording"，补一个透明 no-op。
+    c.drawRect(
+      const ui.Rect.fromLTWH(0, 0, 1, 1),
+      ui.Paint()..color = const ui.Color(0x00000000),
+    );
+    return rec.endRecording().toImageSync(_pxW, _pxH);
+  }
+
+  void _bake(Stroke s) {
+    if (size == ui.Size.zero) return;
+    if (_raster == null) {
+      // 位图丢失（改窗口/恢复现场）：重放除新笔外的全部，新笔已在下面统一处理。
+      final rec = ui.PictureRecorder();
+      final c = ui.Canvas(rec);
+      c.drawRect(
+        const ui.Rect.fromLTWH(0, 0, 1, 1),
+        ui.Paint()..color = const ui.Color(0x00000000),
+      );
+      c.scale(dpr, dpr);
+      for (final st in doc.strokes) {
+        if (!identical(st, s)) StrokeRenderer.paintStroke(c, st, complete: true);
+      }
+      _raster = rec.endRecording().toImageSync(_pxW, _pxH);
+      return;
+    }
+    final rec = ui.PictureRecorder();
+    final c = ui.Canvas(rec);
+    // 注意顺序：先 1:1 拷贝旧位图（设备像素空间），再切到逻辑坐标系画新笔。
+    c.drawImage(_raster!, ui.Offset.zero, ui.Paint()..filterQuality = ui.FilterQuality.low);
+    c.scale(dpr, dpr);
+    StrokeRenderer.paintStroke(c, s, complete: true);
+    _raster = rec.endRecording().toImageSync(_pxW, _pxH);
+  }
+
+  void _rebuildRaster() {
+    if (size == ui.Size.zero) return;
+    final rec = ui.PictureRecorder();
+    final c = ui.Canvas(rec);
+    c.drawRect(
+      const ui.Rect.fromLTWH(0, 0, 1, 1),
+      ui.Paint()..color = const ui.Color(0x00000000),
+    );
+    c.scale(dpr, dpr);
+    for (final s in doc.strokes) {
+      StrokeRenderer.paintStroke(c, s, complete: true);
+    }
+    _raster = rec.endRecording().toImageSync(_pxW, _pxH);
+  }
+
+  @override
+  void dispose() {
+    doc.removeListener(notifyListeners);
+    doc.dispose();
+    _raster?.dispose();
+    super.dispose();
+  }
+}
