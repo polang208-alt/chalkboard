@@ -278,7 +278,7 @@ class BoardDocument extends ChangeNotifier {
   /// 两条折线的最小距离 < 阈值（板擦半宽 + 笔画半宽 + 手感余量）。
   bool _polylineHit(Stroke eraser, Stroke target) {
     final thresh = (eraser.style.size + target.style.size) / 2 + 1.5;
-    if (!strokeBounds(eraser).expand(thresh).overlaps(strokeBounds(target))) {
+    if (!strokeBounds(eraser).inflate(thresh).overlaps(strokeBounds(target))) {
       return false;
     }
     final ep = eraser.points;
