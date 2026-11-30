@@ -34,34 +34,26 @@ ui.Path outlineToPath(List<ui.Offset> pts) {
   return p;
 }
 
-/// 笔画渲染器（纯函数，世界坐标）：粉笔 = 实心底 + 颗粒 shader 两遍；板擦 = dstOut。
+/// 笔画渲染器（纯函数，世界坐标）：粉笔 = 实心底 + 颗粒 shader 两遍。
+/// 板擦不在此渲染——矢量擦除下板擦笔迹永不入文档（见 BoardDocument.endStroke）。
 /// 同一段代码服务所有调用方（实时笔画 / 模式1全量烘焙 / 模式2分块烘焙 / 基准），
 /// 保证各路径像素级一致——这就是模式1/2共享的全部渲染知识。
 class StrokeRenderer {
   static void paintStroke(ui.Canvas canvas, Stroke stroke, {bool complete = false}) {
     final style = stroke.style;
     if (stroke.points.isEmpty) return;
+    if (style.eraser) return; // 矢量擦除：无擦除笔迹可画（不依赖任何混合模式）
 
     if (stroke.points.length < 2) {
-      // 单点（点一下）：画个粉笔点/擦个圆。
+      // 单点（点一下）：画个粉笔点。
       final p = stroke.points.first;
-      final r = style.size * (style.eraser ? 0.5 : 0.38);
-      if (style.eraser) {
-        canvas.drawCircle(
-          p.pos,
-          r,
-          ui.Paint()
-            ..blendMode = ui.BlendMode.dstOut
-            ..color = const ui.Color(0xFF000000),
-        );
-      } else {
-        canvas.drawCircle(p.pos, r, ui.Paint()..color = style.color.withAlpha(150));
-        canvas.drawCircle(
-          p.pos,
-          r,
-          ui.Paint()..shader = ChalkTextures.shaderFor(style.color),
-        );
-      }
+      final r = style.size * 0.38;
+      canvas.drawCircle(p.pos, r, ui.Paint()..color = style.color.withAlpha(150));
+      canvas.drawCircle(
+        p.pos,
+        r,
+        ui.Paint()..shader = ChalkTextures.shaderFor(style.color),
+      );
       return;
     }
 
@@ -78,21 +70,12 @@ class StrokeRenderer {
     );
     final path = outlineToPath(outline);
 
-    if (style.eraser) {
-      canvas.drawPath(
-        path,
-        ui.Paint()
-          ..blendMode = ui.BlendMode.dstOut
-          ..color = const ui.Color(0xFF000000),
-      );
-    } else {
-      // 第一遍：半透明实心底（覆盖度）
-      canvas.drawPath(path, ui.Paint()..color = style.color.withAlpha(140));
-      // 第二遍：颗粒 shader（粉笔的"沙感"）
-      canvas.drawPath(
-        path,
-        ui.Paint()..shader = ChalkTextures.shaderFor(style.color),
-      );
-    }
+    // 第一遍：半透明实心底（覆盖度）
+    canvas.drawPath(path, ui.Paint()..color = style.color.withAlpha(140));
+    // 第二遍：颗粒 shader（粉笔的"沙感"）
+    canvas.drawPath(
+      path,
+      ui.Paint()..shader = ChalkTextures.shaderFor(style.color),
+    );
   }
 }

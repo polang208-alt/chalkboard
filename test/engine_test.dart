@@ -51,7 +51,7 @@ void main() {
       expect(e.strokes, hasLength(1));
     });
 
-    test('板擦笔画标记与光标生命周期', () {
+    test('板擦光标生命周期（矢量擦除：笔迹不入文档）', () {
       final e = BoardEngine(id: 0, useRaster: false);
       e.setViewport(const Size(400, 800), 1.0);
       e.beginStroke(const Offset(20, 20), 0.5, const StrokeStyle.eraser(),
@@ -61,7 +61,7 @@ void main() {
       expect(e.eraserCursor, const Offset(60, 40));
       e.endStroke();
       expect(e.eraserCursor, isNull);
-      expect(e.strokes.first.style.eraser, isTrue);
+      expect(e.strokes, isEmpty); // 板擦笔迹不再提交进文档
     });
   });
 

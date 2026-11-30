@@ -32,6 +32,7 @@ class BoardEngine extends ChangeNotifier {
     doc.addListener(notifyListeners);
     doc.onStrokeCommitted = _onCommitted;
     doc.onStrokesRemoved = _onRemoved;
+    doc.onStrokesRestored = _onRestored;
     doc.onCleared = _onCleared;
   }
 
@@ -106,6 +107,13 @@ class BoardEngine extends ChangeNotifier {
     }
   }
 
+  /// 撤销擦除恢复的笔画：z 序在中间，增量烘焙会盖错层级 → 全量重放
+  ///（真机实测 9ms，60fps 预算内）。
+  void _onRestored(List<Stroke> restored) {
+    if (!useRaster) return;
+    _rebuildRaster();
+  }
+
   void _onCleared() {
     if (useRaster) _raster = _blankRaster();
   }
@@ -167,6 +175,10 @@ class BoardEngine extends ChangeNotifier {
   @override
   void dispose() {
     doc.removeListener(notifyListeners);
+    doc.onStrokeCommitted = null;
+    doc.onStrokesRemoved = null;
+    doc.onStrokesRestored = null;
+    doc.onCleared = null;
     doc.dispose();
     _raster?.dispose();
     super.dispose();

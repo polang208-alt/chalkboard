@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -9,6 +10,18 @@ class RemovedStroke {
   final Stroke stroke;
   final List<String> cells;
   const RemovedStroke(this.stroke, this.cells);
+}
+
+/// 撤销栈的操作记录：提交一笔，或矢量擦除一组（含擦除时的原下标，恢复 z 序用）。
+class _UndoOp {
+  final Stroke? committed;
+  final List<Stroke> erased;
+  final List<int> erasedIndices;
+  _UndoOp.commit(Stroke s)
+      : committed = s,
+        erased = const [],
+        erasedIndices = const [];
+  _UndoOp.erase(this.erased, this.erasedIndices) : committed = null;
 }
 
 /// 黑板文档：**笔画列表是唯一事实源**（世界坐标）。
@@ -30,7 +43,11 @@ class BoardDocument extends ChangeNotifier {
   // 引擎层订阅的变更钩子（在 notifyListeners 之前调用，保证重绘时缓存已更新）
   void Function(Stroke stroke)? onStrokeCommitted;
   void Function(List<Stroke> strokes)? onStrokesRemoved;
+  void Function(List<Stroke> strokes)? onStrokesRestored;
   void Function()? onCleared;
+
+  /// 撤销操作栈（提交 / 擦除两类操作，LIFO）。
+  final List<_UndoOp> _ops = [];
 
   final Map<String, Set<Stroke>> _grid = {};
   final Map<Stroke, List<String>> _cellsOf = {};
@@ -63,14 +80,38 @@ class BoardDocument extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 提交当前笔画（注册空间网格 + 触发引擎烘焙钩子）。返回提交的笔画。
+  /// 提交当前笔画（注册空间网格 + 触发引擎烘焙钩子）。
+  ///
+  /// 矢量擦除：板擦笔画不入文档——抬笔时直接删除被擦除路径碰到的粉笔笔画，
+  /// 撤销栈记录一次 erase 操作。返回提交的粉笔笔画；板擦手势返回 null。
   Stroke? endStroke() {
     final a = active;
     if (a == null) return null;
     active = null;
     eraserCursor = null;
+
+    if (a.style.eraser) {
+      final hits = _eraseHits(a);
+      if (hits.isNotEmpty) {
+        final indices = <int>[];
+        for (final s in hits) {
+          indices.add(strokes.indexOf(s));
+        }
+        // 从后往前删，避免下标位移
+        for (var i = hits.length - 1; i >= 0; i--) {
+          strokes.removeAt(indices[i]);
+          _unregister(hits[i]);
+        }
+        onStrokesRemoved?.call(hits);
+        _ops.add(_UndoOp.erase(hits, indices));
+      }
+      notifyListeners();
+      return null;
+    }
+
     strokes.add(a);
     _register(a);
+    _ops.add(_UndoOp.commit(a));
     onStrokeCommitted?.call(a);
     notifyListeners();
     return a;
@@ -82,14 +123,32 @@ class BoardDocument extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 撤销上一笔。返回被撤销的笔画与受影响格子。
+  /// 撤销上一步操作。
+  ///
+  /// 上一步是提交 → 移除该笔（返回 RemovedStroke）；
+  /// 上一步是擦除 → 把被删笔画按原下标放回（LIFO 保证下标仍有效），返回 null。
   RemovedStroke? removeLast() {
-    if (strokes.isEmpty) return null;
-    final s = strokes.removeLast();
-    final cells = _unregister(s);
-    onStrokesRemoved?.call([s]);
+    if (_ops.isEmpty) return null;
+    final op = _ops.removeLast();
+    final committed = op.committed;
+    if (committed != null) {
+      final i = strokes.lastIndexOf(committed);
+      if (i >= 0) strokes.removeAt(i);
+      final cells = _unregister(committed);
+      onStrokesRemoved?.call([committed]);
+      notifyListeners();
+      return RemovedStroke(committed, cells);
+    }
+    final restored = <Stroke>[];
+    for (var i = 0; i < op.erased.length; i++) {
+      final s = op.erased[i];
+      strokes.insert(op.erasedIndices[i], s);
+      _register(s);
+      restored.add(s);
+    }
+    onStrokesRestored?.call(restored);
     notifyListeners();
-    return RemovedStroke(s, cells);
+    return null;
   }
 
   /// 清空全部笔画。返回被清空的笔画（供快照/撤销栈扩展用）。
@@ -100,6 +159,7 @@ class BoardDocument extends ChangeNotifier {
     eraserCursor = null;
     _grid.clear();
     _cellsOf.clear();
+    _ops.clear();
     onCleared?.call();
     notifyListeners();
     return old;
@@ -199,5 +259,79 @@ class BoardDocument extends ChangeNotifier {
       if (set.isEmpty) _grid.remove(k);
     }
     return cells;
+  }
+
+  // ---------------- 矢量擦除（几何判定） ----------------
+
+  /// 被板擦路径碰到的粉笔笔画（按文档序返回）。
+  List<Stroke> _eraseHits(Stroke eraser) {
+    final candidates = strokesIn(strokeBounds(eraser));
+    final hits = <Stroke>[];
+    for (final s in candidates) {
+      if (identical(s, eraser) || s.style.eraser) continue;
+      if (_polylineHit(eraser, s)) hits.add(s);
+    }
+    hits.sort((a, b) => strokes.indexOf(a).compareTo(strokes.indexOf(b)));
+    return hits;
+  }
+
+  /// 两条折线的最小距离 < 阈值（板擦半宽 + 笔画半宽 + 手感余量）。
+  bool _polylineHit(Stroke eraser, Stroke target) {
+    final thresh = (eraser.style.size + target.style.size) / 2 + 1.5;
+    if (!strokeBounds(eraser).expand(thresh).overlaps(strokeBounds(target))) {
+      return false;
+    }
+    final ep = eraser.points;
+    final tp = target.points;
+    if (ep.isEmpty || tp.isEmpty) return false;
+    if (ep.length == 1 && tp.length == 1) {
+      return (ep.first.pos - tp.first.pos).distance < thresh;
+    }
+    if (ep.length == 1) return _pointToPolylineDist(ep.first.pos, tp) < thresh;
+    if (tp.length == 1) return _pointToPolylineDist(tp.first.pos, ep) < thresh;
+    for (var i = 0; i + 1 < ep.length; i++) {
+      for (var j = 0; j + 1 < tp.length; j++) {
+        if (_segSegDist(ep[i].pos, ep[i + 1].pos, tp[j].pos, tp[j + 1].pos) <
+            thresh) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  double _pointToPolylineDist(ui.Offset p, List<StrokePoint> pts) {
+    if (pts.length == 1) return (p - pts.first.pos).distance;
+    var best = double.infinity;
+    for (var j = 0; j + 1 < pts.length; j++) {
+      best = math.min(best, _pointSegDist(p, pts[j].pos, pts[j + 1].pos));
+    }
+    return best;
+  }
+
+  double _pointSegDist(ui.Offset p, ui.Offset a, ui.Offset b) {
+    final ab = b - a;
+    final len2 = ab.dx * ab.dx + ab.dy * ab.dy;
+    if (len2 == 0) return (p - a).distance;
+    var t = ((p.dx - a.dx) * ab.dx + (p.dy - a.dy) * ab.dy) / len2;
+    t = t.clamp(0.0, 1.0);
+    return (p - (a + ab * t)).distance;
+  }
+
+  double _segSegDist(ui.Offset p1, ui.Offset p2, ui.Offset q1, ui.Offset q2) {
+    final d3 = p2 - p1;
+    final d2 = q2 - q1;
+    final denom = d3.dx * d2.dy - d3.dy * d2.dx;
+    if (denom != 0) {
+      final qp = q1 - p1;
+      final t = (qp.dx * d2.dy - qp.dy * d2.dx) / denom;
+      final u = (qp.dx * d3.dy - qp.dy * d3.dx) / denom;
+      if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return 0;
+    }
+    final d = _pointSegDist;
+    return math.min(
+      math.min(d(p1, q1, q2), d(p2, q1, q2)),
+      math.min(d(q1, p1, p2), d(q2, p1, p2)),
+    );
   }
 }

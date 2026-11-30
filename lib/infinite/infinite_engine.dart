@@ -26,6 +26,7 @@ class InfiniteEngine extends ChangeNotifier {
     camera.addListener(notifyListeners);
     doc.onStrokeCommitted = _onCommitted;
     doc.onStrokesRemoved = _onRemoved;
+    doc.onStrokesRestored = _onRestored;
     doc.onCleared = _onCleared;
   }
 
@@ -93,15 +94,19 @@ class InfiniteEngine extends ChangeNotifier {
   }
 
   // ---- 文档钩子 -> chunk 缓存失效 ----
-  // 任何提交（含板擦——擦除本身也是笔画）都使相交 chunk 失效，下帧懒重建。
+  // 任何提交/删除/恢复都按笔画包围盒失效相交 chunk，下帧懒重建。
   void _onCommitted(Stroke s) {
     cache?.invalidate(BoardDocument.strokeBounds(s));
   }
 
-  void _onRemoved(List<Stroke> removed) {
-    if (removed.isEmpty) return;
+  void _onRemoved(List<Stroke> removed) => _invalidateStrokes(removed);
+
+  void _onRestored(List<Stroke> restored) => _invalidateStrokes(restored);
+
+  void _invalidateStrokes(List<Stroke> list) {
+    if (list.isEmpty) return;
     ui.Rect? acc;
-    for (final s in removed) {
+    for (final s in list) {
       final b = BoardDocument.strokeBounds(s);
       acc = acc == null ? b : acc.expandToInclude(b);
     }
@@ -116,6 +121,7 @@ class InfiniteEngine extends ChangeNotifier {
     camera.removeListener(notifyListeners);
     doc.onStrokeCommitted = null;
     doc.onStrokesRemoved = null;
+    doc.onStrokesRestored = null;
     doc.onCleared = null;
     cache?.invalidateAll();
     doc.dispose();

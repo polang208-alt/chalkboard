@@ -242,7 +242,7 @@ class _InfiniteViewState extends State<InfiniteView> {
         child: RepaintBoundary(
           child: Stack(
             children: [
-              // 石板底（独立层）：世界空间平铺，随相机滑动；板擦 dstOut 不影响它
+              // 石板底（独立层）：世界空间平铺，随相机滑动
               Positioned.fill(
                 child: RepaintBoundary(
                   child: ListenableBuilder(
@@ -339,9 +339,9 @@ class InfiniteContentPainter extends CustomPainter {
       }
     }
 
-    // 活跃笔画（人类或 AI 正在写的那一笔）：矢量实时重绘
+    // 活跃笔画（人类或 AI 正在写的那一笔）：矢量实时重绘。板擦不画（矢量擦除）。
     final a = doc.active;
-    if (a != null) {
+    if (a != null && !a.style.eraser) {
       canvas.save();
       applyCamera();
       StrokeRenderer.paintStroke(canvas, a, complete: false);

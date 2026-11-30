@@ -23,8 +23,8 @@ class BoardPainter extends CustomPainter {
       );
     }
     final a = engine.active;
-    if (a != null) {
-      // 板擦在实时阶段直接对位图 blit 做 dstOut（背景层在另一个 RepaintBoundary，安全）。
+    if (a != null && !a.style.eraser) {
+      // 矢量擦除：板擦实时阶段不画笔迹（只画光标），抬笔时命中笔画整条消失。
       StrokeRenderer.paintStroke(canvas, a, complete: false);
     }
     final cur = engine.eraserCursor;
