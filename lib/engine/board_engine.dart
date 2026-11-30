@@ -134,7 +134,10 @@ class BoardEngine extends ChangeNotifier {
   void _bake(Stroke s) {
     if (size == ui.Size.zero) return;
     if (_raster == null) {
-      // 位图丢失（改窗口/恢复现场）：重放除新笔外的全部，新笔已在下面统一处理。
+      // 位图丢失（首笔/改窗口/恢复现场）：全量重放，**包含新笔 s**
+      //（提交钩子触发时它已在 doc.strokes 里）。
+      // v0.2.2 修复：此前这里重放时跳过新笔且提前 return——空白黑板的
+      // 第一笔抬笔即从位图上消失，直到下一次全量重建才回来。
       final rec = ui.PictureRecorder();
       final c = ui.Canvas(rec);
       c.drawRect(
@@ -143,7 +146,7 @@ class BoardEngine extends ChangeNotifier {
       );
       c.scale(dpr, dpr);
       for (final st in doc.strokes) {
-        if (!identical(st, s)) StrokeRenderer.paintStroke(c, st, complete: true);
+        StrokeRenderer.paintStroke(c, st, complete: true);
       }
       _raster = rec.endRecording().toImageSync(_pxW, _pxH);
       return;
