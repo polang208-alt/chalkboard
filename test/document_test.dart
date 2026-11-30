@@ -109,9 +109,13 @@ void main() {
       expect(restored, 1);
       expect(d.strokes, hasLength(2));
       expect(
-        d.strokesIn(const Rect.fromLTWH(0, 0, 200, 200)),
+        d.strokesIn(const Rect.fromLTWH(0, 0, 200, 100)),
         hasLength(1),
-      ); // 网格同步恢复
+      ); // A（y=50）网格恢复
+      expect(
+        d.strokesIn(const Rect.fromLTWH(0, 100, 200, 100)),
+        hasLength(1),
+      ); // B（y=150）网格恢复
 
       expect(d.removeLast(), isNotNull); // 撤销 B 的提交
       expect(d.strokes, hasLength(1));
