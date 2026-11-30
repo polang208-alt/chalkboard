@@ -443,8 +443,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     if (!_aiArmed) return;
     if (committed.author != StrokeAuthor.human) return;
     final mark = classifyMark(committed);
-    // ignore: avoid_print
-    print('MARK-CLASS: ${mark?.kind} pts=${committed.points.length}');
     if (mark == null) {
       _flashHint('未识别的标记 — 试试：圈 / ? / → / ×（双指轻点取消）',
           hold: const Duration(seconds: 3));
@@ -477,8 +475,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       doc.extendStroke(c + Offset(r * math.cos(a), r * math.sin(a)), .5);
     }
     final committed = doc.endStroke();
-    // ignore: avoid_print
-    print('MARK-INJECT: committed=${committed != null}');
     if (committed != null) _afterHumanStroke(committed);
   }
 
