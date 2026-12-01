@@ -8,7 +8,9 @@ class SvgTraceResult {
   final List<AiStrokeSpec> strokes;
   final ui.Rect placedBounds;
   final int pathCount; // SVG 内 path 总数（含被过滤的）
-  SvgTraceResult(this.strokes, this.placedBounds, this.pathCount);
+  final String modeLabel;
+  SvgTraceResult(this.strokes, this.placedBounds, this.pathCount,
+      {this.modeLabel = '图片模式'});
 }
 
 /// vtracer 输出的 SVG → 粉笔笔画。
@@ -49,6 +51,7 @@ class SvgToStrokes {
     double strokeStep = 9,
     double minPerimeter = 26,
     int maxPaths = 64,
+    String modeLabel = '图片模式',
   }) {
     // 画布尺寸：viewBox 优先
     ui.Size svgSize = _readSize(svg);
@@ -67,7 +70,9 @@ class SvgToStrokes {
       paths.add((polylines, _cssColor(fill)));
     }
     if (paths.isEmpty) {
-      return SvgTraceResult(const [], ui.Rect.fromCenter(center: anchor, width: 1, height: 1), 0);
+      return SvgTraceResult(
+          const [], ui.Rect.fromCenter(center: anchor, width: 1, height: 1), 0,
+          modeLabel: modeLabel);
     }
 
     // 总包围盒（取主内容：忽略全画布背景块的极端坐标，用 95% 分位太重，直接并集）
@@ -86,7 +91,10 @@ class SvgToStrokes {
       }
     }
     if (first || bounds.isEmpty) {
-      return SvgTraceResult(const [], ui.Rect.fromCenter(center: anchor, width: 1, height: 1), paths.length);
+      return SvgTraceResult(
+          const [], ui.Rect.fromCenter(center: anchor, width: 1, height: 1),
+          paths.length,
+          modeLabel: modeLabel);
     }
 
     final scale = (maxWidth / bounds.width).clamp(0.0, maxHeight / bounds.height);
@@ -114,7 +122,7 @@ class SvgToStrokes {
       width: w.clamp(1.0, double.infinity),
       height: h.clamp(1.0, double.infinity),
     );
-    return SvgTraceResult(picked, placed, paths.length);
+    return SvgTraceResult(picked, placed, paths.length, modeLabel: modeLabel);
   }
 
   /// 沿折线等距重采样到世界坐标（闭合路径保留闭合）。

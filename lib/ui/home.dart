@@ -17,6 +17,7 @@ import '../engine/board_engine.dart';
 import '../engine/stroke.dart';
 import '../infinite/infinite_engine.dart';
 import '../trace/image_source.dart';
+import '../trace/skeleton.dart' as skel;
 import '../trace/svg_to_strokes.dart';
 import '../trace/vtracer_bridge.dart';
 import 'bench.dart';
@@ -424,12 +425,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       if (resp.statusCode != 200) throw 'HTTP ${resp.statusCode}';
       final img = await _decodeScaled(resp.bodyBytes, 512);
       debugPrint('[trace] 解码 ${img.$2}x${img.$3}');
-      final svg = await traceSvg(img.$1, img.$2, img.$3,
-          '{"preset":"poster","mode":"spline","simplify":1.2,'
-          '"filter_speckle":6,"max_colors":5,"optimize":2}')
-          .timeout(const Duration(seconds: 30), onTimeout: () => throw '描摹超时');
-      debugPrint('[trace] svg ${svg.length}B');
-      final result = SvgToStrokes.convert(svg, anchor: _traceAnchor());
+      final result = await _traceDispatch(img.$1, img.$2, img.$3);
       debugPrint('[trace] 笔画 ${result.strokes.length}/${result.pathCount}');
       if (result.strokes.isEmpty) {
         _setTrace('没能识别出轮廓');
@@ -451,7 +447,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         await Future<void>.delayed(const Duration(milliseconds: 14));
       }
       _setTrace(
-          '已描摹 ${result.strokes.length} 笔（源图 ${result.pathCount} 条轮廓）');
+          '${result.modeLabel}：已描摹 ${result.strokes.length} 笔');
     } catch (e) {
       _setTrace('描摹失败: $e', holdSeconds: 30);
     } finally {
@@ -474,12 +470,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     try {
       final img = await _decodeScaled(bytes, 512);
       debugPrint('[trace] 解码 ${img.$2}x${img.$3}');
-      final svg = await traceSvg(img.$1, img.$2, img.$3,
-          '{"preset":"poster","mode":"spline","simplify":1.2,'
-          '"filter_speckle":6,"max_colors":5,"optimize":2}')
-          .timeout(const Duration(seconds: 30), onTimeout: () => throw '描摹超时');
-      debugPrint('[trace] svg ${svg.length}B');
-      final result = SvgToStrokes.convert(svg, anchor: _traceAnchor());
+      final result = await _traceDispatch(img.$1, img.$2, img.$3);
       debugPrint('[trace] 笔画 ${result.strokes.length}/${result.pathCount}');
       if (result.strokes.isEmpty) {
         _setTrace('没能识别出轮廓，换张边缘清晰的图试试');
@@ -501,7 +492,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         await Future<void>.delayed(const Duration(milliseconds: 14));
       }
       _setTrace(
-          '已描摹 ${result.strokes.length} 笔（源图 ${result.pathCount} 条轮廓）');
+          '${result.modeLabel}：已描摹 ${result.strokes.length} 笔');
     } catch (e) {
       _setTrace('描摹失败: $e', holdSeconds: 6);
     } finally {
@@ -548,6 +539,26 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         .toImage(w, h);
     final bd = await scaled.toByteData(format: ui.ImageByteFormat.rawRgba);
     return (bd!.buffer.asUint8List(), w, h);
+  }
+
+  /// 分流：线稿走骨架化（中心线笔画），彩色图走 VTracer 色块描边。
+  Future<SvgTraceResult> _traceDispatch(
+      Uint8List rgba, int w, int h) async {
+    final isLineArt = skel.SkeletonTrace.looksLikeLineArt(rgba, w, h);
+    debugPrint('[trace] 分流: ${isLineArt ? "线稿骨架化" : "色块描边"}');
+    if (isLineArt) {
+      final strokes = skel.SkeletonTrace.trace(rgba, w, h,
+          anchor: _traceAnchor());
+      return SvgTraceResult(strokes, ui.Rect.zero, strokes.length,
+          modeLabel: '线稿模式');
+    }
+    final svg = await traceSvg(rgba, w, h,
+        '{"preset":"poster","mode":"spline","simplify":1.2,'
+        '"filter_speckle":6,"max_colors":6,"optimize":2}')
+        .timeout(const Duration(seconds: 30), onTimeout: () => throw '描摹超时');
+    debugPrint('[trace] svg ${svg.length}B');
+    return SvgToStrokes.convert(svg, anchor: _traceAnchor(),
+        modeLabel: '图片模式');
   }
 
   /// 描摹内容放置中心：板组=板中心；无限画布=当前视口中心。
