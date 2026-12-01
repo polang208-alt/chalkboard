@@ -426,7 +426,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       debugPrint('[trace] 解码 ${img.$2}x${img.$3}');
       final svg = await traceSvg(img.$1, img.$2, img.$3,
           '{"preset":"poster","mode":"spline","simplify":1.2,'
-          '"filter_speckle":6,"max_colors":5,"optimize":2}');
+          '"filter_speckle":6,"max_colors":5,"optimize":2}')
+          .timeout(const Duration(seconds: 30), onTimeout: () => throw '描摹超时');
       debugPrint('[trace] svg ${svg.length}B');
       final result = SvgToStrokes.convert(svg, anchor: _traceAnchor());
       debugPrint('[trace] 笔画 ${result.strokes.length}/${result.pathCount}');
@@ -464,16 +465,22 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       _setTrace('图片描摹目前仅 web 版可用');
       return;
     }
+    debugPrint('[trace] 等待选择文件…');
     final bytes = await pickImageBytes();
+    debugPrint('[trace] 已选文件: ${bytes == null ? "取消" : "${bytes.length}B"}');
     if (bytes == null) return;
     _tracing = true;
     _setTrace('描摹中…');
     try {
       final img = await _decodeScaled(bytes, 512);
+      debugPrint('[trace] 解码 ${img.$2}x${img.$3}');
       final svg = await traceSvg(img.$1, img.$2, img.$3,
           '{"preset":"poster","mode":"spline","simplify":1.2,'
-          '"filter_speckle":6,"max_colors":5,"optimize":2}');
+          '"filter_speckle":6,"max_colors":5,"optimize":2}')
+          .timeout(const Duration(seconds: 30), onTimeout: () => throw '描摹超时');
+      debugPrint('[trace] svg ${svg.length}B');
       final result = SvgToStrokes.convert(svg, anchor: _traceAnchor());
+      debugPrint('[trace] 笔画 ${result.strokes.length}/${result.pathCount}');
       if (result.strokes.isEmpty) {
         _setTrace('没能识别出轮廓，换张边缘清晰的图试试');
         return;
@@ -505,7 +512,15 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   /// 解码图片并缩放到 maxSide 内，返回 (rgba, w, h)。
   Future<ui.Image> _decodeList(Uint8List bytes) {
     final c = Completer<ui.Image>();
-    ui.decodeImageFromList(bytes, (img) => c.complete(img));
+    ui.decodeImageFromList(bytes, (img) {
+      if (!c.isCompleted) c.complete(img);
+    });
+    // 浏览器不支持 HEIC 等格式时回调永不触发——8 秒超时兜底
+    Future<void>.delayed(const Duration(seconds: 8), () {
+      if (!c.isCompleted) {
+        c.completeError('图片解码失败：可能是 HEIC 等浏览器不支持的格式，试试截图后再导入');
+      }
+    });
     return c.future;
   }
 
@@ -947,6 +962,27 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   }
 
   Widget _hintChip() {
+    // 描摹状态：显眼大卡片（顶部居中，青边框，仿 AI note 样式）
+    final ts = _traceStatus;
+    if (ts != null) {
+      return IgnorePointer(
+        child: Center(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            decoration: BoxDecoration(
+              color: Colors.black87,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFF9FD8E8), width: 1.5),
+              boxShadow: const [
+                BoxShadow(color: Color(0x66000000), blurRadius: 14),
+              ],
+            ),
+            child: Text(ts,
+                style: const TextStyle(color: Colors.white, fontSize: 14.5)),
+          ),
+        ),
+      );
+    }
     return IgnorePointer(
       child: Center(
         child: AnimatedOpacity(
