@@ -65,6 +65,9 @@ class MockChalkTransport implements AiTransport {
   final Duration thinkFor;
   MockChalkTransport({this.thinkFor = const Duration(milliseconds: 700)});
 
+  @override
+  bool get wantsImage => false; // 离线演示不看图
+
   static const _cyan = ui.Color(0xFF9FD8E8); // AI 专用粉笔色，与用户五色区分
 
   @override

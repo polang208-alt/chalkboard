@@ -3,7 +3,7 @@
 AI 黑板应用：灵感碰撞 / 草稿 / 演算。
 - **模式1**：板组——多块黑板、双指快滑切换
 - **模式2**：无限拼接黑板——平移 + 捏合缩放
-- **模式3**：AI 实时参与——管线已通（Mock 传输），正式接模型时换 transport 即可
+- **模式3**：AI 实时参与——标记手势（圈 / ? / → / ×）→ 真实多模态模型（设置 → AI 配置）或离线演示
 
 ## 交互（v0.2）
 
@@ -23,7 +23,14 @@ AI 黑板应用：灵感碰撞 / 草稿 / 演算。
 - 笔书写时手掌触摸全部忽略（手掌防误触）；首笔 <16px 时落第二指 → 弃笔转双指
 - 板擦 = 矢量擦除：刷过之处整条笔画消失（无黑色擦除痕），撤销可恢复
 - 粉笔盒 = 7 支预设粉笔（颜色 × 粗细）+ 刷子；顶部菜单 = 项目 · 模式切换 · 撤销 ·
-  清板 · 基准 · 设置（项目/设置为诚实占位页，随持久化落地）
+  清板 · 基准 · 设置（设置为 AI 配置 + 关于）
+
+## 真实 AI 配置（v0.4）
+
+设置 → AI 配置：OpenAI 兼容 chat/completions 端点 + API Key + 多模态模型名，
+保存后 AI 标记走真模型（请求附黑板离屏截图 BoardCapture，模型以图片像素坐标
+返回笔画，自动映射回黑板）；未配置则离线演示。web 端浏览器直连需端点支持
+CORS（OpenRouter ✓ / OpenAI 官方 ✗），配置存本设备（web = localStorage）。
 
 ## 解耦架构（本次的核心设计）
 
@@ -78,9 +85,10 @@ flutter test                 # 引擎/文档/相机/AI 机制单测
 
 web 预览查询参数（自动化验收）：
 - `?ui=1` 强制呼出工具浮层
+- `?settings=1` 直达设置页（AI 配置表单）
 - `?mode=infinite` 进入无限画布（预置三簇涂鸦 + 适配缩放）
 - `?bench=1` / `?bench=2` 跑模式1/模式2渲染基准
-- `?ai=1` 1.5 秒后自动触发 AI 圈注（Mock）
+- `?ai=1` 自动走标记→AI 全流程（未配置真实 AI 时为 Mock）
 
 ## 文件地图
 
@@ -95,7 +103,11 @@ lib/document/camera.dart          世界↔屏幕相机
 lib/infinite/chunk_cache.dart     分块栅格缓存（LRU/预算/失效）
 lib/infinite/infinite_engine.dart 模式2引擎（编辑转发+缓存失效）
 lib/infinite/infinite_view.dart   模式2视图（手势机+双 painter）
-lib/ai/ai_collaborator.dart       模式3协议/传输/AI 协作者
+lib/ai/ai_collaborator.dart       模式3协议/传输接口/AI 协作者
+lib/ai/ai_config.dart             真实 AI 配置（端点/密钥/模型，本机持久化）
+lib/ai/board_capture.dart         黑板离屏截图（AI 的“眼睛”，防自指）
+lib/ai/http_ai_transport.dart     OpenAI 兼容真实通道（纯函数可测）
+lib/ai/mark_gesture.dart          指令标记几何分类器
 lib/ui/studio_mode.dart           模式枚举
 lib/ui/overlay_controller.dart    工具浮层可见性（5 秒无操作淡出）
 lib/ui/top_bar.dart               顶部菜单栏
@@ -111,6 +123,7 @@ test/…                             engine / document / camera / ai / chunk / o
 - 缩放 >2× 后 chunk 位图上采样（粉笔颗粒随缩放变大——"实体粉笔"语义，
   暂不重铺纹理）；<0.15× 有 chunk 数保护
 - AI 写入与用户执笔的并发互斥简化为"AI 等笔"（40ms 轮询）
-- Mock 传输只做圈注演示；`HttpAiTransport` 留桩，正式轮接多模态模型
+- 真实 AI 通道 `HttpAiTransport` 已实现：截图+标记 → chat/completions → JSON
+  strokes（解析容错：围栏/散文/颜色格式；不接受图片的端点自动退化为纯文本）
 - 无持久化（`snapshot()` 口径已定，随时可接文件/后端）；项目/设置为占位页
 - 双指翻板在 web 鼠标环境不可用（右键呼出工具 + 滚轮缩放代替）
