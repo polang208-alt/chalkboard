@@ -99,6 +99,42 @@ void main() {
       expect(
           () => parseModelReply('{"strokes":[]}', img), throwsFormatException);
     });
+
+    // ---- v0.4.1 回归：真模型坐标变体（用户真机 1+1=2 冒烟实锤） ----
+
+    test('扁平数字序列 [x,y,x,y,…] 两两配对（真机失败场景回归）', () {
+      // 截图实况：模型返回 points:[1200,330,1230,310,1250,330,1260,360,...]
+      final reply = parseModelReply(
+          '{"strokes":[{"color":"#9FD8E8","size":6,'
+          '"points":[10,25,20,30,30,25]}],"note":"回答圈选"}',
+          img);
+      expect(reply.strokes, hasLength(1));
+      expect(reply.strokes.first.points, hasLength(3));
+      // (10,25)→世界(120,250)；(20,30)→(140,260)
+      expect(reply.strokes.first.points.first, const Offset(120, 250));
+      expect(reply.strokes.first.points[1], const Offset(140, 260));
+    });
+
+    test('扁平序列奇数长度：丢弃末位单数', () {
+      final reply = parseModelReply(
+          '{"strokes":[{"points":[10,25,20,30,99]}],"note":"n"}', img);
+      expect(reply.strokes.first.points, hasLength(2));
+    });
+
+    test('字典点 {"x":…,"y":…} 也接受', () {
+      final reply = parseModelReply(
+          '{"strokes":[{"points":[{"x":10,"y":25},{"x":20,"y":30}]}],'
+          '"note":"n"}',
+          img);
+      expect(reply.strokes.first.points.first, const Offset(120, 250));
+    });
+
+    test('混合无效元素被跳过，有效数对仍保留', () {
+      final reply = parseModelReply(
+          '{"strokes":[{"points":[[10,25],"bad",null,[20,30]]}],"note":"n"}',
+          img);
+      expect(reply.strokes.first.points, hasLength(2));
+    });
   });
 
   group('buildChatBody', () {

@@ -201,7 +201,9 @@ String systemPromptFor(AiRequest request, CapturedBoard? img) {
       '5. note 字段用一句中文说明你的回应\n\n'
       '输出格式：只输出一个 JSON 对象，不要 markdown 代码块、不要任何解释文字：\n'
       '{"strokes":[{"color":"#9FD8E8","size":5,"points":[[12.5,30.0],[40.0,55.5]]}],'
-      '"note":"一句话说明"}';
+      '"note":"一句话说明"}\n'
+      '注意：points 必须是【数对嵌套数组】[[x,y],[x,y],…]（每个点是二元数组），'
+      '不要输出扁平数字序列 [x,y,x,y,…]，否则无法解析。';
 }
 
 String describeMarkFor(MarkGesture? mark, CapturedBoard? img) {
@@ -258,12 +260,7 @@ AiReply parseModelReply(String raw, CapturedBoard? img) {
     if (sz is num) size = sz.toDouble().clamp(1.0, 40.0);
     final ptsRaw = e['points'];
     if (ptsRaw is! List) continue;
-    final pts = <ui.Offset>[];
-    for (final p in ptsRaw.take(400)) {
-      if (p is List && p.length >= 2 && p[0] is num && p[1] is num) {
-        pts.add(ui.Offset((p[0] as num).toDouble(), (p[1] as num).toDouble()));
-      }
-    }
+    final pts = parsePoints(ptsRaw);
     if (pts.length < 2) continue;
     specs.add(AiStrokeSpec(
       color: color,
@@ -277,6 +274,35 @@ AiReply parseModelReply(String raw, CapturedBoard? img) {
   var note = (map['note'] ?? '').toString().trim();
   if (note.isEmpty) note = '（模型未提供说明）';
   return AiReply(strokes: specs, note: note);
+}
+
+/// 坐标解析容错：模型输出的 points 有三种常见变体，全部接受。
+/// 1. `[[x,y],[x,y],…]` 嵌套数对（schema 原生）
+/// 2. `[x,y,x,y,…]` 扁平数字序列（真模型高发：v0.4.1 用户真机实锤）→两两配对
+/// 3. `[{"x":…,"y":…},…]` 字典点
+List<ui.Offset> parsePoints(List raw) {
+  // 扁平数字序列：两两配对（奇数长度丢弃末位单数）
+  if (raw.isNotEmpty && raw.every((p) => p is num)) {
+    final out = <ui.Offset>[];
+    for (var i = 0; i + 1 < raw.length; i += 2) {
+      out.add(ui.Offset(
+          (raw[i] as num).toDouble(), (raw[i + 1] as num).toDouble()));
+    }
+    return out;
+  }
+  final out = <ui.Offset>[];
+  for (final p in raw.take(400)) {
+    if (p is List && p.length >= 2 && p[0] is num && p[1] is num) {
+      out.add(ui.Offset((p[0] as num).toDouble(), (p[1] as num).toDouble()));
+    } else if (p is Map) {
+      final x = p['x'];
+      final y = p['y'];
+      if (x is num && y is num) {
+        out.add(ui.Offset(x.toDouble(), y.toDouble()));
+      }
+    }
+  }
+  return out;
 }
 
 /// 颜色解析：#RRGGBB / #AARRGGBB / int，失败回退 AI 青色。
