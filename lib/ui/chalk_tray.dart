@@ -1,13 +1,12 @@
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
-import '../ai/ai_collaborator.dart' show AiPhase;
 import '../engine/stroke.dart';
 import 'studio_mode.dart';
 
 /// 粉笔盒（初始不可见，双指轻点呼出）：
 /// 预设粉笔 ≤7 支（颜色 × 粗细）+ 1 块刷子；
-/// 上行为模式上下文（板组页码 / 无限缩放）与 AI 入口。
+/// 上行为模式上下文（板组页码 / 无限缩放）。AI 入口独立在右下角。
 class ChalkTray extends StatelessWidget {
   final StudioMode mode;
   final Tool tool;
@@ -17,11 +16,8 @@ class ChalkTray extends StatelessWidget {
   final int currentPage;
   final int zoomPercent;
   final VoidCallback onZoomFit;
-  final AiPhase aiPhase;
-  final bool aiArmed; // v0.3 标记模式：待用户画标记（圈 / ? / → / ×）
   final ValueChanged<int> onPickChalk;
   final VoidCallback onToggleEraser;
-  final VoidCallback onAssist;
   final VoidCallback onAddBoard;
   final ValueChanged<int> onJumpBoard;
 
@@ -35,16 +31,11 @@ class ChalkTray extends StatelessWidget {
     required this.currentPage,
     required this.zoomPercent,
     required this.onZoomFit,
-    required this.aiPhase,
-    required this.aiArmed,
     required this.onPickChalk,
     required this.onToggleEraser,
-    required this.onAssist,
     required this.onAddBoard,
     required this.onJumpBoard,
   });
-
-  static const _aiColor = Color(0xFF9FD8E8);
 
   @override
   Widget build(BuildContext context) {
@@ -62,7 +53,7 @@ class ChalkTray extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // 行1：模式上下文（板码/缩放）+ AI
+          // 行1：模式上下文（板码/缩放）
           Row(
             children: [
               if (mode == StudioMode.paged) ...[
@@ -78,8 +69,6 @@ class ChalkTray extends StatelessWidget {
                 Text('$zoomPercent%',
                     style: const TextStyle(color: Colors.white38, fontSize: 11)),
               ],
-              const Spacer(),
-              _aiBtn(),
             ],
           ),
           const SizedBox(height: 8),
@@ -199,51 +188,6 @@ class ChalkTray extends StatelessWidget {
         ),
         alignment: Alignment.center,
         child: Icon(icon, size: 17, color: Colors.white70),
-      ),
-    );
-  }
-
-  Widget _aiBtn() {
-    final busy = aiPhase != AiPhase.idle;
-    final armed = aiArmed && !busy;
-    final label = armed
-        ? '标记…'
-        : aiPhase == AiPhase.writing
-            ? 'AI…'
-            : aiPhase == AiPhase.thinking
-                ? 'AI …'
-                : 'AI';
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: busy ? null : onAssist, // armed 态再点 = 取消
-      child: Container(
-        height: 32,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
-          color: armed
-              ? const Color(0x4D9FD8E8)
-              : busy
-                  ? const Color(0x339FD8E8)
-                  : const Color(0x149FD8E8),
-          border: Border.all(
-            color: armed
-                ? Colors.white
-                : busy
-                    ? const Color(0xCC9FD8E8)
-                    : const Color(0x559FD8E8),
-            width: armed ? 1.5 : 1,
-          ),
-        ),
-        alignment: Alignment.center,
-        child: Text(
-          label,
-          style: TextStyle(
-            color: armed ? Colors.white : _aiColor,
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
       ),
     );
   }

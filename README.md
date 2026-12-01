@@ -3,7 +3,7 @@
 AI 黑板应用：灵感碰撞 / 草稿 / 演算。
 - **模式1**：板组——多块黑板、双指快滑切换
 - **模式2**：无限拼接黑板——平移 + 捏合缩放
-- **模式3**：AI 实时参与——标记手势（圈 / ? / → / ×）→ 真实多模态模型（设置 → AI 配置）或离线演示
+- **模式3**：AI 整板助理——右下角浮钮 → 粗稿整理 / 粗稿美化（真实多模态模型或离线演示）
 
 ## 交互（v0.2）
 
@@ -24,13 +24,24 @@ AI 黑板应用：灵感碰撞 / 草稿 / 演算。
 - 板擦 = 矢量擦除：刷过之处整条笔画消失（无黑色擦除痕），撤销可恢复
 - 粉笔盒 = 7 支预设粉笔（颜色 × 粗细）+ 刷子；顶部菜单 = 项目 · 模式切换 · 撤销 ·
   清板 · 基准 · 设置（设置为 AI 配置 + 关于）
+- 右下角 **AI 浮钮**（常驻）：点开菜单 → 粗稿整理 / 粗稿美化；AI 改过板子后
+  菜单里出现「撤销 AI 修改」（原子撤销这一轮全部移动 + 装饰）
 
-## 真实 AI 配置（v0.4）
+## AI 助理（v0.5）
+
+- **粗稿整理**：识别内容块 → 归拢为分区、拉开不同主题间距、加分隔线
+- **粗稿美化**：识别重点 → 框选 / 下划线 / 箭头连接，统一视觉强调
+- 分工：模型只输出**区域级语义指令**（`move/box/underline/arrow/divide`），
+  几何（分组判定、平移量、装饰笔画）全部由本地执行——框歪 10pt 无影响
+  （v0.3 的手绘标记识别因真机失败率过高已移除）
+
+## 真实 AI 配置（v0.4 起）
 
 设置 → AI 配置：OpenAI 兼容 chat/completions 端点 + API Key + 多模态模型名，
-保存后 AI 标记走真模型（请求附黑板离屏截图 BoardCapture，模型以图片像素坐标
-返回笔画，自动映射回黑板）；未配置则离线演示。web 端浏览器直连需端点支持
-CORS（OpenRouter ✓ / OpenAI 官方 ✗），配置存本设备（web = localStorage）。
+保存后 AI 助理走真模型（请求附整板离屏截图 BoardCapture，模型以图片像素坐标
+返回**变换指令 JSON**，解析后映射回世界坐标、本地执行几何）；未配置则离线演示。
+web 端浏览器直连需端点支持 CORS（OpenRouter ✓ / SiliconFlow ✓ / DeepSeek ✓；
+OpenAI 官方 ✗），配置存本设备（web = localStorage）。
 
 ## 解耦架构（本次的核心设计）
 
@@ -43,8 +54,11 @@ lib/document/camera.dart            世界↔屏幕变换（只有模式2用）
 
 lib/engine/board_engine.dart        模式1引擎 = 文档 + 恒等相机 + 全量烘焙位图
 lib/infinite/*                      模式2引擎 = 文档 + 可动相机 + 分块缓存
-lib/ai/ai_collaborator.dart         模式3 = "另一个执笔者"（transport 可换）
-lib/ui/*                            壳：模式切换/工具栏/AI 状态（只做路由）
+lib/ai/ai_collaborator.dart         模式3 = 整板任务协作者（transport 可换）
+lib/ai/ai_task.dart                 任务定义 + 变换指令模型（模型↔本地契约）
+lib/ai/board_transform.dart         指令执行：分组平移 + 装饰生成 + 原子撤销
+lib/ai/stroke_library.dart          本地装饰笔画库（框/下划线/箭头/虚线）
+lib/ui/*                            壳：模式切换/工具栏/AI 助理浮钮（只做路由）
 ```
 
 **四条耦合规则：**
@@ -55,10 +69,10 @@ lib/ui/*                            壳：模式切换/工具栏/AI 状态（只
    （256 世界单位一块、2 的幂分桶、LRU、每帧渲染预算+矢量兜底），
    都能随时从笔画列表重建
 3. **AI 不 import 任何引擎/渲染代码**——它通过 `BoardDocument` 公共 API
-   （与人类粉笔同一组 begin/extend/end）逐笔写入；实时动画、chunk 失效、
-   烘焙全部自动发生。引擎不知道 AI 存在
+   批量变换/逐笔写入（与人类粉笔同一组 begin/extend/end）；实时动画、chunk
+   失效、烘焙全部自动发生。引擎不知道 AI 存在
 4. **换 AI 模型 = 实现 `AiTransport`**（Mock 已验证整条管线；
-   `HttpAiTransport` 是留好的桩，端点可配，零结构改动）
+   `HttpAiTransport` 为 OpenAI 兼容实现，端点可配，零结构改动）
 
 文档变更通过钩子（`onStrokeCommitted` 等）通知引擎层失效缓存——
 文档不 import 引擎，依赖单向。
@@ -88,7 +102,7 @@ web 预览查询参数（自动化验收）：
 - `?settings=1` 直达设置页（AI 配置表单）
 - `?mode=infinite` 进入无限画布（预置三簇涂鸦 + 适配缩放）
 - `?bench=1` / `?bench=2` 跑模式1/模式2渲染基准
-- `?ai=1` 自动走标记→AI 全流程（未配置真实 AI 时为 Mock）
+- `?ai=1` 自动跑一次「粗稿整理」（未配置真实 AI 时为 Mock）
 
 ## 文件地图
 
@@ -104,10 +118,12 @@ lib/infinite/chunk_cache.dart     分块栅格缓存（LRU/预算/失效）
 lib/infinite/infinite_engine.dart 模式2引擎（编辑转发+缓存失效）
 lib/infinite/infinite_view.dart   模式2视图（手势机+双 painter）
 lib/ai/ai_collaborator.dart       模式3协议/传输接口/AI 协作者
+lib/ai/ai_task.dart               两类任务定义 + 变换指令数据模型
+lib/ai/board_transform.dart       指令→几何执行 + AI 编辑撤销记录
+lib/ai/stroke_library.dart        本地装饰笔画库（框/下划线/箭头/虚线）
 lib/ai/ai_config.dart             真实 AI 配置（端点/密钥/模型，本机持久化）
 lib/ai/board_capture.dart         黑板离屏截图（AI 的“眼睛”，防自指）
 lib/ai/http_ai_transport.dart     OpenAI 兼容真实通道（纯函数可测）
-lib/ai/mark_gesture.dart          指令标记几何分类器
 lib/ui/studio_mode.dart           模式枚举
 lib/ui/overlay_controller.dart    工具浮层可见性（5 秒无操作淡出）
 lib/ui/top_bar.dart               顶部菜单栏
@@ -122,8 +138,9 @@ test/…                             engine / document / camera / ai / chunk / o
 - iOS 出包需 macOS（Codemagic / GH Actions macos runner）
 - 缩放 >2× 后 chunk 位图上采样（粉笔颗粒随缩放变大——"实体粉笔"语义，
   暂不重铺纹理）；<0.15× 有 chunk 数保护
-- AI 写入与用户执笔的并发互斥简化为"AI 等笔"（40ms 轮询）
-- 真实 AI 通道 `HttpAiTransport` 已实现：截图+标记 → chat/completions → JSON
-  strokes（解析容错：围栏/散文/颜色格式；不接受图片的端点自动退化为纯文本）
+- AI 写入与用户执笔的并发互斥简化为"AI 等笔"（40ms 轮询，最多等 8 秒）
+- 真实 AI 通道 `HttpAiTransport` 已实现：截图 → chat/completions → 变换指令
+  JSON（区域级坐标，容错解析；不接受图片的端点自动退化为纯文本请求）
+- 整理/美化的"分组判定"按区域交集 ≥55% 认领笔画；内容严重重叠时可能漏分组
 - 无持久化（`snapshot()` 口径已定，随时可接文件/后端）；项目/设置为占位页
 - 双指翻板在 web 鼠标环境不可用（右键呼出工具 + 滚轮缩放代替）

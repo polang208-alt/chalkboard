@@ -44,6 +44,10 @@ class BoardDocument extends ChangeNotifier {
   void Function(Stroke stroke)? onStrokeCommitted;
   void Function(List<Stroke> strokes)? onStrokesRemoved;
   void Function(List<Stroke> strokes)? onStrokesRestored;
+
+  /// 批量变换（移动/恢复点位）。oldBounds = 变换前的包围盒（模式2 chunk 失效用）。
+  void Function(List<Stroke> strokes, List<ui.Rect> oldBounds)?
+      onStrokesTransformed;
   void Function()? onCleared;
 
   /// 撤销操作栈（提交 / 擦除两类操作，LIFO）。
@@ -166,6 +170,68 @@ class BoardDocument extends ChangeNotifier {
     onCleared?.call();
     notifyListeners();
     return old;
+  }
+
+  // ---------------- AI 整板编辑（v0.5：批量变换 + 装饰管理） ----------------
+
+  /// 批量平移笔画（AI 粗稿整理）。重新注册空间网格并触发缓存失效。
+  /// 不进撤销栈——AI 编辑的撤销走独立的 AiEditRecord（右下角 ↩ 按钮）。
+  void transformStrokes(Map<Stroke, ui.Offset> deltas) {
+    if (deltas.isEmpty) return;
+    final moved = <Stroke>[];
+    final oldBounds = <ui.Rect>[];
+    for (final e in deltas.entries) {
+      final s = e.key;
+      if (!strokes.contains(s)) continue;
+      final d = e.value;
+      if (d == ui.Offset.zero) continue;
+      oldBounds.add(strokeBounds(s)); // 移动前采集
+      for (var i = 0; i < s.points.length; i++) {
+        final p = s.points[i];
+        s.points[i] = StrokePoint(p.pos + d, p.pressure);
+      }
+      _unregister(s);
+      _register(s);
+      moved.add(s);
+    }
+    if (moved.isEmpty) return;
+    onStrokesTransformed?.call(moved, oldBounds);
+    notifyListeners();
+  }
+
+  /// 恢复笔画点位（AI 撤销：把移动过的笔画写回旧坐标）。
+  void applyStrokePoints(Map<Stroke, List<StrokePoint>> old) {
+    final moved = <Stroke>[];
+    final oldBounds = <ui.Rect>[];
+    for (final e in old.entries) {
+      final s = e.key;
+      if (!strokes.contains(s)) continue;
+      oldBounds.add(strokeBounds(s));
+      s.points
+        ..clear()
+        ..addAll(e.value);
+      _unregister(s);
+      _register(s);
+      moved.add(s);
+    }
+    if (moved.isEmpty) return;
+    onStrokesTransformed?.call(moved, oldBounds);
+    notifyListeners();
+  }
+
+  /// 按对象移除笔画（AI 撤销其装饰；不进撤销栈）。
+  void removeStrokes(List<Stroke> list) {
+    final removed = <Stroke>[];
+    for (final s in list) {
+      final i = strokes.indexOf(s);
+      if (i < 0) continue;
+      strokes.removeAt(i);
+      _unregister(s);
+      removed.add(s);
+    }
+    if (removed.isEmpty) return;
+    onStrokesRemoved?.call(removed);
+    notifyListeners();
   }
 
   // ---------------- 查询 ----------------

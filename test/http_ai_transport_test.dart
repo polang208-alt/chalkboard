@@ -1,9 +1,10 @@
-import 'dart:ui' show Color, Offset, Rect;
+import 'dart:ui' show Offset, Rect;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:chalkboard_mvp/ai/ai_collaborator.dart';
 import 'package:chalkboard_mvp/ai/ai_config.dart';
+import 'package:chalkboard_mvp/ai/ai_task.dart';
 import 'package:chalkboard_mvp/ai/board_capture.dart';
 import 'package:chalkboard_mvp/ai/http_ai_transport.dart';
 
@@ -35,7 +36,8 @@ void main() {
     });
 
     test('散文夹 JSON', () {
-      expect(extractJsonBlock('结果如下：{"strokes":[]} 请查收'), '{"strokes":[]}');
+      expect(extractJsonBlock('结果如下：{"actions":[]} 请查收'),
+          '{"actions":[]}');
     });
 
     test('字符串内的花括号不破坏配对', () {
@@ -49,8 +51,8 @@ void main() {
 
   group('extractContent', () {
     test('标准 choices 结构', () {
-      final res = http.Response(
-          '{"choices":[{"message":{"content":"hi"}}]}', 200);
+      final res =
+          http.Response('{"choices":[{"message":{"content":"hi"}}]}', 200);
       expect(extractContent(res), 'hi');
     });
 
@@ -60,7 +62,8 @@ void main() {
     });
   });
 
-  group('parseModelReply', () {
+  group('parseTransformPlan', () {
+    // worldRect 100,200 宽 200 高 100 → 像素 100x50：像素坐标 ×2 + 原点偏移。
     const img = CapturedBoard(
       base64Png: 'AAAA',
       worldRect: Rect.fromLTWH(100, 200, 200, 100),
@@ -68,72 +71,79 @@ void main() {
       pxH: 50,
     );
 
-    test('像素坐标映射回世界坐标', () {
-      final reply = parseModelReply(
-          '{"strokes":[{"color":"#FF0000","size":6,'
-          '"points":[[50,25],[60,30]]}],"note":"ok"}',
+    test('像素坐标映射回世界坐标（move）', () {
+      final plan = parseTransformPlan(
+          '{"understanding":"上半是公式，下半是草图",'
+          '"actions":[{"type":"move","from":[10,5,40,20],"to":[50,25]}],'
+          '"note":"归拢"}',
           img);
-      expect(reply.strokes, hasLength(1));
-      expect(reply.strokes.first.points.first, const Offset(200, 250));
-      expect(reply.strokes.first.points.last, const Offset(220, 260));
-      expect(reply.strokes.first.color, const Color(0xFFFF0000));
-      expect(reply.note, 'ok');
+      expect(plan.actions, hasLength(1));
+      final a = plan.actions.first;
+      expect(a.kind, TransformKind.move);
+      expect(a.from, const Rect.fromLTWH(120, 210, 80, 40));
+      expect(a.to, const Offset(200, 250));
+      expect(plan.understanding, '上半是公式，下半是草图');
+      expect(plan.note, '归拢');
     });
 
-    test('颜色缺失 → AI 青色兜底；size 越界钳制', () {
-      final reply = parseModelReply(
-          '{"strokes":[{"size":999,"points":[[0,0],[10,10]]}],"note":""}', img);
-      expect(reply.strokes.first.color, const Color(0xFF9FD8E8));
-      expect(reply.strokes.first.size, 40.0);
-      expect(reply.note, isNotEmpty); // 空 note 有兜底文案
+    test('box / underline / arrow / divide 全类型解析', () {
+      final plan = parseTransformPlan(
+          '{"understanding":"u","actions":['
+          '{"type":"box","around":[10,5,40,20],"label":"重点"},'
+          '{"type":"underline","around":[10,30,30,10]},'
+          '{"type":"arrow","from":[10,5],"to":[40,40]},'
+          '{"type":"divide","at":25}'
+          '],"note":"n"}',
+          img);
+      expect(plan.actions, hasLength(4));
+      expect(plan.actions[0].kind, TransformKind.box);
+      expect(plan.actions[0].around, const Rect.fromLTWH(120, 210, 80, 40));
+      expect(plan.actions[0].label, '重点');
+      expect(plan.actions[1].kind, TransformKind.underline);
+      expect(plan.actions[2].arrowFrom, const Offset(120, 210));
+      expect(plan.actions[2].arrowTo, const Offset(180, 280));
+      expect(plan.actions[3].at, 250); // 像素 y=25 → 世界 y=250
     });
 
     test('无截图：坐标直通为世界坐标', () {
-      final reply = parseModelReply(
-          '{"strokes":[{"points":[[5,5],[9,9]]}],"note":"n"}', null);
-      expect(reply.strokes.first.points.first, const Offset(5, 5));
+      final plan = parseTransformPlan(
+          '{"understanding":"u","actions":['
+          '{"type":"move","from":[5,5,40,20],"to":[50,50]}],"note":"n"}',
+          null);
+      expect(plan.actions.first.from, const Rect.fromLTWH(5, 5, 40, 20));
+      expect(plan.actions.first.to, const Offset(50, 50));
     });
 
-    test('缺少/空 strokes 抛 FormatException', () {
-      expect(() => parseModelReply('{"note":"x"}', img), throwsFormatException);
-      expect(
-          () => parseModelReply('{"strokes":[]}', img), throwsFormatException);
-    });
-
-    // ---- v0.4.1 回归：真模型坐标变体（用户真机 1+1=2 冒烟实锤） ----
-
-    test('扁平数字序列 [x,y,x,y,…] 两两配对（真机失败场景回归）', () {
-      // 截图实况：模型返回 points:[1200,330,1230,310,1250,330,1260,360,...]
-      final reply = parseModelReply(
-          '{"strokes":[{"color":"#9FD8E8","size":6,'
-          '"points":[10,25,20,30,30,25]}],"note":"回答圈选"}',
+    test('未知类型跳过，有效指令保留', () {
+      final plan = parseTransformPlan(
+          '{"understanding":"u","actions":['
+          '{"type":"explode"},'
+          '{"type":"divide","at":25}],"note":"n"}',
           img);
-      expect(reply.strokes, hasLength(1));
-      expect(reply.strokes.first.points, hasLength(3));
-      // (10,25)→世界(120,250)；(20,30)→(140,260)
-      expect(reply.strokes.first.points.first, const Offset(120, 250));
-      expect(reply.strokes.first.points[1], const Offset(140, 260));
+      expect(plan.actions, hasLength(1));
+      expect(plan.actions.first.kind, TransformKind.divide);
     });
 
-    test('扁平序列奇数长度：丢弃末位单数', () {
-      final reply = parseModelReply(
-          '{"strokes":[{"points":[10,25,20,30,99]}],"note":"n"}', img);
-      expect(reply.strokes.first.points, hasLength(2));
-    });
-
-    test('字典点 {"x":…,"y":…} 也接受', () {
-      final reply = parseModelReply(
-          '{"strokes":[{"points":[{"x":10,"y":25},{"x":20,"y":30}]}],'
-          '"note":"n"}',
+    test('空 actions 合法（AI 判断无需改动）', () {
+      final plan = parseTransformPlan(
+          '{"understanding":"板子已经整齐","actions":[],"note":"无需整理"}',
           img);
-      expect(reply.strokes.first.points.first, const Offset(120, 250));
+      expect(plan.actions, isEmpty);
+      expect(plan.note, '无需整理');
     });
 
-    test('混合无效元素被跳过，有效数对仍保留', () {
-      final reply = parseModelReply(
-          '{"strokes":[{"points":[[10,25],"bad",null,[20,30]]}],"note":"n"}',
-          img);
-      expect(reply.strokes.first.points, hasLength(2));
+    test('缺少 actions / 非法 JSON 抛 FormatException', () {
+      expect(() => parseTransformPlan('{"understanding":"x"}', img),
+          throwsFormatException);
+      expect(() => parseTransformPlan('not json at all', img),
+          throwsFormatException);
+    });
+
+    test('understanding/note 缺失时有兜底文案', () {
+      final plan = parseTransformPlan(
+          '{"actions":[{"type":"divide","at":25}]}', img);
+      expect(plan.understanding, isNotEmpty);
+      expect(plan.note, isNotEmpty);
     });
   });
 
@@ -147,8 +157,8 @@ void main() {
       );
       final body = buildChatBody(
         const AiConfig(endpoint: 'https://x/v1', apiKey: 'k', model: 'm'),
-        AiRequest(
-            bounds: null, strokes: const [], prompt: 'p', mark: null, image: img),
+        const AiRequest(
+            bounds: null, strokes: [], task: AiTask.organize, image: img),
       );
       expect(body['model'], 'm');
       final msgs = body['messages'] as List;
@@ -158,15 +168,21 @@ void main() {
       expect((parts[0] as Map)['type'], 'text');
       expect(((parts[1] as Map)['image_url'] as Map)['url'],
           startsWith('data:image/png;base64,'));
+      expect((parts[0] as Map)['text'].toString(), contains('粗稿整理'));
     });
 
-    test('无截图：content 为字符串', () {
+    test('无截图：content 为字符串，提示使用世界坐标', () {
       final body = buildChatBody(
         const AiConfig(endpoint: 'https://x/v1', apiKey: 'k', model: 'm'),
-        AiRequest(bounds: null, strokes: const [], prompt: 'p', mark: null),
+        const AiRequest(
+            bounds: Rect.fromLTWH(0, 0, 300, 400),
+            strokes: [],
+            task: AiTask.beautify),
       );
       final msgs = body['messages'] as List;
       expect((msgs[1] as Map)['content'], isA<String>());
+      expect((msgs[1] as Map)['content'].toString(), contains('粗稿美化'));
+      expect((msgs[0] as Map)['content'].toString(), contains('世界坐标'));
     });
   });
 

@@ -17,15 +17,11 @@ class InfiniteView extends StatefulWidget {
   /// 双指轻点（呼出/隐藏工具浮层）。web/桌面等价手势是右键。
   final VoidCallback? onTwoFingerTap;
 
-  /// 人类笔画提交完成（非板擦）。壳层用它做标记模式识别——AI 逻辑不进 surface（解耦规则①）。
-  final VoidCallback? onHumanStrokeEnded;
-
   const InfiniteView({
     super.key,
     required this.engine,
     required this.style,
     this.onTwoFingerTap,
-    this.onHumanStrokeEnded,
   });
 
   @override
@@ -201,9 +197,8 @@ class _InfiniteViewState extends State<InfiniteView> {
   void _onUp(PointerEvent e) {
     final t = _pointers.remove(e.pointer);
     if (e.pointer == _strokePtr) {
-      final committed = widget.engine.endStroke();
+      widget.engine.endStroke();
       _strokePtr = null;
-      if (committed != null) widget.onHumanStrokeEnded?.call();
     }
     if (_navigating && _touchCount < 2) _navigating = false;
 

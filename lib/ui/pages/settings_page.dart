@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import '../../ai/ai_config.dart';
 import '../../ai/http_ai_transport.dart';
 
-/// 设置页（v0.4）：真实 AI 配置（OpenAI 兼容端点）+ 关于。
+/// 设置页：真实 AI 配置（OpenAI 兼容端点）+ 关于。
 /// 配置存本设备（web = localStorage），Key 不经过任何第三方服务器。
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -109,9 +109,10 @@ class _SettingsPageState extends State<SettingsPage> {
                 children: [
                   _section('AI 配置 · 真实模型'),
                   _info(
-                    '配置后 AI 按钮走真实模型（未配置则离线演示）。请求会附上黑板截图，'
-                    '模型需支持图片输入（多模态）。web 端浏览器直连要求端点支持 CORS：'
-                    'OpenRouter ✓ / SiliconFlow 待验证 / OpenAI 官方端点 ✗；'
+                    '配置后右下角 AI 助理走真实模型（未配置则离线演示）：粗稿整理 / '
+                    '粗稿美化。请求会附上整板截图，模型需支持图片输入（多模态），'
+                    '只返回变换指令、几何由本地执行。web 端浏览器直连要求端点支持 '
+                    'CORS：OpenRouter ✓ / SiliconFlow ✓ / OpenAI 官方端点 ✗；'
                     'iOS 无此限制。配置只保存在本设备。',
                   ),
                   _field('端点 · OpenAI 兼容基地址', _endpoint,
@@ -147,7 +148,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   _info('7 支预设粉笔（颜色 × 粗细）+ 刷子。自定义预设即将上线。'),
                   const SizedBox(height: 14),
                   _section('关于'),
-                  _kv('版本', '粉笔黑板 v0.4.1'),
+                  _kv('版本', '粉笔黑板 v0.5.0'),
                   _kv('引擎', 'Flutter 3.50 · perfect-freehand（笔迹几何）'),
                   _kv('源码', 'github.com/polang208-alt/chalkboard'),
                 ],

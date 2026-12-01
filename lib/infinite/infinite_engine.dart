@@ -27,6 +27,7 @@ class InfiniteEngine extends ChangeNotifier {
     doc.onStrokeCommitted = _onCommitted;
     doc.onStrokesRemoved = _onRemoved;
     doc.onStrokesRestored = _onRestored;
+    doc.onStrokesTransformed = _onTransformed;
     doc.onCleared = _onCleared;
   }
 
@@ -104,6 +105,20 @@ class InfiniteEngine extends ChangeNotifier {
 
   void _onRestored(List<Stroke> restored) => _invalidateStrokes(restored);
 
+  /// AI 整理批量移动：旧+新包围盒并集失效。
+  void _onTransformed(List<Stroke> transformed, List<ui.Rect> oldBounds) {
+    if (transformed.isEmpty) return;
+    ui.Rect? acc;
+    for (var i = 0; i < transformed.length; i++) {
+      final b = BoardDocument.strokeBounds(transformed[i]); // 新 bbox
+      acc = acc == null ? b : acc.expandToInclude(b);
+      if (i < oldBounds.length) {
+        acc = acc.expandToInclude(oldBounds[i]); // 旧 bbox
+      }
+    }
+    if (acc != null) cache?.invalidate(acc);
+  }
+
   void _invalidateStrokes(List<Stroke> list) {
     if (list.isEmpty) return;
     ui.Rect? acc;
@@ -123,6 +138,7 @@ class InfiniteEngine extends ChangeNotifier {
     doc.onStrokeCommitted = null;
     doc.onStrokesRemoved = null;
     doc.onStrokesRestored = null;
+    doc.onStrokesTransformed = null;
     doc.onCleared = null;
     cache?.invalidateAll();
     doc.dispose();

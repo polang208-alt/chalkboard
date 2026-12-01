@@ -5,7 +5,6 @@ import 'dart:ui' as ui;
 import '../document/board_document.dart';
 import '../engine/stroke.dart';
 import '../engine/stroke_renderer.dart';
-import 'mark_gesture.dart';
 
 /// 黑板离屏截图（AI 的"眼睛"）。
 ///
@@ -48,19 +47,13 @@ class BoardCapture {
 
   static const ui.Color bg = ui.Color(0xFF26382F);
 
-  /// 截取黑板内容（仅人类笔画）。返回 null = 板上没有可看的内容。
-  ///
-  /// [mark] 非空时以标记为中心截上下文（箭头额外沿指向预留"下文"空间）；
-  /// 为空时截全部内容包围盒。
-  static Future<CapturedBoard?> capture(
-    BoardDocument doc, {
-    MarkGesture? mark,
-  }) async {
+  /// 截取整块黑板内容（仅人类笔画）。返回 null = 板上没有可看的内容。
+  static Future<CapturedBoard?> capture(BoardDocument doc) async {
     final hasHuman = doc.strokes
         .any((s) => s.author == StrokeAuthor.human && !s.style.eraser);
     if (!hasHuman) return null;
 
-    final region = _regionFor(doc, mark);
+    final region = doc.contentBounds?.inflate(32);
     if (region == null) return null;
 
     final longSide = math.max(region.width, region.height);
@@ -96,19 +89,5 @@ class BoardCapture {
     } finally {
       img.dispose();
     }
-  }
-
-  static ui.Rect? _regionFor(BoardDocument doc, MarkGesture? mark) {
-    if (mark != null) {
-      var r = mark.region.inflate(170); // 标记附近的内容上下文
-      if (mark.kind == MarkKind.arrow && mark.direction != null) {
-        // 箭头：沿指向预留"下文"空间（AI 要在那儿续写）
-        final d = mark.direction!;
-        r = r.expandToInclude(
-            ui.Rect.fromCircle(center: mark.anchor + d * 190, radius: 180));
-      }
-      return r;
-    }
-    return doc.contentBounds?.inflate(32);
   }
 }

@@ -33,6 +33,7 @@ class BoardEngine extends ChangeNotifier {
     doc.onStrokeCommitted = _onCommitted;
     doc.onStrokesRemoved = _onRemoved;
     doc.onStrokesRestored = _onRestored;
+    doc.onStrokesTransformed = _onTransformed;
     doc.onCleared = _onCleared;
   }
 
@@ -115,6 +116,12 @@ class BoardEngine extends ChangeNotifier {
     _rebuildRaster();
   }
 
+  /// AI 整理批量移动：全量重放（变换可能影响任意 z 序）。
+  void _onTransformed(List<Stroke> transformed, List<ui.Rect> oldBounds) {
+    if (!useRaster) return;
+    _rebuildRaster();
+  }
+
   void _onCleared() {
     if (useRaster) _raster = _blankRaster();
   }
@@ -182,8 +189,8 @@ class BoardEngine extends ChangeNotifier {
     doc.onStrokeCommitted = null;
     doc.onStrokesRemoved = null;
     doc.onStrokesRestored = null;
+    doc.onStrokesTransformed = null;
     doc.onCleared = null;
-    doc.dispose();
     _raster?.dispose();
     super.dispose();
   }

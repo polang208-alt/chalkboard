@@ -1,14 +1,14 @@
 import 'dart:async';
-import 'dart:math' as math;
 
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../ai/ai_collaborator.dart';
 import '../ai/ai_config.dart';
+import '../ai/ai_task.dart';
 import '../ai/http_ai_transport.dart';
-import '../ai/mark_gesture.dart';
 import '../document/board_document.dart';
 import '../engine/board_engine.dart';
 import '../engine/stroke.dart';
@@ -56,11 +56,10 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   final OverlayController _overlay = OverlayController();
   bool _hintVisible = true;
   Timer? _hintTimer;
-  String _hintText = '双指轻点呼出工具（web：右键）';
+  final String _hintText = '双指轻点呼出工具（web：右键）';
 
-  // ---- 模式3：标记模式（v0.3） ----
-  /// true = 待用户画指令标记（圈 / ? / → / ×）；下一笔提交时交给分类器。
-  bool _aiArmed = false;
+  // ---- 模式3（v0.5）：右下角 AI 助理 ----
+  bool _aiMenuOpen = false;
 
   /// 粉笔盒预设：7 支（颜色 × 粗细）。
   static const List<StrokeStyle> _chalkPresets = [
@@ -132,12 +131,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         if (mounted) _runBench();
       }
       if (qp['ai'] == '1') {
-        // v0.3 自动化验收：arm 后自动注入一个圈标记，走完整 识别→AI 流程。
-        await Future<void>.delayed(const Duration(milliseconds: 900));
-        if (!mounted) return;
-        setState(() => _aiArmed = true);
-        await Future<void>.delayed(const Duration(milliseconds: 600));
-        if (mounted) _injectCircleMark();
+        // v0.5 自动化验收：直接跑一次整理任务（未配置真实 AI 时为 Mock）。
+        await Future<void>.delayed(const Duration(milliseconds: 1200));
+        if (mounted) _runAiTask(AiTask.organize);
       }
       if (qp['settings'] == '1') {
         // v0.4 自动化验收/直达：打开设置页（AI 配置表单）。
@@ -315,9 +311,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   void _onUp(PointerEvent e) {
     final t = _pointers.remove(e.pointer);
     if (e.pointer == _strokePtr) {
-      final committed = _engines[_page].endStroke();
+      _engines[_page].endStroke();
       _strokePtr = null;
-      if (committed != null) _afterHumanStroke(committed);
     }
     if (_flipping && _touchCount < 2) _settleFlip();
 
@@ -410,106 +405,187 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     }
   }
 
-  Future<void> _assist({MarkGesture? mark}) {
-    // 已配置真实 AI（设置 → AI 配置）则走真模型，否则离线演示。
+  // ================= 模式3（v0.5）：右下角 AI 助理 =================
+
+  /// 跑一次整板任务：真实 AI 已配置则走模型，否则离线演示。
+  Future<void> _runAiTask(AiTask task) async {
+    if (_ai.busy) return;
+    setState(() => _aiMenuOpen = false);
+    _overlay.poke();
     final cfg = AiConfig.load();
     final transport =
         cfg != null && cfg.isUsable ? HttpAiTransport(cfg) : null;
-    return _ai.assist(
-      _activeDoc,
-      mark: mark,
-      prompt: mark == null ? '帮我看看这块板子' : '标记指令：${mark.kind.name}',
-      transport: transport,
+    await _ai.runTask(_activeDoc, task, transport: transport);
+  }
+
+  void _undoAiEdit() {
+    if (!_ai.canUndoAi) return;
+    setState(() => _aiMenuOpen = false);
+    _ai.undoAi();
+  }
+
+  /// 双指轻点：AI 菜单开着先收起；否则呼出/隐藏工具。
+  void _onTwoFingerTapAction() {
+    if (_aiMenuOpen) {
+      setState(() => _aiMenuOpen = false);
+      return;
+    }
+    _overlay.toggle();
+  }
+
+  // ================= AI 助理浮钮（右下角） =================
+
+  static const _aiColor = Color(0xFF9FD8E8);
+
+  Widget _aiAssistant(double safeBottom) {
+    // 同时监听 AI 状态与工具浮层：浮层出现时浮钮上移，避免压住粉笔盒。
+    return ListenableBuilder(
+      listenable: Listenable.merge([_ai, _overlay]),
+      builder: (_, __) {
+        final busy = _ai.busy;
+        return Positioned(
+          right: 14,
+          bottom: 20 + safeBottom + (_overlay.visible ? 98 : 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_aiMenuOpen && !busy) ...[
+                _aiMenu(),
+                const SizedBox(height: 10),
+              ],
+              _aiFab(busy: busy),
+            ],
+          ),
+        );
+      },
     );
   }
 
-  /// 无限模式笔画提交回调（InfiniteView 不携带 stroke，取文档末笔）。
-  void _afterInfiniteStroke() {
-    final doc = _infinite.doc;
-    if (doc.strokes.isEmpty) return;
-    _afterHumanStroke(doc.strokes.last);
+  Widget _aiFab({required bool busy}) {
+    final icon = _aiMenuOpen ? CupertinoIcons.xmark : CupertinoIcons.sparkles;
+    return GestureDetector(
+      key: const Key('ai-fab'),
+      behavior: HitTestBehavior.opaque,
+      onTap: busy ? null : () => setState(() => _aiMenuOpen = !_aiMenuOpen),
+      child: Container(
+        width: 50,
+        height: 50,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: const Color(0xF0202A24),
+          border: Border.all(
+            color: busy ? const Color(0xCC9FD8E8) : const Color(0x669FD8E8),
+            width: 1.4,
+          ),
+          boxShadow: const [
+            BoxShadow(
+                color: Color(0x66000000), blurRadius: 14, offset: Offset(0, 4)),
+          ],
+        ),
+        alignment: Alignment.center,
+        child: busy
+            ? const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                    strokeWidth: 2, color: _aiColor),
+              )
+            : Icon(icon, size: 22, color: _aiColor),
+      ),
+    );
   }
 
-  // ================= 模式3：标记模式（v0.3） =================
-
-  /// AI 按钮：点击 = 进入/退出标记待命态。
-  void _toggleAiArm() {
-    if (_ai.busy) return;
-    if (_aiArmed) {
-      setState(() => _aiArmed = false);
-      _flashHint('已取消标记', hold: const Duration(seconds: 2));
-    } else {
-      setState(() => _aiArmed = true);
-      final real = AiConfig.load()?.isUsable ?? false;
-      _flashHint(
-        real
-            ? '画一个标记：圈住内容 / ? / → / ×（双指轻点取消）'
-            : '画一个标记：圈 / ? / → / ×（未配置真实 AI，本轮离线演示——设置 → AI 配置）',
-        hold: const Duration(seconds: 8),
-      );
-    }
+  Widget _aiMenu() {
+    final real = AiConfig.load()?.isUsable ?? false;
+    return Container(
+      width: 208,
+      padding: const EdgeInsets.all(6),
+      decoration: BoxDecoration(
+        color: const Color(0xF5232D27),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0x339FD8E8)),
+        boxShadow: const [
+          BoxShadow(
+              color: Color(0x73000000), blurRadius: 18, offset: Offset(0, 6)),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 4, 10, 6),
+            child: Row(
+              children: [
+                const Text('AI 助理',
+                    style: TextStyle(
+                        color: _aiColor,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600)),
+                const Spacer(),
+                Text(real ? '已连接模型' : '离线演示',
+                    style: const TextStyle(
+                        color: Colors.white38, fontSize: 10)),
+              ],
+            ),
+          ),
+          _aiMenuItem(
+            icon: CupertinoIcons.square_grid_2x2,
+            title: '粗稿整理',
+            subtitle: '归拢分区 · 拉开间距',
+            onTap: () => _runAiTask(AiTask.organize),
+          ),
+          _aiMenuItem(
+            icon: CupertinoIcons.paintbrush,
+            title: '粗稿美化',
+            subtitle: '框出重点 · 强调结论',
+            onTap: () => _runAiTask(AiTask.beautify),
+          ),
+          if (_ai.canUndoAi)
+            _aiMenuItem(
+              icon: CupertinoIcons.arrow_uturn_left,
+              title: '撤销 AI 修改',
+              subtitle: '恢复上一轮改动',
+              onTap: _undoAiEdit,
+            ),
+        ],
+      ),
+    );
   }
 
-  /// 双指轻点：armed 态优先取消标记模式；否则呼出/隐藏工具。
-  void _onTwoFingerTapAction() {
-    if (_aiArmed) {
-      setState(() => _aiArmed = false);
-      _flashHint('已取消标记', hold: const Duration(seconds: 2));
-    } else {
-      _overlay.toggle();
-    }
-  }
-
-  /// 人类笔画提交后（两模式共用）：armed 态下尝试解释为指令标记。
-  void _afterHumanStroke(Stroke committed) {
-    if (!_aiArmed) return;
-    if (committed.author != StrokeAuthor.human) return;
-    final mark = classifyMark(committed);
-    if (mark == null) {
-      _flashHint('未识别的标记 — 试试：圈 / ? / → / ×（双指轻点取消）',
-          hold: const Duration(seconds: 3));
-      return;
-    }
-    setState(() => _aiArmed = false);
-    _flashHint('已识别：${_markName(mark.kind)} → AI 思考中…',
-        hold: const Duration(seconds: 3));
-    _assist(mark: mark);
-  }
-
-  String _markName(MarkKind k) => switch (k) {
-        MarkKind.circle => '圈（问这个）',
-        MarkKind.question => '？（校验）',
-        MarkKind.arrow => '→（继续）',
-        MarkKind.cross => '×（换方案）',
-      };
-
-  /// 自动化验收（?ai=1）：模拟人类在内容中部画一个圈，走完整识别→AI 流程。
-  void _injectCircleMark() {
-    final doc = _activeDoc;
-    final b = doc.contentBounds ??
-        Rect.fromCenter(center: const Offset(200, 400), width: 260, height: 260);
-    final c = b.center;
-    final r = math.max(b.width, b.height) * 0.62;
-    const style = StrokeStyle(color: Color(0xFFF6F1E4), size: 6);
-    doc.beginStroke(c + Offset(r, 0), .5, style, simulatedPressure: true);
-    for (var i = 1; i <= 26; i++) {
-      final a = i / 26 * 2 * math.pi;
-      doc.extendStroke(c + Offset(r * math.cos(a), r * math.sin(a)), .5);
-    }
-    final committed = doc.endStroke();
-    if (committed != null) _afterHumanStroke(committed);
-  }
-
-  void _flashHint(String text, {Duration hold = const Duration(seconds: 4)}) {
-    if (!mounted) return;
-    setState(() {
-      _hintText = text;
-      _hintVisible = true;
-    });
-    _hintTimer?.cancel();
-    _hintTimer = Timer(hold, () {
-      if (mounted) setState(() => _hintVisible = false);
-    });
+  Widget _aiMenuItem({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: const Color(0xCC9FD8E8)),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(title,
+                      style: const TextStyle(
+                          color: Colors.white, fontSize: 13.5)),
+                  Text(subtitle,
+                      style: const TextStyle(
+                          color: Colors.white38, fontSize: 10.5)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   // ================= build =================
@@ -534,7 +610,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
             engine: _infinite,
             style: _style,
             onTwoFingerTap: _onTwoFingerTapAction,
-            onHumanStrokeEnded: _afterInfiniteStroke,
           );
 
     return Scaffold(
@@ -603,8 +678,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                                 currentPage: _page,
                                 zoomPercent: _infinite.zoomPercent,
                                 onZoomFit: _infinite.zoomToFit,
-                                aiPhase: _ai.phase,
-                                aiArmed: _aiArmed,
                                 onPickChalk: (i) => setState(() {
                                   _chalk = i;
                                   _tool = Tool.chalk;
@@ -613,7 +686,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                                   () => _tool =
                                       _tool == Tool.eraser ? Tool.chalk : Tool.eraser,
                                 ),
-                                onAssist: _toggleAiArm,
                                 onAddBoard: _addBoard,
                                 onJumpBoard: _jumpBoard,
                               ),
@@ -626,6 +698,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                 );
               },
             ),
+            // AI 助理浮钮（右下角，常驻；菜单向上弹出）
+            _aiAssistant(MediaQuery.paddingOf(context).bottom),
             // 状态浮层（不随工具淡出；工具可见时下移避让）
             ListenableBuilder(
               listenable: _overlay,
@@ -648,23 +722,27 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                           right: 0,
                           child: IgnorePointer(
                             child: Center(
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 16, vertical: 8),
-                                decoration: BoxDecoration(
-                                  color: Colors.black87,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border:
-                                      Border.all(color: const Color(0x559FD8E8)),
-                                ),
-                                child: Text(
-                                  ph == AiPhase.thinking
-                                      ? 'AI 思考中…'
-                                      : ph == AiPhase.writing
-                                          ? 'AI 书写中…'
-                                          : (n ?? 'AI 完成'),
-                                  style: const TextStyle(
-                                      color: Color(0xFF9FD8E8), fontSize: 12),
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 340),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 16, vertical: 8),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black87,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                        color: const Color(0x559FD8E8)),
+                                  ),
+                                  child: Text(
+                                    ph == AiPhase.thinking
+                                        ? 'AI 思考中…'
+                                        : ph == AiPhase.writing
+                                            ? 'AI 书写中…'
+                                            : (n ?? 'AI 完成'),
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                        color: Color(0xFF9FD8E8), fontSize: 12),
+                                  ),
                                 ),
                               ),
                             ),
