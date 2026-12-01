@@ -121,6 +121,7 @@ String normalizeChatUrl(String endpoint) {
 }
 
 /// 从 chat/completions 响应提取 assistant 文本。
+/// 兼容：content 为分段数组（部分端点）、content 为空时退到 reasoning 文本。
 String extractContent(http.Response res) {
   final Map<String, dynamic> data;
   try {
@@ -134,8 +135,23 @@ String extractContent(http.Response res) {
     throw FormatException('响应无 choices${err != null ? '（$err）' : ''}');
   }
   final msg = (choices.first as Map)['message'];
-  final content = msg is Map ? msg['content'] : null;
-  return content == null ? '' : content.toString();
+  if (msg is! Map) return '';
+  final content = msg['content'];
+  if (content is List) {
+    return [
+      for (final p in content)
+        if (p is Map && p['text'] != null) p['text'].toString()
+    ].join();
+  }
+  if (content != null && content.toString().trim().isNotEmpty) {
+    return content.toString();
+  }
+  // reasoning 型模型：content 空，正文在推理字段里
+  for (final k in ['reasoning', 'reasoning_content']) {
+    final v = msg[k];
+    if (v != null && v.toString().trim().isNotEmpty) return v.toString();
+  }
+  return '';
 }
 
 /// 组装 chat/completions 请求体。
@@ -218,10 +234,20 @@ String describeMarkFor(MarkGesture? mark, CapturedBoard? img) {
 
 /// 解析模型输出：[raw] assistant 文本；[img] 截图（非空则像素坐标映射回世界）。
 AiReply parseModelReply(String raw, CapturedBoard? img) {
-  final map = jsonDecode(extractJsonBlock(raw)) as Map<String, dynamic>;
+  final block = extractJsonBlock(raw); // 失败时异常自带原文摘录
+  final dynamic decoded;
+  try {
+    decoded = jsonDecode(block);
+  } catch (_) {
+    throw FormatException('JSON 解析失败：${_excerpt(raw)}');
+  }
+  if (decoded is! Map) {
+    throw FormatException('JSON 不是对象：${_excerpt(raw)}');
+  }
+  final map = decoded;
   final list = map['strokes'];
   if (list is! List) {
-    throw const FormatException('模型输出缺少 strokes 数组');
+    throw FormatException('模型输出缺少 strokes 数组：${_excerpt(raw)}');
   }
   final specs = <AiStrokeSpec>[];
   for (final e in list.take(40)) {
@@ -246,7 +272,7 @@ AiReply parseModelReply(String raw, CapturedBoard? img) {
     ));
   }
   if (specs.isEmpty) {
-    throw const FormatException('模型输出的 strokes 无有效笔画');
+    throw FormatException('模型输出的 strokes 无有效笔画：${_excerpt(raw)}');
   }
   var note = (map['note'] ?? '').toString().trim();
   if (note.isEmpty) note = '（模型未提供说明）';
@@ -277,7 +303,7 @@ String extractJsonBlock(String raw) {
   final m = fence.firstMatch(s);
   if (m != null) s = m.group(1)!.trim();
   final start = s.indexOf('{');
-  if (start < 0) throw const FormatException('输出中没有 JSON 对象');
+  if (start < 0) throw FormatException('输出中没有 JSON 对象：${_excerpt(s)}');
   var depth = 0;
   var inStr = false;
   for (var i = start; i < s.length; i++) {
@@ -299,5 +325,11 @@ String extractJsonBlock(String raw) {
       if (depth == 0) return s.substring(start, i + 1);
     }
   }
-  throw const FormatException('JSON 未闭合');
+  throw FormatException('JSON 未闭合：${_excerpt(s)}');
+}
+
+String _excerpt(String s) {
+  final t = s.trim();
+  if (t.isEmpty) return '(模型返回了空内容)';
+  return t.length > 200 ? '${t.substring(0, 200)}…' : t;
 }
