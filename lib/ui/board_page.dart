@@ -17,8 +17,11 @@ class BoardPage extends StatelessWidget {
       final size = cons.biggest;
       engine.setViewport(size, math.min(MediaQuery.devicePixelRatioOf(context), 3.0));
 
-      // 首块板预置一组"演算"涂鸦，打开就有粉笔味。
-      if (!engine.seeded && engine.id == 0 && size.width > 0) {
+      // 种子涂鸦仅在 bench 演示模式注入（?bench=1），正常使用保持空板。
+      if (!engine.seeded &&
+          engine.id == 0 &&
+          size.width > 0 &&
+          Uri.base.queryParameters['bench'] == '1') {
         engine.seeded = true;
         WidgetsBinding.instance.addPostFrameCallback((_) => seedDemoScribbles(engine.doc));
       }

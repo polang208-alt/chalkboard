@@ -53,11 +53,15 @@ class SkeletonTrace {
     double maxW = 720,
     double maxH = 480,
     List<ui.Rect> textBoxes = const [],
+    bool forceOtsu = false,
+    int pruneSpur = 0,
+    bool noMerge = false,
   }) {
+    final effSpur = pruneSpur > 0 ? pruneSpur : math.max(3, w ~/ 120);
     final gray = _gray(rgba, w, h);
     final th0 = _otsu(gray);
-    // 底色估计：亮度直方图主峰（纸/板面色）——前景阈值相对底色收紧，
-    // 浅色格线/纸纹/马赛克不再混入前景
+    // 底色判定：直方图主峰亮度 <128 = 深底浅线（黑板粉笔拍照）→ 反转。
+    // 比"前景占比"稳健——Otsu 切分点漂移不会影响深底/浅底的识别。
     final hist = List<int>.filled(256, 0);
     for (final g in gray) {
       hist[g]++;
@@ -70,27 +74,57 @@ class SkeletonTrace {
         bg = i;
       }
     }
-    final th = math.min(th0, bg - 60).clamp(16, 250);
-    // 前景 = 暗于阈值（白底黑线）。若前景占比 >50%，说明是深底浅线，反转。
-    var fgCount = 0;
-    for (final g in gray) {
-      if (g < th) fgCount++;
+    final invert = bg < 128;
+    // ignore: avoid_print
+    print('[trace-debug] bg=$bg invert=$invert th0=$th0');
+    List<bool> bin;
+    final sw = Stopwatch()..start();
+    if (!invert) {
+      // 浅底深线（纸/白板）：自适应阈值（抗光照不均）+ 彩墨判定 + 去小噪
+      // forceOtsu：合成图（字体渲染/纯色图）双峰干净，Otsu 优于自适应
+      if (forceOtsu) {
+        bin = List<bool>.generate(w * h, (i) => gray[i] < th0);
+      } else {
+        final block = (w / 12).round().clamp(41, 101);
+        bin = _adaptiveBin(gray, w, h, block, 16);
+      }
+      final ok = _inkEligible(rgba, w, h);
+      for (var i = 0; i < w * h; i++) {
+        if (bin[i] && !ok[i]) bin[i] = false;
+      }
+      _removeSmallComponents(bin, w, h, math.max(12, (w * h * 0.00004).round()));
+      sw.stop();
+      // ignore: avoid_print
+      print('[trace-time] 自适应+彩墨+去噪 ${sw.elapsedMilliseconds}ms');
+      // 去横线（横线纸/蓝线纸/格线）：无横线图自动空跑
+      final sw2 = Stopwatch()..start();
+      final (clean, skew) = _removeLines(bin, w, h);
+      sw2.stop();
+      bin = clean;
+      // ignore: avoid_print
+      print('[trace-time] 去横线 ${sw2.elapsedMilliseconds}ms 倾角 ${skew.toStringAsFixed(1)}°');
+    } else {
+      // 深底浅线（黑板白粉笔拍照）：全局阈值反转
+      bin = List<bool>.generate(w * h, (i) => gray[i] >= th0);
+      _removeSmallComponents(bin, w, h, math.max(12, (w * h * 0.00004).round()));
     }
-    final invert = fgCount > w * h / 2;
-    var bin = List<bool>.generate(w * h, (i) {
-      final v = gray[i] < th;
-      return invert ? !v : v;
-    });
     // 闭运算（十字结构 1 轮）：弥合格线/压缩噪声在笔画上切出的细缝
     bin = _close(bin, w, h);
 
+    final sw3 = Stopwatch()..start();
     final skel = _thin(bin, w, h);
+    // ignore: avoid_print
+    print('[trace-time] 细化 ${sw3.elapsedMilliseconds}ms');
+    final sw4 = Stopwatch()..start();
+    _pruneSpurs(skel, w, h, effSpur);
+    // ignore: avoid_print
+    print('[trace-time] 剪枝 ${sw4.elapsedMilliseconds}ms');
 
     // 线宽估计：每个骨架点到前景边界的距离（近似 = 局部宽度/2）
     final dist = _distanceToBackground(skel, w, h);
 
     // 追踪
-    final strokes = _traceStrokes(skel, dist, w, h);
+    final strokes = _traceStrokes(skel, dist, w, h, noMerge: noMerge);
 
     // 内容包围盒（原始前景）
     var minX = 1 << 30, minY = 1 << 30, maxX = -1, maxY = -1;
@@ -246,6 +280,405 @@ class SkeletonTrace {
     return ero;
   }
 
+  // ---------- 预处理（移植自 OpenCV 实战管线：自适应阈值/彩墨/去横线） ----------
+
+  /// 积分图 + box 均值的自适应阈值（抗光照不均）。
+  /// 前景 = 像素 < 局部均值 - C。返回 true=前景（墨）。
+  static List<bool> _adaptiveBin(List<int> gray, int w, int h, int block, int c) {
+    // 积分图（(w+1)*(h+1)）
+    final ii = List<int>.filled((w + 1) * (h + 1), 0);
+    for (var y = 0; y < h; y++) {
+      var rowSum = 0;
+      for (var x = 0; x < w; x++) {
+        rowSum += gray[y * w + x];
+        ii[(y + 1) * (w + 1) + x + 1] = ii[y * (w + 1) + x + 1] + rowSum;
+      }
+    }
+    final half = block ~/ 2;
+    final out = List<bool>.filled(w * h, false);
+    for (var y = 0; y < h; y++) {
+      final y0 = math.max(0, y - half), y1 = math.min(h - 1, y + half);
+      for (var x = 0; x < w; x++) {
+        final x0 = math.max(0, x - half), x1 = math.min(w - 1, x + half);
+        final area = (x1 - x0 + 1) * (y1 - y0 + 1);
+        final s = ii[(y1 + 1) * (w + 1) + x1 + 1] -
+            ii[y0 * (w + 1) + x1 + 1] -
+            ii[(y1 + 1) * (w + 1) + x0] +
+            ii[y0 * (w + 1) + x0];
+        final mean = s / area;
+        out[y * w + x] = gray[y * w + x] < mean - c;
+      }
+    }
+    return out;
+  }
+
+  /// 墨水判定：无彩色(S<100) 或 足够暗(V<150)；红印章按色相单独排除。
+  /// （蓝黑钢笔墨水 S=255 比蓝线还"彩"——不能只看饱和度）
+  static List<bool> _inkEligible(Uint8List rgba, int w, int h) {
+    final ok = List<bool>.filled(w * h, true);
+    for (var i = 0; i < w * h; i++) {
+      final r = rgba[i * 4], g = rgba[i * 4 + 1], b = rgba[i * 4 + 2];
+      final mx = math.max(r, math.max(g, b));
+      final mn = math.min(r, math.min(g, b));
+      final v = mx;
+      final s = mx == 0 ? 0 : (mx - mn) * 255 ~/ mx;
+      // 色相近似判定红章（红/品红区间）
+      var isRed = false;
+      if (s > 150) {
+        // 红色系：r 最高且 g、b 低
+        if (r == mx && g < r * 0.55 && b < r * 0.75) isRed = true;
+      }
+      final ink = (s < 100) || (v < 150);
+      ok[i] = ink && !isRed;
+    }
+    return ok;
+  }
+
+  /// 连通域去小噪点（8 连通 BFS，面积 < minArea 删除）。
+  static void _removeSmallComponents(
+      List<bool> bin, int w, int h, int minArea) {
+    final lab = List<int>.filled(w * h, -1);
+    final queue = <int>[];
+    var n = 0;
+    for (var start = 0; start < w * h; start++) {
+      if (!bin[start] || lab[start] >= 0) continue;
+      n++;
+      var area = 0;
+      lab[start] = n;
+      queue.clear();
+      queue.add(start);
+      var head = 0;
+      while (head < queue.length) {
+        final i = queue[head++];
+        area++;
+        final x = i % w, y = i ~/ w;
+        for (var dy = -1; dy <= 1; dy++) {
+          for (var dx = -1; dx <= 1; dx++) {
+            if (dx == 0 && dy == 0) continue;
+            final nx = x + dx, ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+            final ni = ny * w + nx;
+            if (bin[ni] && lab[ni] < 0) {
+              lab[ni] = n;
+              queue.add(ni);
+            }
+          }
+        }
+      }
+      if (area < minArea) {
+        for (final i in queue) {
+          bin[i] = false;
+        }
+      }
+    }
+  }
+
+  /// nearest 旋转（绕图中心）。
+  static List<bool> _rotate(
+      List<bool> bin, int w, int h, double angDeg) {
+    final ang = angDeg * math.pi / 180;
+    final cos = math.cos(ang), sin = math.sin(ang);
+    final cx = w / 2, cy = h / 2;
+    final out = List<bool>.filled(w * h, false);
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        // 逆变换：输出像素 ← 输入像素
+        final sx = (x - cx) * cos + (y - cy) * sin + cx;
+        final sy = -(x - cx) * sin + (y - cy) * cos + cy;
+        final ix = sx.round(), iy = sy.round();
+        if (ix >= 0 && iy >= 0 && ix < w && iy < h) {
+          out[y * w + x] = bin[iy * w + ix];
+        }
+      }
+    }
+    return out;
+  }
+
+  /// 膨胀 / 腐蚀（矩形核，rx×ry）。
+  static List<bool> _dilate(List<bool> bin, int w, int h, int rx, int ry) {
+    final out = List<bool>.filled(w * h, false);
+    for (var y = 0; y < h; y++) {
+      final y0 = math.max(0, y - ry), y1 = math.min(h - 1, y + ry);
+      for (var x = 0; x < w; x++) {
+        final x0 = math.max(0, x - rx), x1 = math.min(w - 1, x + rx);
+        var hit = false;
+        for (var yy = y0; yy <= y1 && !hit; yy++) {
+          for (var xx = x0; xx <= x1; xx++) {
+            if (bin[yy * w + xx]) {
+              hit = true;
+              break;
+            }
+          }
+        }
+        out[y * w + x] = hit;
+      }
+    }
+    return out;
+  }
+
+  static List<bool> _erode(List<bool> bin, int w, int h, int rx, int ry) {
+    final inv = List<bool>.filled(w * h, false);
+    for (var i = 0; i < w * h; i++) {
+      inv[i] = !bin[i];
+    }
+    final dilInv = _dilate(inv, w, h, rx, ry);
+    final out = List<bool>.filled(w * h, false);
+    for (var i = 0; i < w * h; i++) {
+      out[i] = !dilInv[i];
+    }
+    return out;
+  }
+
+  /// 投影法估计横线倾角（降采样粗估 1° + 全图细估 0.2°，范围 ±8°）。
+  static double _estimateSkew(List<bool> bin, int w, int h) {
+    List<bool> rot(List<bool> src, int ww, int hh, double a) =>
+        _rotate(src, ww, hh, a);
+    // 降采样 1/4 提速
+    final sw = w ~/ 4, sh = h ~/ 4;
+    final small = List<bool>.filled(sw * sh, false);
+    for (var y = 0; y < sh; y++) {
+      for (var x = 0; x < sw; x++) {
+        small[y * sw + x] = bin[(y * 4) * w + (x * 4)];
+      }
+    }
+    double projVar(List<bool> src, int ww, int hh, double a) {
+      final r = rot(src, ww, hh, a);
+      final rows = List<int>.filled(hh, 0);
+      for (var y = 0; y < hh; y++) {
+        for (var x = 0; x < ww; x++) {
+          if (r[y * ww + x]) rows[y]++;
+        }
+      }
+      var mean = 0.0;
+      for (final v in rows) {
+        mean += v;
+      }
+      mean /= hh;
+      var vr = 0.0;
+      for (final v in rows) {
+        vr += (v - mean) * (v - mean);
+      }
+      return vr / hh;
+    }
+
+    var best = 0.0, bestV = -1.0;
+    for (var a = -8.0; a <= 8.0; a += 1.0) {
+      final v = projVar(small, sw, sh, a);
+      if (v > bestV) {
+        bestV = v;
+        best = a;
+      }
+    }
+    for (var a = best - 1.0; a <= best + 1.0; a += 0.2) {
+      final v = projVar(bin, w, h, a);
+      if (v > bestV) {
+        bestV = v;
+        best = a;
+      }
+    }
+    return best;
+  }
+
+  /// 去横线主流程（横线纸/蓝线纸/方格线）：投影转正 → 横向膨胀桥接 →
+  /// 超长核开运算提线（×2 遍清残线）→ 安全网（候选组件高度过滤）→
+  /// 转回原角度扣除 → 竖向闭运算修补笔画缺口 → 孤立扁平残段清除。
+  /// 返回 (处理后二值图, 估计倾角)。
+  static (List<bool>, double) _removeLines(List<bool> bin, int w, int h) {
+    final ang = _estimateSkew(bin, w, h);
+    final rot = _rotate(bin, w, h, ang);
+    // 无横线图自动空跑：核长 0.9×宽，笔画不可能达到
+    final klen = math.max(80, (w * 0.55).toInt());
+    const brkLen = 20;
+    var cur = rot;
+    // ignore: unused_local_variable
+    var removedAny = false;
+    final lineMask = List<bool>.filled(w * h, false);
+    for (var pass = 0; pass < 2; pass++) {
+      final dil = _dilate(cur, w, h, brkLen, 0);
+      // 开运算 = 腐蚀 + 膨胀（横长核）
+      var op = _erode(dil, w, h, klen ~/ 2, 0);
+      op = _dilate(op, w, h, klen ~/ 2, 0);
+      // 安全网：候选组件高度 > max(10, 0.06H) 剔除（那是笔画群不是线）
+      final lab = List<int>.filled(w * h, -1);
+      final queue = <int>[];
+      var n = 0;
+      final maxH = math.max(10.0, h * 0.06);
+      for (var start = 0; start < w * h; start++) {
+        if (!op[start] || lab[start] >= 0) continue;
+        n++;
+        final members = <int>[];
+        var minY = 1 << 30, maxY = -1;
+        lab[start] = n;
+        queue.clear();
+        queue.add(start);
+        var head = 0;
+        while (head < queue.length) {
+          final i = queue[head++];
+          members.add(i);
+          if (i ~/ w < minY) minY = i ~/ w;
+          if (i ~/ w > maxY) maxY = i ~/ w;
+          final x = i % w, y = i ~/ w;
+          for (var dy = -1; dy <= 1; dy++) {
+            for (var dx = -1; dx <= 1; dx++) {
+              if (dx == 0 && dy == 0) continue;
+              final nx = x + dx, ny = y + dy;
+              if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+              final ni = ny * w + nx;
+              if (op[ni] && lab[ni] < 0) {
+                lab[ni] = n;
+                queue.add(ni);
+              }
+            }
+          }
+        }
+        if (maxY - minY > maxH) {
+          for (final i in members) {
+            op[i] = false;
+          }
+        }
+      }
+      var any = false;
+      for (var i = 0; i < w * h; i++) {
+        if (op[i]) {
+          lineMask[i] = true;
+          any = true;
+        }
+      }
+      if (any) removedAny = true;
+      final next = List<bool>.filled(w * h, false);
+      for (var i = 0; i < w * h; i++) {
+        next[i] = cur[i] && !op[i];
+      }
+      cur = next;
+    }
+    var noLine = cur;
+    // 转回原角度
+    noLine = _rotate(noLine, w, h, -ang);
+    // 只能在原有墨水像素里删（旋转插值不新增墨）
+    for (var i = 0; i < w * h; i++) {
+      noLine[i] = noLine[i] && bin[i];
+    }
+    // 收尾：孤立扁平残段（宽 >0.06W、高 ≤8、长宽比 >10）
+    _removeFlatFragments(noLine, w, h);
+    // 竖向闭运算修补笔画缺口
+    final closed = _dilate(noLine, w, h, 0, 2);
+    final closed2 = _erode(closed, w, h, 0, 2);
+    // 保底：闭运算不应腐蚀掉已保留的笔画（注意是去线后的 noLine，不是原始 bin）
+    for (var i = 0; i < w * h; i++) {
+      if (noLine[i]) closed2[i] = true;
+    }
+    return (closed2, ang);
+  }
+
+  /// 孤立扁平残段清除：宽 >0.06W、高 ≤8、长宽比 >10 的连通域。
+  static void _removeFlatFragments(List<bool> bin, int w, int h) {
+    final lab = List<int>.filled(w * h, -1);
+    final queue = <int>[];
+    for (var start = 0; start < w * h; start++) {
+      if (!bin[start] || lab[start] >= 0) continue;
+      final members = <int>[];
+      var minX = 1 << 30, maxX = -1, minY = 1 << 30, maxY = -1;
+      lab[start] = 0;
+      queue.clear();
+      queue.add(start);
+      var head = 0;
+      while (head < queue.length) {
+        final i = queue[head++];
+        members.add(i);
+        final x = i % w, y = i ~/ w;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+        for (var dy = -1; dy <= 1; dy++) {
+          for (var dx = -1; dx <= 1; dx++) {
+            if (dx == 0 && dy == 0) continue;
+            final nx = x + dx, ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+            final ni = ny * w + nx;
+            if (bin[ni] && lab[ni] < 0) {
+              lab[ni] = 0;
+              queue.add(ni);
+            }
+          }
+        }
+      }
+      final bw = maxX - minX + 1, bh = maxY - minY + 1;
+      if (bw > w * 0.06 && bh <= 8 && bw / math.max(1, bh) > 10) {
+        for (final i in members) {
+          bin[i] = false;
+        }
+      }
+    }
+  }
+
+  /// 骨架剪枝：删除端点出发、长度 ≤ maxSpur、终止于节点的短分支（飞白刺）。
+  static void _pruneSpurs(List<bool> skel, int w, int h, int maxSpur) {
+    int nb(int x, int y) {
+      var n = 0;
+      for (var dy = -1; dy <= 1; dy++) {
+        for (var dx = -1; dx <= 1; dx++) {
+          if (dx == 0 && dy == 0) continue;
+          final nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          if (skel[ny * w + nx]) n++;
+        }
+      }
+      return n;
+    }
+
+    for (var pass = 0; pass < 2; pass++) {
+      final ends = <(int, int)>[];
+      for (var y = 0; y < h; y++) {
+        for (var x = 0; x < w; x++) {
+          if (skel[y * w + x] && nb(x, y) == 1) ends.add((x, y));
+        }
+      }
+      for (final (ex, ey) in ends) {
+        if (!skel[ey * w + ex]) continue;
+        final path = <(int, int)>[ (ex, ey) ];
+        var cx = ex, cy = ey;
+        var px = -1, py = -1;
+        var reachedNode = false;
+        while (path.length <= maxSpur) {
+          (int, int)? nxt;
+          var cnt = 0;
+          for (var dy = -1; dy <= 1; dy++) {
+            for (var dx = -1; dx <= 1; dx++) {
+              if (dx == 0 && dy == 0) continue;
+              final nx = cx + dx, ny = cy + dy;
+              if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+              if (nx == px && ny == py) continue;
+              final ni = ny * w + nx;
+              if (!skel[ni]) continue;
+              if (path.length >= 2 && ni == path[path.length - 2].$1 + path[path.length - 2].$2 * w) {
+                continue;
+              }
+              cnt++;
+              nxt = (nx, ny);
+            }
+          }
+          if (cnt != 1) {
+            reachedNode = nb(cx, cy) >= 3;
+            break;
+          }
+          path.add(nxt!);
+          px = cx;
+          py = cy;
+          cx = nxt.$1;
+          cy = nxt.$2;
+        }
+        // 短分支且终止于节点 → 是刺
+        if (path.length <= maxSpur && reachedNode) {
+          for (final p in path) {
+            skel[p.$2 * w + p.$1] = false;
+          }
+        }
+      }
+    }
+  }
+
+
   // ---------- Zhang-Suen 细化 ----------
 
   static List<bool> _thin(List<bool> bin, int w, int h) {
@@ -333,7 +766,8 @@ class SkeletonTrace {
 
   /// 返回骨架路径（图像坐标点列）。
   static List<List<(int, int)>> _traceStrokes(
-      List<bool> skel, List<double> dist, int w, int h) {
+      List<bool> skel, List<double> dist, int w, int h,
+      {bool noMerge = false}) {
     final visited = List<bool>.filled(w * h, false);
     int nb(int x, int y) {
       var n = 0;
@@ -360,12 +794,6 @@ class SkeletonTrace {
     }
 
     final strokes = <List<(int, int)>>[];
-    (int, int)? pickNext(List<(int, int)> cands) {
-      for (final c in cands.reversed) {
-        if (!visited[c.$1 + c.$2 * w]) return c;
-      }
-      return null;
-    }
 
     void walkFrom(int x0, int y0) {
       final path = <(int, int)>[(x0, y0)];
@@ -383,7 +811,7 @@ class SkeletonTrace {
           }
         }
         if (cands.isEmpty) break;
-        // 优先延续方向：与上一方向的余弦相似度（修复：正确归一化）
+        // 优先延续方向：与上一方向的余弦相似度
         (int, int)? best;
         if (path.length >= 2) {
           final px0 = x - path[path.length - 2].$1;
@@ -429,8 +857,9 @@ class SkeletonTrace {
           if (skel[ai] && !visited[ai]) cands.add((ax, ay));
         }
       }
-      final nxt = pickNext(cands);
-      if (nxt != null) walkFrom(nxt.$1, nxt.$2);
+      for (final c in cands) {
+        if (!visited[c.$1 + c.$2 * w]) walkFrom(c.$1, c.$2);
+      }
     }
     // 剩余环
     for (var y = 0; y < h; y++) {
@@ -438,7 +867,10 @@ class SkeletonTrace {
         if (skel[y * w + x] && !visited[y * w + x]) walkFrom(x, y);
       }
     }
-    // 短段合并：交叉笔画被节点切断的段，端点相接且方向连续则拼接
+
+    if (noMerge) return strokes;
+
+    // 合并：节点切断的段，端点相接且方向连续则拼接
     (double, double) dirOf(List<(int, int)> s, bool head) {
       final p = head ? s[0] : s[s.length - 1];
       final q = head ? s[1] : s[s.length - 2];
@@ -447,7 +879,39 @@ class SkeletonTrace {
       return l < 0.001 ? (0.0, 0.0) : (vx / l, vy / l);
     }
 
-    // 短段吸附：交叉产生的小刺段（<14 点）就近并入长段
+    var merged = true;
+    while (merged) {
+      merged = false;
+      outer:
+      for (var i = 0; i < strokes.length; i++) {
+        if (strokes[i].length < 3) continue;
+        final tailDir = dirOf(strokes[i], false);
+        for (var j = 0; j < strokes.length; j++) {
+          if (i == j || strokes[j].length < 3) continue;
+          final pa = strokes[i].last;
+          for (final flip in [false, true]) {
+            final pb = flip ? strokes[j].last : strokes[j].first;
+            final d = math.sqrt(math
+                .pow((pa.$1 - pb.$1).toDouble(), 2)
+                .toDouble() +
+                math.pow((pa.$2 - pb.$2).toDouble(), 2));
+            if (d > 3.5) continue;
+            final headDir = dirOf(strokes[j], !flip);
+            final cos = tailDir.$1 * headDir.$1 + tailDir.$2 * headDir.$2;
+            if (cos < 0.2) continue;
+            final tail = flip
+                ? strokes[j].reversed.toList()
+                : List<(int, int)>.from(strokes[j]);
+            strokes[i] = [...strokes[i], ...tail.skip(1)];
+            strokes.removeAt(j);
+            merged = true;
+            break outer;
+          }
+        }
+      }
+    }
+
+    // 短段吸附：交叉产生的小刺段（<10 点）就近并入长段
     for (var i = strokes.length - 1; i >= 0; i--) {
       final s = strokes[i];
       if (s.length >= 10 || s.length < 3) continue;
@@ -459,10 +923,10 @@ class SkeletonTrace {
           final mp = mine ? s.first : s.last;
           for (final theirs in [true, false]) {
             final tp = theirs ? strokes[j].first : strokes[j].last;
-            final d = math
-                .sqrt(math.pow((mp.$1 - tp.$1).toDouble(), 2)
-                    .toDouble() +
-                    math.pow((mp.$2 - tp.$2).toDouble(), 2));
+            final d = math.sqrt(math
+                .pow((mp.$1 - tp.$1).toDouble(), 2)
+                .toDouble() +
+                math.pow((mp.$2 - tp.$2).toDouble(), 2));
             if (d < bestD) {
               bestD = d;
               bestJ = j;
@@ -474,7 +938,6 @@ class SkeletonTrace {
       }
       if (bestJ >= 0 && bestD < 3.5) {
         final other = strokes[bestJ];
-        // mine=s尾&o头: s+other | mine=s尾&o尾: other+s反 | mine=s头&o头: s反+other | mine=s头&o尾: other+s
         final List<(int, int)> mergedList;
         if (!sHead && oHead) {
           mergedList = [...s, ...other];
@@ -490,38 +953,6 @@ class SkeletonTrace {
       }
     }
 
-    var merged = true;
-    while (merged) {
-      merged = false;
-      outer:
-      for (var i = 0; i < strokes.length; i++) {
-        if (strokes[i].length < 3) continue;
-        final tailDir = dirOf(strokes[i], false);
-        for (var j = 0; j < strokes.length; j++) {
-          if (i == j || strokes[j].length < 3) continue;
-          final pa = strokes[i].last;
-          // 正接：j 首接 i 尾
-          for (final flip in [false, true]) {
-            final pb = flip ? strokes[j].last : strokes[j].first;
-            final d = math.sqrt(math
-                .pow((pa.$1 - pb.$1).toDouble(), 2)
-                .toDouble() +
-                math.pow((pa.$2 - pb.$2).toDouble(), 2));
-            if (d > 3.5) continue;
-            final headDir = dirOf(strokes[j], !flip);
-            final cos = tailDir.$1 * headDir.$1 + tailDir.$2 * headDir.$2;
-            if (cos < 0.2) continue; // 夹角 > ~83° 不接
-            final tail = flip
-                ? strokes[j].reversed.toList()
-                : List<(int, int)>.from(strokes[j]);
-            strokes[i] = [...strokes[i], ...tail.skip(1)];
-            strokes.removeAt(j);
-            merged = true;
-            break outer;
-          }
-        }
-      }
-    }
     return strokes;
   }
 
@@ -597,53 +1028,52 @@ class SkeletonTrace {
   }
 
   /// Centripetal Catmull-Rom 样条重采样：RDP 转折点 → 平滑密集点列。
+  /// Chaikin 角切割平滑 + 弧长重采样：保形平滑（无样条过冲发散风险）。
   static List<ui.Offset> _catmullRomResample(
       List<ui.Offset> ptsRaw, double step) {
-    // 去重：相邻重合点会让 centripetal 参数化悬殊、插值飞出数百万像素
+    // 去重：相邻重合点会让后续计算退化
     final pts = <ui.Offset>[ptsRaw.first];
     for (var i = 1; i < ptsRaw.length; i++) {
       if ((ptsRaw[i] - pts.last).distance > 0.01) pts.add(ptsRaw[i]);
     }
     if (pts.length < 3) return pts;
-    final ext = <ui.Offset>[pts.first, ...pts, pts.last];
-    final out = <ui.Offset>[pts.first];
-    for (var i = 1; i < ext.length - 2; i++) {
-      final p0 = ext[i - 1], p1 = ext[i], p2 = ext[i + 1], p3 = ext[i + 2];
-      // centripetal 参数化（alpha=0.5）
-      double t01 = math.sqrt((p1 - p0).distance),
-          t12 = math.sqrt((p2 - p1).distance),
-          t23 = math.sqrt((p3 - p2).distance);
-      t01 = math.max(t01, 1e-4);
-      t12 = math.max(t12, 1e-4);
-      t23 = math.max(t23, 1e-4);
-      final t0 = 0.0;
-      final t1 = t0 + t01;
-      final t2 = t1 + t12;
-      final t3 = t2 + t23;
-      final n = (t12 / step).ceil().clamp(2, 24);
-      var blew = false;
-      for (var s = 1; s <= n; s++) {
-        final tt = t1 + (t2 - t1) * s / n;
-        final a1 = p0 * ((t2 - tt) / (t2 - t1)) + p1 * ((tt - t0) / (t2 - t0));
-        final a2 = p1 * ((t3 - tt) / (t3 - t2)) + p2 * ((tt - t1) / (t3 - t1));
-        final b1 = a1 * ((t2 - tt) / (t2 - t0)) + a2 * ((tt - t0) / (t2 - t0));
-        final b2 = a1 * ((t3 - tt) / (t3 - t1)) + a2 * ((tt - t1) / (t3 - t1));
-        final c = b1 * ((t2 - tt) / (t3 - t1)) + b2 * ((tt - t1) / (t3 - t1));
-        // 数值保险：非有限值/离群点 → 丢弃该段剩余插值
-        if (!c.dx.isFinite || !c.dy.isFinite) {
-          blew = true;
-          break;
-        }
-        if ((c - p1).distance > 4000) {
-          blew = true;
-          break;
-        }
-        final last = out.last;
-        if ((c - last).distance > 0.5) out.add(c);
+    // Chaikin 2 轮：每段切出 1/4、3/4 点（保形，绝不过冲）
+    var cur = pts;
+    for (var round = 0; round < 2; round++) {
+      final next = <ui.Offset>[cur.first];
+      for (var i = 0; i < cur.length - 1; i++) {
+        final p = cur[i], q = cur[i + 1];
+        next.add(ui.Offset(
+          p.dx * 0.75 + q.dx * 0.25,
+          p.dy * 0.75 + q.dy * 0.25,
+        ));
+        next.add(ui.Offset(
+          p.dx * 0.25 + q.dx * 0.75,
+          p.dy * 0.25 + q.dy * 0.75,
+        ));
       }
-      if (!blew) out.add(p2);
+      next.add(cur.last);
+      cur = next;
     }
+    // 弧长重采样到 step 间距
+    final out = <ui.Offset>[cur.first];
+    var carry = 0.0;
+    for (var i = 1; i < cur.length; i++) {
+      final segStart = cur[i - 1];
+      final seg = cur[i] - segStart;
+      final segLen = seg.distance;
+      if (segLen < 1e-6) continue;
+      var pos = carry;
+      while (pos + step <= segLen) {
+        pos += step;
+        out.add(segStart + seg * (pos / segLen));
+      }
+      carry = segLen - pos;
+    }
+    if ((out.last - cur.last).distance > 1.0) out.add(cur.last);
     return out;
   }
+
+
 }
 
