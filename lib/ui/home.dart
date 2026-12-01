@@ -6,6 +6,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../ai/ai_collaborator.dart';
+import '../ai/ai_config.dart';
+import '../ai/http_ai_transport.dart';
 import '../ai/mark_gesture.dart';
 import '../document/board_document.dart';
 import '../engine/board_engine.dart';
@@ -136,6 +138,11 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         setState(() => _aiArmed = true);
         await Future<void>.delayed(const Duration(milliseconds: 600));
         if (mounted) _injectCircleMark();
+      }
+      if (qp['settings'] == '1') {
+        // v0.4 自动化验收/直达：打开设置页（AI 配置表单）。
+        await Future<void>.delayed(const Duration(milliseconds: 900));
+        if (mounted) _openSettings();
       }
     });
   }
@@ -403,8 +410,18 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     }
   }
 
-  Future<void> _assist({MarkGesture? mark}) =>
-      _ai.assist(_activeDoc, mark: mark, prompt: mark == null ? '帮我看看这块板子' : '标记指令：${mark.kind.name}');
+  Future<void> _assist({MarkGesture? mark}) {
+    // 已配置真实 AI（设置 → AI 配置）则走真模型，否则离线演示。
+    final cfg = AiConfig.load();
+    final transport =
+        cfg != null && cfg.isUsable ? HttpAiTransport(cfg) : null;
+    return _ai.assist(
+      _activeDoc,
+      mark: mark,
+      prompt: mark == null ? '帮我看看这块板子' : '标记指令：${mark.kind.name}',
+      transport: transport,
+    );
+  }
 
   /// 无限模式笔画提交回调（InfiniteView 不携带 stroke，取文档末笔）。
   void _afterInfiniteStroke() {
@@ -423,8 +440,13 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       _flashHint('已取消标记', hold: const Duration(seconds: 2));
     } else {
       setState(() => _aiArmed = true);
-      _flashHint('画一个标记：圈住内容 / ? / → / ×（双指轻点取消）',
-          hold: const Duration(seconds: 8));
+      final real = AiConfig.load()?.isUsable ?? false;
+      _flashHint(
+        real
+            ? '画一个标记：圈住内容 / ? / → / ×（双指轻点取消）'
+            : '画一个标记：圈 / ? / → / ×（未配置真实 AI，本轮离线演示——设置 → AI 配置）',
+        hold: const Duration(seconds: 8),
+      );
     }
   }
 

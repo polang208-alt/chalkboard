@@ -1,9 +1,82 @@
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
-/// 设置页（占位 + 关于）：真实信息（版本/引擎/仓库），其余随功能落地。
-class SettingsPage extends StatelessWidget {
+import '../../ai/ai_config.dart';
+import '../../ai/http_ai_transport.dart';
+
+/// 设置页（v0.4）：真实 AI 配置（OpenAI 兼容端点）+ 关于。
+/// 配置存本设备（web = localStorage），Key 不经过任何第三方服务器。
+class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
+
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  late final TextEditingController _endpoint;
+  late final TextEditingController _apiKey;
+  late final TextEditingController _model;
+  AiConfig? _saved;
+  bool _obscure = true;
+  bool _testing = false;
+  String? _testResult;
+
+  @override
+  void initState() {
+    super.initState();
+    _saved = AiConfig.load();
+    _endpoint = TextEditingController(text: _saved?.endpoint ?? '');
+    _apiKey = TextEditingController(text: _saved?.apiKey ?? '');
+    _model = TextEditingController(text: _saved?.model ?? '');
+  }
+
+  @override
+  void dispose() {
+    _endpoint.dispose();
+    _apiKey.dispose();
+    _model.dispose();
+    super.dispose();
+  }
+
+  AiConfig _draft() => AiConfig(
+        endpoint: _endpoint.text.trim(),
+        apiKey: _apiKey.text.trim(),
+        model: _model.text.trim(),
+      );
+
+  void _save() {
+    final cfg = _draft();
+    AiConfig.save(cfg);
+    setState(() {
+      _saved = cfg;
+      _testResult = null;
+    });
+  }
+
+  Future<void> _test() async {
+    final cfg = _draft();
+    if (!cfg.isUsable) {
+      setState(() => _testResult = '❌ 请先填写端点和模型');
+      return;
+    }
+    setState(() {
+      _testing = true;
+      _testResult = '测试中…';
+    });
+    try {
+      final reply = (await HttpAiTransport(cfg).ping()).trim();
+      setState(() {
+        _testResult = reply.isEmpty
+            ? '✅ 连接成功（模型返回了空内容）'
+            : '✅ 连接成功：${reply.length > 60 ? reply.substring(0, 60) : reply}';
+      });
+    } catch (e) {
+      setState(() => _testResult = '❌ $e');
+    } finally {
+      if (mounted) setState(() => _testing = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -34,17 +107,49 @@ class SettingsPage extends StatelessWidget {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
                 children: [
+                  _section('AI 配置 · 真实模型'),
+                  _info(
+                    '配置后 AI 按钮走真实模型（未配置则离线演示）。请求会附上黑板截图，'
+                    '模型需支持图片输入（多模态）。web 端浏览器直连要求端点支持 CORS：'
+                    'OpenRouter ✓ / SiliconFlow 待验证 / OpenAI 官方端点 ✗；'
+                    'iOS 无此限制。配置只保存在本设备。',
+                  ),
+                  _field('端点 · OpenAI 兼容基地址', _endpoint,
+                      hint: 'https://openrouter.ai/api/v1'),
+                  _field('API Key（本地模型可留空）', _apiKey, hint: 'sk-…',
+                      obscure: _obscure,
+                      onToggleObscure: () =>
+                          setState(() => _obscure = !_obscure)),
+                  _field('模型 · 需多模态', _model,
+                      hint: 'google/gemini-2.5-flash'),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      _btn('保存', _save, filled: true),
+                      const SizedBox(width: 10),
+                      _btn(_testing ? '测试中…' : '测试连接',
+                          _testing ? null : _test),
+                    ],
+                  ),
+                  if (_saved != null) ...[
+                    const SizedBox(height: 10),
+                    _info(_saved!.isUsable
+                        ? '已保存：${_saved!.model} @ '
+                            '${Uri.tryParse(_saved!.endpoint)?.host ?? _saved!.endpoint}'
+                        : '已保存（端点/模型未填完整，AI 按钮仍走离线演示）'),
+                  ],
+                  if (_testResult != null) ...[
+                    const SizedBox(height: 8),
+                    _info(_testResult!),
+                  ],
+                  const SizedBox(height: 14),
                   _section('粉笔盒'),
-                  _card('预设粉笔', '7 支（颜色 × 粗细）+ 刷子。\n自定义预设即将上线。'),
-                  const SizedBox(height: 12),
-                  _section('通用'),
-                  _card('外观', '深色石板 · 跟随系统（更多主题随版本到来）'),
-                  _card('触觉反馈', '真机书写/切板时轻微震动（落地中）'),
-                  const SizedBox(height: 12),
+                  _info('7 支预设粉笔（颜色 × 粗细）+ 刷子。自定义预设即将上线。'),
+                  const SizedBox(height: 14),
                   _section('关于'),
-                  _card('版本', '粉笔黑板 v0.2.0'),
-                  _card('引擎', 'Flutter 3.50 · perfect-freehand（笔迹几何）'),
-                  _card('源码', 'github.com/polang208-alt/chalkboard'),
+                  _kv('版本', '粉笔黑板 v0.4.0'),
+                  _kv('引擎', 'Flutter 3.50 · perfect-freehand（笔迹几何）'),
+                  _kv('源码', 'github.com/polang208-alt/chalkboard'),
                 ],
               ),
             ),
@@ -54,35 +159,114 @@ class SettingsPage extends StatelessWidget {
     );
   }
 
-  Widget _section(String title) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: 8, top: 4),
-      child: Text(title,
-          style: const TextStyle(
-              color: Colors.white38, fontSize: 12, fontWeight: FontWeight.w600)),
-    );
-  }
+  Widget _section(String title) => Padding(
+        padding: const EdgeInsets.only(left: 4, bottom: 8, top: 4),
+        child: Text(title,
+            style: const TextStyle(
+                color: Colors.white38,
+                fontSize: 12,
+                fontWeight: FontWeight.w600)),
+      );
 
-  Widget _card(String title, String body) {
+  Widget _info(String body) => Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(13),
+        decoration: _cardDeco(),
+        child: Text(body,
+            style:
+                const TextStyle(color: Colors.white54, fontSize: 12, height: 1.5)),
+      );
+
+  Widget _kv(String k, String v) => Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(13),
+        decoration: _cardDeco(),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(k, style: const TextStyle(color: Colors.white70, fontSize: 13)),
+            Flexible(
+              child: Text(v,
+                  textAlign: TextAlign.end,
+                  style: const TextStyle(color: Colors.white38, fontSize: 12)),
+            ),
+          ],
+        ),
+      );
+
+  BoxDecoration _cardDeco() => BoxDecoration(
+        color: const Color(0xF01F1E1B),
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: const Color(0x2EFFFFFF)),
+      );
+
+  Widget _field(String label, TextEditingController ctrl,
+      {String? hint,
+      bool obscure = false,
+      VoidCallback? onToggleObscure}) {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xF01F1E1B),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0x2EFFFFFF)),
-      ),
+      padding: const EdgeInsets.fromLTRB(13, 10, 13, 10),
+      decoration: _cardDeco(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title,
+          Text(label,
               style: const TextStyle(
-                  color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 4),
-          Text(body,
-              style:
-                  const TextStyle(color: Colors.white54, fontSize: 12, height: 1.5)),
+                  color: Colors.white60,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          TextField(
+            controller: ctrl,
+            obscureText: obscure,
+            cursorColor: Colors.white70,
+            style: const TextStyle(color: Colors.white, fontSize: 14),
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: hint,
+              hintStyle: const TextStyle(color: Colors.white24, fontSize: 13),
+              filled: true,
+              fillColor: const Color(0x14FFFFFF),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(9),
+                borderSide: BorderSide.none,
+              ),
+              suffixIcon: onToggleObscure == null
+                  ? null
+                  : GestureDetector(
+                      onTap: onToggleObscure,
+                      child: Icon(
+                        obscure ? CupertinoIcons.eye : CupertinoIcons.eye_slash,
+                        size: 17,
+                        color: Colors.white38,
+                      ),
+                    ),
+            ),
+          ),
         ],
+      ),
+    );
+  }
+
+  Widget _btn(String label, VoidCallback? cb, {bool filled = false}) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: cb,
+      child: Container(
+        height: 40,
+        padding: const EdgeInsets.symmetric(horizontal: 22),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(11),
+          color: filled ? const Color(0x339FD8E8) : const Color(0x14FFFFFF),
+          border: Border.all(color: const Color(0x559FD8E8)),
+        ),
+        alignment: Alignment.center,
+        child: Text(label,
+            style: const TextStyle(
+                color: Color(0xFF9FD8E8),
+                fontSize: 13,
+                fontWeight: FontWeight.w600)),
       ),
     );
   }

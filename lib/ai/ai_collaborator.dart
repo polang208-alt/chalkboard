@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import '../document/board_document.dart';
 import '../engine/stroke.dart';
+import 'board_capture.dart';
 import 'mark_gesture.dart';
 
 /// 模式3协议：AI = "另一个执笔者"。
@@ -24,16 +25,20 @@ class AiStrokeSpec {
 
 class AiRequest {
   final ui.Rect? bounds; // 可见内容包围盒（世界坐标）
-  final List<dynamic> strokes; // 文档快照（截断过的笔画序列化）
+  final List<dynamic> strokes; // 文档快照（仅人类笔画，截断过）
   final String prompt;
 
   /// v0.3：用户画的指令标记（圈 / ? / → / ×）。null = 无标记的整体请求。
   final MarkGesture? mark;
+
+  /// v0.4：黑板离屏截图（base64 PNG + 坐标映射）。null = 纯文本请求。
+  final CapturedBoard? image;
   const AiRequest({
     required this.bounds,
     required this.strokes,
     required this.prompt,
     this.mark,
+    this.image,
   });
 }
 
@@ -45,6 +50,9 @@ class AiReply {
 
 abstract class AiTransport {
   Future<AiReply> complete(AiRequest request);
+
+  /// 协作者据此决定请求前是否离屏截图（真实多模态通道为 true）。
+  bool get wantsImage => false;
 }
 
 /// 离线 Mock：按指令标记生成不同的"粉笔回应"（验证整条管线，不联网）。
@@ -193,19 +201,6 @@ class MockChalkTransport implements AiTransport {
   }
 }
 
-/// HTTP 桩：模式3正式轮接多模态模型时补全（协议已定，端点可配，零结构改动）。
-/// 请求体 = BoardCapture PNG + snapshot 向量 + 标记语义；回复 = AiReply 笔画规格。
-class HttpAiTransport implements AiTransport {
-  final Uri endpoint;
-  HttpAiTransport(this.endpoint);
-
-  @override
-  Future<AiReply> complete(AiRequest request) async {
-    throw UnimplementedError(
-        '模式3正式轮接入：POST $endpoint（截图+快照+标记 -> AiReply 笔画规格）');
-  }
-}
-
 enum AiPhase { idle, thinking, writing }
 
 /// AI 协作者：请求 -> 思考 -> 以"手写动画"逐笔写入文档。
@@ -231,17 +226,31 @@ class AiCollaborator extends ChangeNotifier {
     BoardDocument doc, {
     String prompt = '帮我看看这块板子',
     MarkGesture? mark,
+    AiTransport? transport,
   }) async {
     if (busy) return;
+    final t = transport ?? this.transport;
     phase = AiPhase.thinking;
     note = null;
     notifyListeners();
     try {
-      final reply = await transport.complete(AiRequest(
+      // 真实通道需要“眼睛”：离屏截取人类笔画（排除 AI 自己的输出，防自指回路）。
+      CapturedBoard? image;
+      if (t.wantsImage) {
+        try {
+          image = await BoardCapture.capture(doc, mark: mark);
+        } catch (_) {
+          image = null; // 截图失败 → 退化为纯文本请求
+        }
+      }
+      final reply = await t.complete(AiRequest(
         bounds: doc.contentBounds,
-        strokes: doc.snapshot()['strokes'] as List<dynamic>,
+        strokes: (doc.snapshot()['strokes'] as List<dynamic>)
+            .where((s) => (s as Map)['author'] != 'ai')
+            .toList(),
         prompt: prompt,
         mark: mark,
+        image: image,
       ));
       phase = AiPhase.writing;
       notifyListeners();
@@ -259,7 +268,7 @@ class AiCollaborator extends ChangeNotifier {
       }
       note = reply.note;
       final shown = reply.note;
-      Future<void>.delayed(const Duration(seconds: 3)).then((_) {
+      Future<void>.delayed(const Duration(seconds: 6)).then((_) {
         if (note == shown) {
           note = null;
           notifyListeners();
