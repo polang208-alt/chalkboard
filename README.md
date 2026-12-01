@@ -131,7 +131,18 @@ lib/ui/chalk_tray.dart            粉笔盒（7 预设 + 刷子）
 lib/ui/pages/…                    项目列表 / 设置（占位页）
 lib/ui/…                          壳：home / board_page / painter / bench
 test/…                             engine / document / camera / ai / chunk / overlay 测试
+lib/trace/…                        v0.6 图片描摹：SVG path 解析 → 粉笔笔画 + VTracer WASM 桥
+web/vtracer/…                      VTracer 1.0 WASM 产物（426KB，MIT）
+web/vtracer_glue.js                wasm 加载胶水（window.vtracerVectorize / vtracerReady）
 ```
+
+## v0.6 图片即时描摹（VTracer WASM）
+
+粉笔盒 photo 图标 → 选图 → 本地 WASM 描摹（毫秒~秒级，零服务器）→ 色块轮廓
+逐笔写成粉笔笔画。参数：poster 预设 + spline + simplify 1.2 + max_colors 5。
+自动化验收：`?traceimg=testimg.jpg`（同源图直接走管线）。
+引擎：visioncortex/vtracer 1.0（MIT），自建包装 crate `vtracer-web`
+（RGBA + JSON 参数 → SVG），wasm-pack web target 编译。
 
 ## 已知边界（诚实清单）
 

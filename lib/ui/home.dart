@@ -416,15 +416,20 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   Future<void> _traceTestImage(String url) async {
     if (_tracing) return;
     _tracing = true;
+    debugPrint('[trace] 开始 $url');
     _setTrace('描摹中…');
     try {
       final resp = await http.get(Uri.parse(url));
+      debugPrint('[trace] fetch ${resp.statusCode} ${resp.bodyBytes.length}B');
       if (resp.statusCode != 200) throw 'HTTP ${resp.statusCode}';
       final img = await _decodeScaled(resp.bodyBytes, 512);
+      debugPrint('[trace] 解码 ${img.$2}x${img.$3}');
       final svg = await traceSvg(img.$1, img.$2, img.$3,
           '{"preset":"poster","mode":"spline","simplify":1.2,'
           '"filter_speckle":6,"max_colors":5,"optimize":2}');
+      debugPrint('[trace] svg ${svg.length}B');
       final result = SvgToStrokes.convert(svg, anchor: _traceAnchor());
+      debugPrint('[trace] 笔画 ${result.strokes.length}/${result.pathCount}');
       if (result.strokes.isEmpty) {
         _setTrace('没能识别出轮廓');
         return;
@@ -498,9 +503,15 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   }
 
   /// 解码图片并缩放到 maxSide 内，返回 (rgba, w, h)。
+  Future<ui.Image> _decodeList(Uint8List bytes) {
+    final c = Completer<ui.Image>();
+    ui.decodeImageFromList(bytes, (img) => c.complete(img));
+    return c.future;
+  }
+
   Future<(Uint8List, int, int)> _decodeScaled(
       Uint8List bytes, int maxSide) async {
-    final src = await ui.decodeImageFromList(bytes);
+    final src = await _decodeList(bytes);
     final long = src.width > src.height ? src.width : src.height;
     final s = long > maxSide ? maxSide / long : 1.0;
     final w = (src.width * s).round();

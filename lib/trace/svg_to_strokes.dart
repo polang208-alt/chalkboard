@@ -80,7 +80,7 @@ class SvgToStrokes {
             bounds = ui.Rect.fromPoints(p, p);
             first = false;
           } else {
-            bounds = bounds.expandToInclude(p);
+            bounds = bounds.expandToInclude(ui.Rect.fromPoints(p, p));
           }
         }
       }
