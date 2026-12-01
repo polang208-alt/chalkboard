@@ -19,6 +19,7 @@ class ChalkTray extends StatelessWidget {
   final ValueChanged<int> onPickChalk;
   final VoidCallback onToggleEraser;
   final VoidCallback onAddBoard;
+  final VoidCallback onImportImage;
   final ValueChanged<int> onJumpBoard;
 
   const ChalkTray({
@@ -34,6 +35,7 @@ class ChalkTray extends StatelessWidget {
     required this.onPickChalk,
     required this.onToggleEraser,
     required this.onAddBoard,
+    required this.onImportImage,
     required this.onJumpBoard,
   });
 
@@ -80,6 +82,8 @@ class ChalkTray extends StatelessWidget {
               Container(width: 1, height: 22, color: const Color(0x33FFFFFF)),
               const SizedBox(width: 8),
               _eraserBtn(),
+              const SizedBox(width: 4),
+              _iconBtn(CupertinoIcons.photo, onImportImage),
             ],
           ),
         ],

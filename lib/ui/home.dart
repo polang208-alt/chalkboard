@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:typed_data' show Uint8List;
+import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -13,6 +16,9 @@ import '../document/board_document.dart';
 import '../engine/board_engine.dart';
 import '../engine/stroke.dart';
 import '../infinite/infinite_engine.dart';
+import '../trace/image_source.dart';
+import '../trace/svg_to_strokes.dart';
+import '../trace/vtracer_bridge.dart';
 import 'bench.dart';
 import 'board_page.dart';
 import 'chalk_tray.dart';
@@ -56,7 +62,12 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   final OverlayController _overlay = OverlayController();
   bool _hintVisible = true;
   Timer? _hintTimer;
-  final String _hintText = '双指轻点呼出工具（web：右键）';
+
+  /// 图片描摹状态（顶部提示条临时覆盖）。
+  String? _traceStatus;
+  Timer? _traceTimer;
+
+  String get _hintText => _traceStatus ?? '双指轻点呼出工具（web：右键）';
 
   // ---- 模式3（v0.5）：右下角 AI 助理 ----
   bool _aiMenuOpen = false;
@@ -134,6 +145,11 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         // v0.5 自动化验收：直接跑一次整理任务（未配置真实 AI 时为 Mock）。
         await Future<void>.delayed(const Duration(milliseconds: 1200));
         if (mounted) _runAiTask(AiTask.organize);
+      }
+      if (qp['traceimg'] != null) {
+        // v0.6 自动化验收：从同源路径拉图走描摹管线。
+        await Future<void>.delayed(const Duration(milliseconds: 1200));
+        if (mounted) await _traceTestImage(qp['traceimg']!);
       }
       if (qp['settings'] == '1') {
         // v0.4 自动化验收/直达：打开设置页（AI 配置表单）。
@@ -377,6 +393,149 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   void _addBoard() =>
       setState(() => _engines.add(BoardEngine(id: _engines.length)));
+
+  // ---- 图片描摹（VTracer WASM：即时、本地、免服务器） ----
+
+  void _setTrace(String? s, {int holdSeconds = 4}) {
+    if (!mounted) return;
+    setState(() {
+      _traceStatus = s;
+      _hintVisible = true;
+    });
+    _traceTimer?.cancel();
+    if (s != null && s.isNotEmpty) {
+      _traceTimer = Timer(Duration(seconds: holdSeconds), () {
+        if (mounted) setState(() => _traceStatus = null);
+      });
+    }
+  }
+
+  bool _tracing = false;
+
+  /// 自动化验收：fetch 同源图片直接走描摹管线（绕过文件选择器）。
+  Future<void> _traceTestImage(String url) async {
+    if (_tracing) return;
+    _tracing = true;
+    _setTrace('描摹中…');
+    try {
+      final resp = await http.get(Uri.parse(url));
+      if (resp.statusCode != 200) throw 'HTTP ${resp.statusCode}';
+      final img = await _decodeScaled(resp.bodyBytes, 512);
+      final svg = await traceSvg(img.$1, img.$2, img.$3,
+          '{"preset":"poster","mode":"spline","simplify":1.2,'
+          '"filter_speckle":6,"max_colors":5,"optimize":2}');
+      final result = SvgToStrokes.convert(svg, anchor: _traceAnchor());
+      if (result.strokes.isEmpty) {
+        _setTrace('没能识别出轮廓');
+        return;
+      }
+      final doc = _activeDoc;
+      var drawn = 0;
+      for (final spec in result.strokes) {
+        final style = StrokeStyle(color: spec.color, size: spec.size);
+        doc.beginStroke(spec.points.first, 0.5, style,
+            simulatedPressure: false, author: StrokeAuthor.ai);
+        for (var j = 1; j < spec.points.length; j++) {
+          doc.extendStroke(spec.points[j], 0.5);
+          if (++drawn % 40 == 0) {
+            await Future<void>.delayed(const Duration(milliseconds: 1));
+          }
+        }
+        doc.endStroke();
+        await Future<void>.delayed(const Duration(milliseconds: 14));
+      }
+      _setTrace(
+          '已描摹 ${result.strokes.length} 笔（源图 ${result.pathCount} 条轮廓）');
+    } catch (e) {
+      _setTrace('描摹失败: $e', holdSeconds: 30);
+    } finally {
+      _tracing = false;
+    }
+  }
+
+  Future<void> _importImage() async {
+    if (_tracing) return;
+    if (!kIsWeb) {
+      _setTrace('图片描摹目前仅 web 版可用');
+      return;
+    }
+    final bytes = await pickImageBytes();
+    if (bytes == null) return;
+    _tracing = true;
+    _setTrace('描摹中…');
+    try {
+      final img = await _decodeScaled(bytes, 512);
+      final svg = await traceSvg(img.$1, img.$2, img.$3,
+          '{"preset":"poster","mode":"spline","simplify":1.2,'
+          '"filter_speckle":6,"max_colors":5,"optimize":2}');
+      final result = SvgToStrokes.convert(svg, anchor: _traceAnchor());
+      if (result.strokes.isEmpty) {
+        _setTrace('没能识别出轮廓，换张边缘清晰的图试试');
+        return;
+      }
+      final doc = _activeDoc;
+      var drawn = 0;
+      for (final spec in result.strokes) {
+        final style = StrokeStyle(color: spec.color, size: spec.size);
+        doc.beginStroke(spec.points.first, 0.5, style,
+            simulatedPressure: false, author: StrokeAuthor.ai);
+        for (var j = 1; j < spec.points.length; j++) {
+          doc.extendStroke(spec.points[j], 0.5);
+          if (++drawn % 40 == 0) {
+            await Future<void>.delayed(const Duration(milliseconds: 1));
+          }
+        }
+        doc.endStroke();
+        await Future<void>.delayed(const Duration(milliseconds: 14));
+      }
+      _setTrace(
+          '已描摹 ${result.strokes.length} 笔（源图 ${result.pathCount} 条轮廓）');
+    } catch (e) {
+      _setTrace('描摹失败: $e', holdSeconds: 6);
+    } finally {
+      _tracing = false;
+    }
+  }
+
+  /// 解码图片并缩放到 maxSide 内，返回 (rgba, w, h)。
+  Future<(Uint8List, int, int)> _decodeScaled(
+      Uint8List bytes, int maxSide) async {
+    final src = await ui.decodeImageFromList(bytes);
+    final long = src.width > src.height ? src.width : src.height;
+    final s = long > maxSide ? maxSide / long : 1.0;
+    final w = (src.width * s).round();
+    final h = (src.height * s).round();
+    if (w == src.width && h == src.height) {
+      final bd = await src.toByteData(format: ui.ImageByteFormat.rawRgba);
+      return (bd!.buffer.asUint8List(), w, h);
+    }
+    final rec = ui.PictureRecorder();
+    final cv = ui.Canvas(rec);
+    cv.drawImageRect(
+      src,
+      ui.Rect.fromLTWH(0, 0, src.width.toDouble(), src.height.toDouble()),
+      ui.Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()),
+      ui.Paint()..filterQuality = ui.FilterQuality.medium,
+    );
+    final scaled = await rec
+        .endRecording()
+        .toImage(w, h);
+    final bd = await scaled.toByteData(format: ui.ImageByteFormat.rawRgba);
+    return (bd!.buffer.asUint8List(), w, h);
+  }
+
+  /// 描摹内容放置中心：板组=板中心；无限画布=当前视口中心。
+  ui.Offset _traceAnchor() {
+    if (_mode == StudioMode.paged) {
+      final sz = _engines[_page].size;
+      return sz == ui.Size.zero
+          ? const ui.Offset(400, 300)
+          : ui.Offset(sz.width / 2, sz.height / 2);
+    }
+    final vp = _infinite.viewport;
+    if (vp == ui.Size.zero) return _infinite.camera.toWorld(vp.center(Offset.zero));
+    return _infinite.camera.visibleWorld(vp).center;
+  }
 
   void _jumpBoard(int i) {
     if (!_pages.hasClients) return;
@@ -688,6 +847,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                                 ),
                                 onAddBoard: _addBoard,
                                 onJumpBoard: _jumpBoard,
+                                onImportImage: _importImage,
                               ),
                             ),
                           ),
