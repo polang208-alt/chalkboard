@@ -110,14 +110,24 @@ class SkeletonTrace {
     final out = <AiStrokeSpec>[];
     for (final s in strokes) {
       if (s.length < 6) continue;
+      // 三点滑动平均去骨架抖动（保端点）
+      final sm = <(int, int)>[s.first];
+      for (var i = 1; i < s.length - 1; i++) {
+        sm.add((
+          (s[i - 1].$1 + s[i].$1 + s[i + 1].$1) ~/ 3,
+          (s[i - 1].$2 + s[i].$2 + s[i + 1].$2) ~/ 3,
+        ));
+      }
+      sm.add(s.last);
       final pts = <ui.Offset>[
-        for (final p in s)
+        for (final p in sm)
           ui.Offset(
             anchor.dx + (p.$1 - cx) * scale,
             anchor.dy + (p.$2 - cy) * scale,
           )
       ];
-      final thin = _rdp(pts, 1.6);
+      // 抽稀阈值随分辨率缩放（1024 图用小 eps 保细节）
+      final thin = _rdp(pts, 0.9);
       // 宽度：平均骨架距离×2×scale → 世界单位粉笔粗细，clamp
       var d = 0.0;
       for (final p in s) {
@@ -305,23 +315,28 @@ class SkeletonTrace {
           }
         }
         if (cands.isEmpty) break;
-        // 优先延续方向（减少锯齿跳转）
+        // 优先延续方向：与上一方向的余弦相似度（修复：正确归一化）
         (int, int)? best;
         if (path.length >= 2) {
-          final px = x - path[path.length - 2].$1;
-          final py = y - path[path.length - 2].$2;
-          var bestDot = -0.5;
-          for (final c in cands) {
-            final dot = (c.$1 - x) * px + (c.$2 - y) * py;
-            final len = math.sqrt(math.max(1, dot));
-            final norm = dot / len;
-            if (norm > bestDot) {
-              bestDot = norm;
-              best = c;
+          final px0 = x - path[path.length - 2].$1;
+          final py0 = y - path[path.length - 2].$2;
+          final pl = math.sqrt(px0 * px0 + py0 * py0);
+          if (pl > 0.001) {
+            final ux = px0 / pl, uy = py0 / pl;
+            var bestCos = -0.999;
+            for (final c in cands) {
+              final vx = c.$1 - x, vy = c.$2 - y;
+              final vl = math.sqrt(vx * vx + vy * vy);
+              if (vl < 0.001) continue;
+              final cos = (vx * ux + vy * uy) / vl;
+              if (cos > bestCos) {
+                bestCos = cos;
+                best = c;
+              }
             }
           }
         }
-        final nxt = best ?? cands.last;
+        final nxt = best ?? cands.first;
         visited[nxt.$2 * w + nxt.$1] = true;
         path.add(nxt);
         x = nxt.$1;
@@ -353,6 +368,90 @@ class SkeletonTrace {
     for (var y = 0; y < h; y++) {
       for (var x = 0; x < w; x++) {
         if (skel[y * w + x] && !visited[y * w + x]) walkFrom(x, y);
+      }
+    }
+    // 短段合并：交叉笔画被节点切断的段，端点相接且方向连续则拼接
+    (double, double) dirOf(List<(int, int)> s, bool head) {
+      final p = head ? s[0] : s[s.length - 1];
+      final q = head ? s[1] : s[s.length - 2];
+      final vx = (q.$1 - p.$1).toDouble(), vy = (q.$2 - p.$2).toDouble();
+      final l = math.sqrt(vx * vx + vy * vy);
+      return l < 0.001 ? (0.0, 0.0) : (vx / l, vy / l);
+    }
+
+    // 短段吸附：交叉产生的小刺段（<14 点）就近并入长段
+    for (var i = strokes.length - 1; i >= 0; i--) {
+      final s = strokes[i];
+      if (s.length >= 14 || s.length < 3) continue;
+      var bestJ = -1, bestD = 1e9;
+      var sHead = false, oHead = false;
+      for (var j = 0; j < strokes.length; j++) {
+        if (j == i || strokes[j].length < 6) continue;
+        for (final mine in [true, false]) {
+          final mp = mine ? s.first : s.last;
+          for (final theirs in [true, false]) {
+            final tp = theirs ? strokes[j].first : strokes[j].last;
+            final d = math
+                .sqrt(math.pow((mp.$1 - tp.$1).toDouble(), 2)
+                    .toDouble() +
+                    math.pow((mp.$2 - tp.$2).toDouble(), 2));
+            if (d < bestD) {
+              bestD = d;
+              bestJ = j;
+              sHead = mine;
+              oHead = theirs;
+            }
+          }
+        }
+      }
+      if (bestJ >= 0 && bestD < 6.0) {
+        final other = strokes[bestJ];
+        // mine=s尾&o头: s+other | mine=s尾&o尾: other+s反 | mine=s头&o头: s反+other | mine=s头&o尾: other+s
+        final List<(int, int)> mergedList;
+        if (!sHead && oHead) {
+          mergedList = [...s, ...other];
+        } else if (!sHead && !oHead) {
+          mergedList = [...other, ...s.reversed];
+        } else if (sHead && oHead) {
+          mergedList = [...s.reversed, ...other];
+        } else {
+          mergedList = [...other, ...s];
+        }
+        strokes[bestJ] = mergedList;
+        strokes.removeAt(i);
+      }
+    }
+
+    var merged = true;
+    while (merged) {
+      merged = false;
+      outer:
+      for (var i = 0; i < strokes.length; i++) {
+        if (strokes[i].length < 3) continue;
+        final tailDir = dirOf(strokes[i], false);
+        for (var j = 0; j < strokes.length; j++) {
+          if (i == j || strokes[j].length < 3) continue;
+          final pa = strokes[i].last;
+          // 正接：j 首接 i 尾
+          for (final flip in [false, true]) {
+            final pb = flip ? strokes[j].last : strokes[j].first;
+            final d = math.sqrt(math
+                .pow((pa.$1 - pb.$1).toDouble(), 2)
+                .toDouble() +
+                math.pow((pa.$2 - pb.$2).toDouble(), 2));
+            if (d > 4.5) continue;
+            final headDir = dirOf(strokes[j], !flip);
+            final cos = tailDir.$1 * headDir.$1 + tailDir.$2 * headDir.$2;
+            if (cos < 0.12) continue; // 夹角 > ~83° 不接
+            final tail = flip
+                ? strokes[j].reversed.toList()
+                : List<(int, int)>.from(strokes[j]);
+            strokes[i] = [...strokes[i], ...tail.skip(1)];
+            strokes.removeAt(j);
+            merged = true;
+            break outer;
+          }
+        }
       }
     }
     return strokes;

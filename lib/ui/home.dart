@@ -423,7 +423,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       final resp = await http.get(Uri.parse(url));
       debugPrint('[trace] fetch ${resp.statusCode} ${resp.bodyBytes.length}B');
       if (resp.statusCode != 200) throw 'HTTP ${resp.statusCode}';
-      final img = await _decodeScaled(resp.bodyBytes, 512);
+      final img = await _decodeScaled(resp.bodyBytes, 1024);
       debugPrint('[trace] 解码 ${img.$2}x${img.$3}');
       final result = await _traceDispatch(img.$1, img.$2, img.$3);
       debugPrint('[trace] 笔画 ${result.strokes.length}/${result.pathCount}');
@@ -468,7 +468,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     _tracing = true;
     _setTrace('描摹中…');
     try {
-      final img = await _decodeScaled(bytes, 512);
+      final img = await _decodeScaled(bytes, 1024);
       debugPrint('[trace] 解码 ${img.$2}x${img.$3}');
       final result = await _traceDispatch(img.$1, img.$2, img.$3);
       debugPrint('[trace] 笔画 ${result.strokes.length}/${result.pathCount}');
@@ -541,6 +541,42 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     return (bd!.buffer.asUint8List(), w, h);
   }
 
+  /// RGBA 下采样到 maxSide 内（2x2 box 平均）。
+  static (Uint8List, int, int) _downsample(
+      Uint8List rgba, int w, int h, int maxSide) {
+    final long = w > h ? w : h;
+    if (long <= maxSide) return (rgba, w, h);
+    final s = maxSide / long;
+    final nw = (w * s).floor(), nh = (h * s).floor();
+    final out = Uint8List(nw * nh * 4);
+    final step = (1 / s).round().clamp(1, w);
+    for (var y = 0; y < nh; y++) {
+      for (var x = 0; x < nw; x++) {
+        var r = 0, g = 0, b = 0, a = 0, n = 0;
+        for (var dy = 0; dy < step; dy++) {
+          final sy = y * step + dy;
+          if (sy >= h) break;
+          for (var dx = 0; dx < step; dx++) {
+            final sx = x * step + dx;
+            if (sx >= w) break;
+            final si = (sy * w + sx) * 4;
+            r += rgba[si];
+            g += rgba[si + 1];
+            b += rgba[si + 2];
+            a += rgba[si + 3];
+            n++;
+          }
+        }
+        final di = (y * nw + x) * 4;
+        out[di] = r ~/ n;
+        out[di + 1] = g ~/ n;
+        out[di + 2] = b ~/ n;
+        out[di + 3] = a ~/ n;
+      }
+    }
+    return (out, nw, nh);
+  }
+
   /// 分流：线稿走骨架化（中心线笔画），彩色图走 VTracer 色块描边。
   Future<SvgTraceResult> _traceDispatch(
       Uint8List rgba, int w, int h) async {
@@ -552,7 +588,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       return SvgTraceResult(strokes, ui.Rect.zero, strokes.length,
           modeLabel: '线稿模式');
     }
-    final svg = await traceSvg(rgba, w, h,
+    final (srgba, sw, sh) = _downsample(rgba, w, h, 512);
+    final svg = await traceSvg(srgba, sw, sh,
         '{"preset":"poster","mode":"spline","simplify":1.2,'
         '"filter_speckle":6,"max_colors":6,"optimize":2}')
         .timeout(const Duration(seconds: 30), onTimeout: () => throw '描摹超时');
