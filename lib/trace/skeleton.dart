@@ -42,6 +42,9 @@ class SkeletonTrace {
       fg == 0 ? 0 : satSum / fg;
 
   /// 骨架化入口。返回世界坐标笔画（fit 进 maxW×maxH，中心在 anchor）。
+  ///
+  /// [textBoxes]：OCR 文本框（原图坐标，可空）。用途：框外的高直线度长笔画
+  /// （格线/装订线等背景干扰）被过滤，框内笔画不受影响。
   static List<AiStrokeSpec> trace(
     Uint8List rgba,
     int w,
@@ -49,19 +52,37 @@ class SkeletonTrace {
     ui.Offset anchor = ui.Offset.zero,
     double maxW = 720,
     double maxH = 480,
+    List<ui.Rect> textBoxes = const [],
   }) {
     final gray = _gray(rgba, w, h);
-    final th = _otsu(gray);
+    final th0 = _otsu(gray);
+    // 底色估计：亮度直方图主峰（纸/板面色）——前景阈值相对底色收紧，
+    // 浅色格线/纸纹/马赛克不再混入前景
+    final hist = List<int>.filled(256, 0);
+    for (final g in gray) {
+      hist[g]++;
+    }
+    var bg = 250;
+    var peak = 0;
+    for (var i = 0; i < 256; i++) {
+      if (hist[i] > peak) {
+        peak = hist[i];
+        bg = i;
+      }
+    }
+    final th = math.min(th0, bg - 60).clamp(16, 250);
     // 前景 = 暗于阈值（白底黑线）。若前景占比 >50%，说明是深底浅线，反转。
     var fgCount = 0;
     for (final g in gray) {
       if (g < th) fgCount++;
     }
     final invert = fgCount > w * h / 2;
-    final bin = List<bool>.generate(w * h, (i) {
+    var bin = List<bool>.generate(w * h, (i) {
       final v = gray[i] < th;
       return invert ? !v : v;
     });
+    // 闭运算（十字结构 1 轮）：弥合格线/压缩噪声在笔画上切出的细缝
+    bin = _close(bin, w, h);
 
     final skel = _thin(bin, w, h);
 
@@ -107,18 +128,29 @@ class SkeletonTrace {
     final chalkColor =
         bright < 128 ? const ui.Color(0xFFF6F1E4) : _nearest(avgColor);
 
+    var dropped = 0;
     final out = <AiStrokeSpec>[];
     for (final s in strokes) {
       if (s.length < 6) continue;
-      // 三点滑动平均去骨架抖动（保端点）
-      final sm = <(int, int)>[s.first];
-      for (var i = 1; i < s.length - 1; i++) {
-        sm.add((
-          (s[i - 1].$1 + s[i].$1 + s[i + 1].$1) ~/ 3,
-          (s[i - 1].$2 + s[i].$2 + s[i + 1].$2) ~/ 3,
-        ));
+      // 干扰线过滤：完全在所有文本框外的长直线（格线/装订线特征）丢弃
+      if (textBoxes.isNotEmpty && _isBackgroundLine(s, w, textBoxes)) {
+        dropped++;
+        continue;
       }
-      sm.add(s.last);
+      // 三点滑动平均去骨架抖动（保端点），迭代 2 轮
+      var cur = s;
+      for (var round = 0; round < 2; round++) {
+        final sm = <(int, int)>[cur.first];
+        for (var i = 1; i < cur.length - 1; i++) {
+          sm.add((
+            (cur[i - 1].$1 + cur[i].$1 + cur[i + 1].$1) ~/ 3,
+            (cur[i - 1].$2 + cur[i].$2 + cur[i + 1].$2) ~/ 3,
+          ));
+        }
+        sm.add(cur.last);
+        cur = sm;
+      }
+      final sm = cur;
       final pts = <ui.Offset>[
         for (final p in sm)
           ui.Offset(
@@ -126,8 +158,8 @@ class SkeletonTrace {
             anchor.dy + (p.$2 - cy) * scale,
           )
       ];
-      // 抽稀阈值随分辨率缩放（1024 图用小 eps 保细节）
-      final thin = _rdp(pts, 0.9);
+      // 抽稀（保转折）→ Catmull-Rom 样条重采样（线条平滑如手写）
+      final thin = _catmullRomResample(_rdp(pts, 0.9), 7.0);
       // 宽度：平均骨架距离×2×scale → 世界单位粉笔粗细，clamp
       var d = 0.0;
       for (final p in s) {
@@ -136,6 +168,10 @@ class SkeletonTrace {
       d /= s.length;
       final size = (d * 2 * scale).clamp(2.5, 7.0);
       out.add(AiStrokeSpec(color: chalkColor, size: size, points: thin));
+    }
+    if (dropped > 0) {
+      // ignore: avoid_print
+      print('[trace] 过滤背景直线 $dropped 条');
     }
     return out;
   }
@@ -176,6 +212,38 @@ class SkeletonTrace {
       }
     }
     return th;
+  }
+
+  /// 形态学闭运算：膨胀→腐蚀（十字结构元，1 轮）。
+  static List<bool> _close(List<bool> bin, int w, int h) {
+    final dil = List<bool>.filled(w * h, false);
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        final i = y * w + x;
+        if (bin[i] ||
+            (x > 0 && bin[i - 1]) ||
+            (x < w - 1 && bin[i + 1]) ||
+            (y > 0 && bin[i - w]) ||
+            (y < h - 1 && bin[i + w])) {
+          dil[i] = true;
+        }
+      }
+    }
+    final ero = List<bool>.filled(w * h, true);
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        final i = y * w + x;
+        if (x > 0 && !dil[i - 1]) ero[i] = false;
+        if (x < w - 1 && !dil[i + 1]) ero[i] = false;
+        if (y > 0 && !dil[i - w]) ero[i] = false;
+        if (y < h - 1 && !dil[i + w]) ero[i] = false;
+      }
+    }
+    // 保底：闭运算只增不大幅减（避免细笔画被腐蚀吃掉）
+    for (var i = 0; i < w * h; i++) {
+      if (bin[i]) ero[i] = true;
+    }
+    return ero;
   }
 
   // ---------- Zhang-Suen 细化 ----------
@@ -382,7 +450,7 @@ class SkeletonTrace {
     // 短段吸附：交叉产生的小刺段（<14 点）就近并入长段
     for (var i = strokes.length - 1; i >= 0; i--) {
       final s = strokes[i];
-      if (s.length >= 14 || s.length < 3) continue;
+      if (s.length >= 10 || s.length < 3) continue;
       var bestJ = -1, bestD = 1e9;
       var sHead = false, oHead = false;
       for (var j = 0; j < strokes.length; j++) {
@@ -404,7 +472,7 @@ class SkeletonTrace {
           }
         }
       }
-      if (bestJ >= 0 && bestD < 6.0) {
+      if (bestJ >= 0 && bestD < 3.5) {
         final other = strokes[bestJ];
         // mine=s尾&o头: s+other | mine=s尾&o尾: other+s反 | mine=s头&o头: s反+other | mine=s头&o尾: other+s
         final List<(int, int)> mergedList;
@@ -439,10 +507,10 @@ class SkeletonTrace {
                 .pow((pa.$1 - pb.$1).toDouble(), 2)
                 .toDouble() +
                 math.pow((pa.$2 - pb.$2).toDouble(), 2));
-            if (d > 4.5) continue;
+            if (d > 3.5) continue;
             final headDir = dirOf(strokes[j], !flip);
             final cos = tailDir.$1 * headDir.$1 + tailDir.$2 * headDir.$2;
-            if (cos < 0.12) continue; // 夹角 > ~83° 不接
+            if (cos < 0.2) continue; // 夹角 > ~83° 不接
             final tail = flip
                 ? strokes[j].reversed.toList()
                 : List<(int, int)>.from(strokes[j]);
@@ -458,6 +526,28 @@ class SkeletonTrace {
   }
 
   // ---------- 工具 ----------
+
+  /// 背景线判定（格线/装订线）：直线度 ≥0.97、长度 ≥ 图宽 30%、
+  /// 且角度接近水平/垂直（±3°）——手写字迹不会产生完美的横平竖直长直线。
+  static bool _isBackgroundLine(
+      List<(int, int)> s, int w, List<ui.Rect> boxes) {
+    final p0 = ui.Offset(s.first.$1.toDouble(), s.first.$2.toDouble());
+    final p1 = ui.Offset(s.last.$1.toDouble(), s.last.$2.toDouble());
+    var pathLen = 0.0;
+    for (var i = 1; i < s.length; i++) {
+      pathLen += (ui.Offset(s[i].$1.toDouble(), s[i].$2.toDouble()) -
+              ui.Offset(s[i - 1].$1.toDouble(), s[i - 1].$2.toDouble()))
+          .distance;
+    }
+    final direct = (p1 - p0).distance;
+    final straightness = pathLen > 0 ? direct / pathLen : 0.0;
+    if (straightness < 0.97 || direct < w * 0.3) return false;
+    final angle = ((p1.dy - p0.dy) / math.max(1e-6, (p1.dx - p0.dx).abs()))
+        .abs();
+    final vertical = (p1.dx - p0.dx).abs() < (p1.dy - p0.dy).abs() * 0.05;
+    if (!vertical && angle > 0.05) return false; // tan(3°)≈0.05
+    return true;
+  }
 
   static ui.Color _nearest(ui.Color c) {
     var best = palette.first;
@@ -504,6 +594,56 @@ class SkeletonTrace {
 
     simp(0, pts.length - 1);
     return [for (var i = 0; i < pts.length; i++) if (keep[i]) pts[i]];
+  }
+
+  /// Centripetal Catmull-Rom 样条重采样：RDP 转折点 → 平滑密集点列。
+  static List<ui.Offset> _catmullRomResample(
+      List<ui.Offset> ptsRaw, double step) {
+    // 去重：相邻重合点会让 centripetal 参数化悬殊、插值飞出数百万像素
+    final pts = <ui.Offset>[ptsRaw.first];
+    for (var i = 1; i < ptsRaw.length; i++) {
+      if ((ptsRaw[i] - pts.last).distance > 0.01) pts.add(ptsRaw[i]);
+    }
+    if (pts.length < 3) return pts;
+    final ext = <ui.Offset>[pts.first, ...pts, pts.last];
+    final out = <ui.Offset>[pts.first];
+    for (var i = 1; i < ext.length - 2; i++) {
+      final p0 = ext[i - 1], p1 = ext[i], p2 = ext[i + 1], p3 = ext[i + 2];
+      // centripetal 参数化（alpha=0.5）
+      double t01 = math.sqrt((p1 - p0).distance),
+          t12 = math.sqrt((p2 - p1).distance),
+          t23 = math.sqrt((p3 - p2).distance);
+      t01 = math.max(t01, 1e-4);
+      t12 = math.max(t12, 1e-4);
+      t23 = math.max(t23, 1e-4);
+      final t0 = 0.0;
+      final t1 = t0 + t01;
+      final t2 = t1 + t12;
+      final t3 = t2 + t23;
+      final n = (t12 / step).ceil().clamp(2, 24);
+      var blew = false;
+      for (var s = 1; s <= n; s++) {
+        final tt = t1 + (t2 - t1) * s / n;
+        final a1 = p0 * ((t2 - tt) / (t2 - t1)) + p1 * ((tt - t0) / (t2 - t0));
+        final a2 = p1 * ((t3 - tt) / (t3 - t2)) + p2 * ((tt - t1) / (t3 - t1));
+        final b1 = a1 * ((t2 - tt) / (t2 - t0)) + a2 * ((tt - t0) / (t2 - t0));
+        final b2 = a1 * ((t3 - tt) / (t3 - t1)) + a2 * ((tt - t1) / (t3 - t1));
+        final c = b1 * ((t2 - tt) / (t3 - t1)) + b2 * ((tt - t1) / (t3 - t1));
+        // 数值保险：非有限值/离群点 → 丢弃该段剩余插值
+        if (!c.dx.isFinite || !c.dy.isFinite) {
+          blew = true;
+          break;
+        }
+        if ((c - p1).distance > 4000) {
+          blew = true;
+          break;
+        }
+        final last = out.last;
+        if ((c - last).distance > 0.5) out.add(c);
+      }
+      if (!blew) out.add(p2);
+    }
+    return out;
   }
 }
 
