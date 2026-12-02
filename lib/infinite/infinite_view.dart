@@ -199,7 +199,7 @@ class _InfiniteViewState extends State<InfiniteView> {
       }
       if (_touchCount >= 1) {
         final c = _touchCentroid();
-        widget.engine.panBy(_navLastCentroid - c); // 内容跟手
+        widget.engine.panBy(c - _navLastCentroid); // 内容跟手（panBy 正值=内容右移）
         _navLastCentroid = c;
         if (_touchCount >= 2) {
           final span = _touchSpan();
