@@ -64,7 +64,7 @@ Future<RemoteSkeleton?> fetchRemoteSkeleton(
           .toList();
       out.add(AiStrokeSpec(
         color: const ui.Color(0xFFF6F1E4),
-        size: (width * gScale).clamp(2.5, 7.0),
+        size: (width * gScale).clamp(4.0, 8.0),
         points: placed,
       ));
     }

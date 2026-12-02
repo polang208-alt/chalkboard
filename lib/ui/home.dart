@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:convert' show base64Encode, jsonEncode;
+
 import 'dart:math' as math;
 import 'dart:typed_data' show Uint8List;
 import 'dart:ui' as ui;
@@ -616,129 +616,81 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     return (out, nw, nh);
   }
 
-  /// 单行誊写：手写字体离屏渲染该行 → 骨架化 → 世界坐标笔画。
-  ///
-  /// [lineCenterWorld]：该行框中心的世界坐标；[worldW]/[worldH]：行框的
-  /// 世界尺寸。渲染分辨率放大 2.5 倍保证骨架化质量。
-  Future<List<AiStrokeSpec>> _transcribeLine(
-    String text,
-    ui.Offset lineCenterWorld,
-    double worldW,
-    double worldH,
-    double renderScale,
-  ) async {
-    final rw = (worldW * renderScale * 2.5).round().clamp(240, 2600);
-    final rh = (worldH * renderScale * 2.5).round().clamp(70, 700);
-    Uint8List rgba = Uint8List(0);
-    // 自校验重试：字体未就绪时渲染出 fallback 方块/空白（暗像素率过低），
-    // 等待引擎完成 asset 字体下载后重试（最多 6 次 × 1.5 秒）
-    for (var attempt = 0; attempt < 6; attempt++) {
-      final rec = ui.PictureRecorder();
-      final cv = ui.Canvas(rec);
-      cv.drawPaint(ui.Paint()..color = const ui.Color(0xFFFFFFFF));
-      final tp = TextPainter()
-        ..text = TextSpan(
-            text: text,
-            style: TextStyle(
-              color: const ui.Color(0xFF202020),
-              fontSize: rh * 0.82,
-              fontFamily: 'LongCang',
-            ))
-        ..textDirection = ui.TextDirection.ltr;
-      tp.layout(maxWidth: rw - 20);
-      tp.paint(cv, ui.Offset(12, (rh - tp.height) / 2));
-      final pic = rec.endRecording();
-      final img = await pic.toImage(rw, rh);
-      final bd = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
-      rgba = bd!.buffer.asUint8List();
-      var dark = 0;
-      for (var i = 0; i < rgba.length; i += 4) {
-        if (rgba[i] < 120) dark++;
-      }
-      final ratio = dark / (rw * rh);
-      debugPrint('[trace] 誊写渲染尝试#$attempt 暗像素率 ${(ratio * 100).toStringAsFixed(1)}%');
-      if (attempt == 0 && text.contains('北海')) {
-        final pngBd = await img.toByteData(format: ui.ImageByteFormat.png);
-        // ignore: avoid_print
-        print('[trace-img] ' + base64Encode(pngBd!.buffer.asUint8List()));
-      }
-      if (ratio > 0.04) break; // 字体就绪（手写体墨量 6~15%）
-      await Future<void>.delayed(const Duration(milliseconds: 1500));
-    }
-
-    // 骨架化：渲染 bbox → fit 回行框世界大小，中心 = 行中心世界坐标
-    final out = skel.SkeletonTrace.trace(
-      rgba,
-      rw,
-      rh,
-      anchor: lineCenterWorld,
-      maxW: worldW,
-      maxH: worldH,
-      forceOtsu: true,
-      pruneSpur: 0,
-      noMerge: true,
-    );
-    debugPrint('[trace] 骨架输出 ${out.length} 笔');
-    if (text.contains('北海')) {
-      final dump = out
-          .map((s) => s.points.map((p) => [
-                (p.dx * 100).round() / 100,
-                (p.dy * 100).round() / 100
-              ]).toList())
-          .toList();
-      // ignore: avoid_print
-      print('[trace-skel] ' + jsonEncode(dump));
-    }
-    return out;
-  }
-
-  /// 誊写重写：逐行 OCR → 手写字体重写为粉笔笔画（工整可读）。
-  /// 非文字区域（涂鸦/图形）保持骨架化临摹（优先远程管线，降级本地）。
+  /// 誊写重写：识别文本 → 手写字体按黑板排版渲染位图 → 服务端骨架化 → 粉笔。
+  /// 渲染位图干净（纯黑白双峰），服务端管线质量最佳；框外涂鸦保持原图临摹。
   Future<SvgTraceResult> _transcribe(
       List<OcrLine> lines, Uint8List rgba, int w, int h,
       {List<AiStrokeSpec>? remoteStrokes}) async {
     const contentW = 720.0, contentH = 480.0;
+    const renderScale = 2.5;
     final anchor = _traceAnchor();
-    // 誊写排版：行高按黑板可读字号（不按原图等比缩小——黑板上小字不可读）
-    const lineH = 96.0;
-    final all = <AiStrokeSpec>[];
+    final gScale = math.min(contentW / w, contentH / h);
+
+    // 1) 按黑板排版渲染誊写位图（白底黑字，龙藏手写体，2.5x 分辨率）
+    final rw = (contentW * renderScale).round();
+    final rh = (contentH * renderScale).round();
+    final rec = ui.PictureRecorder();
+    final cv = ui.Canvas(rec);
+    cv.drawPaint(ui.Paint()..color = const ui.Color(0xFFFFFFFF));
     var lineCount = 0;
+    // 行中心按相对位置排布，并强制最小间距 1.15×行高（防上下行重叠）
+    final sorted = [...lines]..sort((a, b) => a.rect.center.dy.compareTo(b.rect.center.dy));
+    final centersY = <double>[];
+    var prevY = -1e9;
+    for (final l in sorted) {
+      final rel = (l.rect.center.dy / h).clamp(0.0, 1.0);
+      var cy = rel * (contentH - 100);
+      if (cy - prevY < 115) cy = prevY + 115;
+      centersY.add(cy);
+      prevY = cy;
+    }
     for (final line in lines) {
       if (line.text.trim().isEmpty) continue;
-      final aspect = line.rect.width / math.max(1, line.rect.height);
-      final worldH = lineH;
-      final worldW = (worldH * aspect).clamp(80.0, contentW - 40);
-      // 行中心：按原图相对垂直位置分布，水平居中
-      final relY = (line.rect.center.dy / h).clamp(0.0, 1.0);
-      final center = ui.Offset(
-        anchor.dx,
-        anchor.dy + (relY - 0.5) * (contentH - lineH),
-      );
-      final strokes = await _transcribeLine(
-          line.text.trim(), center, worldW, worldH, 0.9);
-      all.addAll(strokes);
+      // 黑板可读字号优先：行高世界单位不低于 100（原图等比缩小后的小字不可读）
+      final targetLineH = math.max(100.0, line.rect.height * gScale);
+      final fontSize = targetLineH * renderScale * 0.85;
+      final cx = ((line.rect.left - w / 2) * gScale + contentW / 2) * renderScale;
+      final sortIdx = sorted.indexOf(line);
+      final cy = (centersY[sortIdx] - contentH / 2 + 50) * renderScale;
+      final tp = TextPainter()
+        ..text = TextSpan(
+            text: line.text.trim(),
+            style: TextStyle(
+              color: const ui.Color(0xFF202020),
+              fontSize: fontSize,
+              fontFamily: 'LXGWWenKai',
+            ))
+        ..textDirection = ui.TextDirection.ltr;
+      tp.layout(maxWidth: math.max(200.0, rw - cx - 20));
+      tp.paint(cv, ui.Offset(cx, cy - tp.height / 2));
       lineCount++;
-      var bx0 = 1e9, by0 = 1e9, bx1 = -1e9, by1 = -1e9;
-      for (final s in strokes) {
-        for (final p in s.points) {
-          if (p.dx < bx0) bx0 = p.dx;
-          if (p.dx > bx1) bx1 = p.dx;
-          if (p.dy < by0) by0 = p.dy;
-          if (p.dy > by1) by1 = p.dy;
-        }
-      }
-      debugPrint('[trace] 誊写行 "${line.text}" → ${strokes.length} 笔 '
-          'worldBBox x[$bx0~$bx1] y[$by0~$by1] (anchor=$_traceAnchor() '
-          '板尺寸=${_engines[_page].size})');
+      debugPrint('[trace] 誊写行 "${line.text}" 字号 ${fontSize.round()} '
+          '行高${targetLineH.round()}');
     }
-    // 非文字区域（涂鸦/图形）：骨架化临摹，文本框内笔画被誊写替换 → 剔除
+    final pic = rec.endRecording();
+    final img = await pic.toImage(rw, rh);
+    final bd = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
+    final tRgba = bd!.buffer.asUint8List();
+
+    // 2) 服务端骨架化（誊写字迹）
+    final remote = await fetchRemoteSkeleton(
+      tRgba,
+      anchor: anchor - ui.Offset(contentW / 2, contentH / 2) +
+          ui.Offset(contentW / 2, contentH / 2),
+      maxW: contentW,
+      maxH: contentH,
+      gScale: 1 / renderScale,
+      origW: rw,
+      origH: rh,
+    );
+    final all = <AiStrokeSpec>[...(remote?.strokes ?? const <AiStrokeSpec>[])];
+
+    // 3) 非文字区域（涂鸦/图形）：原图骨架化临摹，文本框内笔画剔除
     if (remoteStrokes != null) {
-      // 远程管线：剔除落在文本框内的笔画（被誊写替换）
       const pad = 6.0;
       for (final s in remoteStrokes) {
         final mid = s.points[s.points.length ~/ 2];
-        final inside =
-            lines.any((l) => l.rect.inflate(pad).contains(mid));
+        final inside = lines.any((l) => l.rect.inflate(pad).contains(mid));
         if (!inside) all.add(s);
       }
     } else {
@@ -748,13 +700,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           maxH: contentH,
           textBoxes: [for (final l in lines) l.rect.inflate(6)]);
       all.addAll(doodle);
-    }
-    // 诊断 dump：前 12 笔的世界坐标（判断笔画形态）
-    for (var i = 0; i < math.min(12, all.length); i++) {
-      final s = all[i];
-      // ignore: avoid_print
-      print('[trace-stroke#$i] pts=${s.points.length} size=${s.size} '
-          'first=${s.points.first} mid=${s.points[s.points.length ~/ 2]}');
     }
     return SvgTraceResult(all, ui.Rect.zero, all.length,
         modeLabel: '誊写模式 · $lineCount 行');

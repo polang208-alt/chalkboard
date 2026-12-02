@@ -27,3 +27,6 @@ flutter:
     - family: LongCang
       fonts:
         - asset: assets/fonts/LongCang-Regular.ttf
+    - family: LXGWWenKai
+      fonts:
+        - asset: assets/fonts/LXGWWenKai-Medium.ttf

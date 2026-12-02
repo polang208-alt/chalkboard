@@ -200,7 +200,7 @@ class SkeletonTrace {
         d += dist[p.$2 * w + p.$1];
       }
       d /= s.length;
-      final size = (d * 2 * scale).clamp(2.5, 7.0);
+      final size = (d * 2 * scale).clamp(4.0, 8.0);
       out.add(AiStrokeSpec(color: chalkColor, size: size, points: thin));
     }
     if (dropped > 0) {
