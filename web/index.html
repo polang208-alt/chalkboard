@@ -53,6 +53,16 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+  <!-- 强制注销旧版 Flutter service worker：PWA 缓存会让用户拿到陈旧构建
+       （历史坑：图片按钮拿旧版一直没反应）。部署配 --pwa-strategy=none，
+       这里负责清掉存量 SW。 -->
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then(function (rs) {
+        rs.forEach(function (r) { r.unregister(); });
+      });
+    }
+  </script>
   <script type="module" src="vtracer_glue.js"></script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
