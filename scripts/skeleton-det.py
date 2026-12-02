@@ -119,11 +119,10 @@ def merge_strokes(strokes, dist_gap=4.5, cos_min=0.2, absorb_gap=3.5, absorb_len
                 j += 1
             if not hit: i += 1
 
-    # 短刺段吸附：已禁用（无方向检查的拼接会把不同字的笔画串成乱线）
-    if False:
-        for i in range(len(strokes)-1, -1, -1):
-            s = strokes[i]
-            if len(s) >= absorb_len or len(s) < 3: continue
+    # 短刺段就近吸附
+    for i in range(len(strokes)-1, -1, -1):
+        s = strokes[i]
+        if len(s) >= absorb_len or len(s) < 3: continue
         best_j, bd = None, absorb_gap
         for j in range(len(strokes)):
             if j == i or len(strokes[j]) < 6: continue
@@ -285,7 +284,7 @@ class H(BaseHTTPRequestHandler):
             # 笔画追踪 + 线宽（distanceTransform 半宽）
             dist = cv2.distanceTransform((no_line > 0).astype(np.uint8), cv2.DIST_L2, 3)
             strokes = trace_strokes(sk)
-            strokes = merge_strokes(strokes)
+            strokes = full_merge(strokes)  # 交叉点聚簇合并（方案 §1.4）
             min_plen = max(24.0, H * 0.025)
             # 孤立碎段判定：点阵格纸的点团周围无其他前景（密度<4%），
             # 字内短笔画周围必然有其他笔画像素
