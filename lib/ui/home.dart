@@ -718,7 +718,18 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           line.text.trim(), center, worldW, worldH, 0.9);
       all.addAll(strokes);
       lineCount++;
-      debugPrint('[trace] 誊写行 "${line.text}" → ${strokes.length} 笔');
+      var bx0 = 1e9, by0 = 1e9, bx1 = -1e9, by1 = -1e9;
+      for (final s in strokes) {
+        for (final p in s.points) {
+          if (p.dx < bx0) bx0 = p.dx;
+          if (p.dx > bx1) bx1 = p.dx;
+          if (p.dy < by0) by0 = p.dy;
+          if (p.dy > by1) by1 = p.dy;
+        }
+      }
+      debugPrint('[trace] 誊写行 "${line.text}" → ${strokes.length} 笔 '
+          'worldBBox x[$bx0~$bx1] y[$by0~$by1] (anchor=$_traceAnchor() '
+          '板尺寸=${_engines[_page].size})');
     }
     // 非文字区域（涂鸦/图形）：骨架化临摹，文本框内笔画被誊写替换 → 剔除
     if (remoteStrokes != null) {
