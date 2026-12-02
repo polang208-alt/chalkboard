@@ -1,3 +1,4 @@
+
 #!/usr/bin/env python3
 """骨架化服务：POST 图片 → 笔画点列 JSON（原图坐标）。
 管线 = process.py（用户实测调参版）：自适应二值化+彩墨判定 → 去横线
@@ -7,6 +8,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import cv2
 import numpy as np
 from skimage.morphology import skeletonize
+import sys as _sys
+_sys.path.insert(0, "/data/home/bin")
+from junction_merge import full_merge
 
 _engine_ready = True
 
@@ -281,6 +285,53 @@ class H(BaseHTTPRequestHandler):
             # skeletonize
             sk = skeletonize(no_line > 0)
 
+            # 剪枝：分支感知，删除节点长出的短刺（≤max_spur px），保留独立短笔画
+            def _nbcount(sk_, x, y):
+                c = 0
+                for dy_ in (-1, 0, 1):
+                    for dx_ in (-1, 0, 1):
+                        if dx_ == 0 and dy_ == 0: continue
+                        nx_, ny_ = x+dx_, y+dy_
+                        if 0 <= nx_ < W and 0 <= ny_ < H and sk_[ny_, nx_]: c += 1
+                return c
+            def _prune(sk_, max_spur):
+                sk_ = sk_.copy()
+                changed = True
+                while changed:
+                    changed = False
+                    ys_, xs_ = np.where(sk_)
+                    done = set()
+                    for y0_, x0_ in zip(ys_, xs_):
+                        if (x0_, y0_) in done or _nbcount(sk_, x0_, y0_) != 1: continue
+                        branch = [(x0_, y0_)]
+                        done.add((x0_, y0_))
+                        cx_, cy_ = x0_, y0_
+                        px_, py_ = -1, -1
+                        is_spur = False
+                        for _ in range(max_spur):
+                            nxt = None; cnt = 0
+                            for dy_ in (-1, 0, 1):
+                                for dx_ in (-1, 0, 1):
+                                    if dx_ == 0 and dy_ == 0: continue
+                                    nx_, ny_ = cx_+dx_, cy_+dy_
+                                    if not (0 <= nx_ < W and 0 <= ny_ < H): continue
+                                    if nx_ == px_ and ny_ == py_: continue
+                                    if (nx_, ny_) in branch: continue
+                                    if sk_[ny_, nx_]:
+                                        nxt = (nx_, ny_); cnt += 1
+                            if cnt != 1:
+                                if _nbcount(sk_, cx_, cy_) >= 3: is_spur = True
+                                break
+                            branch.append(nxt); done.add(nxt)
+                            px_, py_ = cx_, cy_
+                            cx_, cy_ = nxt
+                        if is_spur:
+                            for bx_, by_ in branch: sk_[by_, bx_] = False
+                            changed = True
+                return sk_
+            max_spur = max(10, H // 60)
+            sk = _prune(sk, max_spur)
+
             # 笔画追踪 + 线宽（distanceTransform 半宽）
             dist = cv2.distanceTransform((no_line > 0).astype(np.uint8), cv2.DIST_L2, 3)
             strokes = trace_strokes(sk)
@@ -309,11 +360,19 @@ class H(BaseHTTPRequestHandler):
                 pts = smooth(s, rounds=2)
                 pts = rdp(pts, 1.2)
                 if len(pts) < 2: continue
-                dw = [dist[min(H-1, max(0, p[1])), min(W-1, max(0, p[0]))] for p in s]
-                width = round(float(np.median(dw)) * 2, 1)
+                # 逐点宽度恢复：distanceTransform 半宽 ×2（+1 保底），
+                # 5 点中值平滑防抖（飞白/毛刺的宽度突变）
+                ws = []
+                for p in s:
+                    d = dist[min(H-1, max(0, p[1])), min(W-1, max(0, p[0]))]
+                    ws.append(d * 2 + 1)
+                ws_sm = []
+                for i in range(len(ws)):
+                    lo = max(0, i - 2); hi = min(len(ws), i + 3)
+                    ws_sm.append(float(np.median(ws[lo:hi])))
                 out_strokes.append({
-                    "points": [[int(p[0]), int(p[1])] for p in pts],
-                    "width": min(7.0, max(2.5, width)),
+                    "points": [[int(p[0]), int(p[1]), round(w, 1)]
+                               for p, w in zip(pts, ws_sm)],
                 })
 
             body = json.dumps({
