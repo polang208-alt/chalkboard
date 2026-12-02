@@ -1,0 +1,19 @@
+import '../ai/ai_storage.dart' as store;
+
+const _key = 'trace.mode';
+
+/// 描摹模式：
+/// - lineArt    临摹：整图骨架化描摹，保留用户字迹形态（受照片质量影响）
+/// - transcribe 誊写：OCR 识别文字行 → 手写字体重写（工整可读，非用户字迹）；
+///              未检出文字行时自动降级为临摹并提示。
+enum TraceMode { lineArt, transcribe }
+
+TraceMode loadTraceMode() {
+  final v = store.read(_key);
+  return v == 'transcribe' ? TraceMode.transcribe : TraceMode.lineArt;
+}
+
+void saveTraceMode(TraceMode m) => store.write(_key, m.name);
+
+String labelOf(TraceMode m) =>
+    m == TraceMode.transcribe ? '誊写重写' : '手写临摹';

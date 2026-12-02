@@ -21,6 +21,7 @@ import '../infinite/infinite_engine.dart';
 import '../trace/fonts_ready.dart';
 import '../trace/image_source.dart';
 import '../trace/ocr_boxes.dart';
+import '../trace/trace_mode.dart';
 import '../trace/remote_skeleton.dart';
 import '../ai/stroke_library.dart' show AiStrokeSpec;
 import '../trace/skeleton.dart' as skel;
@@ -423,10 +424,15 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   }
 
   bool _tracing = false;
+  late TraceMode _traceMode = loadTraceMode();
 
   /// 自动化验收：fetch 同源图片直接走描摹管线（绕过文件选择器）。
+  /// URL 参数 tracemode=lineart|transcribe 可强制档位。
   Future<void> _traceTestImage(String url) async {
     if (_tracing) return;
+    final urlMode = Uri.base.queryParameters['tracemode'];
+    if (urlMode == 'transcribe') _traceMode = TraceMode.transcribe;
+    if (urlMode == 'lineart') _traceMode = TraceMode.lineArt;
     _tracing = true;
     _setTrace('准备字体…');
     await ensureFontsReady();
@@ -715,8 +721,12 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     if (isLineArt) {
       final gScale = math.min(720 / w, 480 / h);
       final src = originalBytes ?? rgba;
-      final ocrRes = await fetchOcrBoxes(src, w).timeout(
-          const Duration(seconds: 4), onTimeout: () => null);
+      // 档位分流：临摹=纯骨架化；誊写=OCR 识别行重写+框外临摹
+      final wantTranscribe = _traceMode == TraceMode.transcribe;
+      final ocrRes = wantTranscribe
+          ? await fetchOcrBoxes(src, w).timeout(
+              const Duration(seconds: 4), onTimeout: () => null)
+          : null;
       final ocr = (ocrRes ?? const <OcrLine>[])
           .where((l) => l.text.trim().isNotEmpty)
           .toList();
@@ -732,6 +742,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       );
       debugPrint('[trace] OCR ${ocr.length} 行 | 远程骨架 '
           '${remote == null ? "不可用" : "${remote.strokes.length} 笔"}');
+      if (wantTranscribe && ocr.isEmpty) {
+        _setTrace('未检测到文字行，已按临摹处理', holdSeconds: 5);
+      }
       if (ocr.isNotEmpty) {
         return await _transcribe(ocr, rgba, w, h,
             remoteStrokes: remote?.strokes);

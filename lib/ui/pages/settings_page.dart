@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
 import '../../ai/ai_config.dart';
+import '../../trace/trace_mode.dart';
 import '../../ai/http_ai_transport.dart';
 
 /// 设置页：真实 AI 配置（OpenAI 兼容端点）+ 关于。
@@ -18,6 +19,7 @@ class _SettingsPageState extends State<SettingsPage> {
   late final TextEditingController _apiKey;
   late final TextEditingController _model;
   AiConfig? _saved;
+  TraceMode _traceMode = TraceMode.lineArt;
   bool _obscure = true;
   bool _testing = false;
   String? _testResult;
@@ -26,6 +28,7 @@ class _SettingsPageState extends State<SettingsPage> {
   void initState() {
     super.initState();
     _saved = AiConfig.load();
+    _traceMode = loadTraceMode();
     _endpoint = TextEditingController(text: _saved?.endpoint ?? '');
     _apiKey = TextEditingController(text: _saved?.apiKey ?? '');
     _model = TextEditingController(text: _saved?.model ?? '');
@@ -107,6 +110,20 @@ class _SettingsPageState extends State<SettingsPage> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
                 children: [
+                  _section('图片描摹模式'),
+                  _info(
+                    '临摹：整图骨架化描摹，保留你的字迹形态（适合涂鸦/图形/签名，'
+                    '受照片质量影响）。\n誊写重写：自动识别文字行，用手写体重写为'
+                    '工整粉笔字（适合笔记；未检出文字行时自动按临摹处理）。\n'
+                    '两种模式都需要服务在线（描摹走服务端管线）。',
+                  ),
+                  const SizedBox(height: 10),
+                  Row(children: [
+                    _modeBtn(TraceMode.lineArt, '手写临摹'),
+                    const SizedBox(width: 10),
+                    _modeBtn(TraceMode.transcribe, '誊写重写'),
+                  ]),
+                  const SizedBox(height: 18),
                   _section('AI 配置 · 真实模型'),
                   _info(
                     '配置后右下角 AI 助理走真实模型（未配置则离线演示）：粗稿整理 / '
@@ -246,6 +263,37 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _modeBtn(TraceMode mode, String label) {
+    final active = _traceMode == mode;
+    return Expanded(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          setState(() => _traceMode = mode);
+          saveTraceMode(mode);
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          decoration: BoxDecoration(
+            color: active ? const Color(0xFF2E4638) : const Color(0xFF202A24),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+                color: active
+                    ? const Color(0xFF9FD8E8)
+                    : const Color(0x2EFFFFFF)),
+          ),
+          child: Center(
+            child: Text(label,
+                style: TextStyle(
+                    color: active ? Colors.white : Colors.white60,
+                    fontSize: 14,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w400)),
+          ),
+        ),
       ),
     );
   }
