@@ -47,25 +47,40 @@ Future<RemoteSkeleton?> fetchRemoteSkeleton(
     // 服务端图 → 原图 坐标系数
     final sx = origW / imgW;
     final sy = origH / imgH;
-    final out = <AiStrokeSpec>[];
+    final wScale = (sx + sy) / 2;
+
+    // 先解析全部笔画，统计全局宽度分位，避免"每笔各自归一化"抹平粗细差异，
+    // 也避免单一笔画的 p90 把整笔放大或缩细。
+    final parsed = <(List<ui.Offset>, List<double>)>[];
+    final allWidths = <double>[];
     for (final s in rawStrokes) {
       final ptsJson = s['points'] as List;
       if (ptsJson.length < 2) continue;
-      // 三元组 [x, y, w]（逐点宽度）或二元组 [x, y]（兼容旧格式）
       final points = <ui.Offset>[];
       final widths = <double>[];
       for (final p in ptsJson) {
         final arr = p as List;
-        points.add(ui.Offset((arr[0] as num).toDouble() * sx,
-            (arr[1] as num).toDouble() * sy));
-        widths.add(arr.length >= 3 ? (arr[2] as num).toDouble() : 1.0);
+        points.add(ui.Offset(
+            (arr[0] as num).toDouble() * sx, (arr[1] as num).toDouble() * sy));
+        final w = arr.length >= 3 ? (arr[2] as num).toDouble() : 1.0;
+        widths.add(w * wScale);
+        allWidths.add(w * wScale);
       }
-      // 压感映射（方案 §2）：pressure = clamp(w / p90, 0.15, 1.0)
-      final sorted = [...widths]..sort();
-      final p90 = sorted[(sorted.length * 0.9).floor()
-          .clamp(0, sorted.length - 1)];
+      parsed.add((points, widths));
+    }
+    if (parsed.isEmpty) return RemoteSkeleton(const [], skew);
+
+    allWidths.sort();
+    final p90 = allWidths[(allWidths.length * 0.9).floor().clamp(
+        0, allWidths.length - 1)];
+    final refW = p90 <= 0.0 ? 1.0 : p90;
+    // 统一基准宽度（世界坐标）：绝对粗细跨笔画保留，笔内变化交给压力。
+    final baseSize = (refW * gScale * 0.95).clamp(2.0, 8.0);
+
+    final out = <AiStrokeSpec>[];
+    for (final (points, widths) in parsed) {
       final pressures = <double>[
-        for (final w in widths) (w / p90).clamp(0.15, 1.0),
+        for (final w in widths) (w / refW).clamp(0.25, 1.0),
       ];
       // 原图坐标 → 世界坐标（内容 fit 进 maxW×maxH，中心 anchor）
       final placed = points
@@ -74,11 +89,9 @@ Future<RemoteSkeleton?> fetchRemoteSkeleton(
                 anchor.dy + (p.dy - origH / 2) * gScale,
               ))
           .toList();
-      final wsSorted = [...widths]..sort();
-      final avgW = wsSorted.reduce((a, b) => a + b) / wsSorted.length;
       out.add(AiStrokeSpec(
         color: const ui.Color(0xFFF6F1E4),
-        size: (avgW * gScale).clamp(2.5, 7.0),
+        size: baseSize,
         points: placed,
         pressures: pressures,
       ));

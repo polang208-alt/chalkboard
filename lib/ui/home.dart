@@ -477,7 +477,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       final swWrite = Stopwatch()..start();
       // 自动验收通道：同步批量写入（headless 后台页 timer 节流会拖慢逐笔动画）
       for (final spec in result.strokes) {
-        final style = StrokeStyle(color: spec.color, size: spec.size);
+        final style =
+            StrokeStyle(color: spec.color, size: spec.size, streamline: 0.3);
         final pres = spec.pressures;
         doc.beginStroke(spec.points.first,
             pres != null ? pres.first : 0.5, style,
@@ -545,7 +546,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       final doc = _activeDoc;
       var drawn = 0;
       for (final spec in result.strokes) {
-        final style = StrokeStyle(color: spec.color, size: spec.size);
+        final style =
+            StrokeStyle(color: spec.color, size: spec.size, streamline: 0.3);
         doc.beginStroke(spec.points.first, 0.5, style,
             simulatedPressure: false, author: StrokeAuthor.ai);
         for (var j = 1; j < spec.points.length; j++) {
