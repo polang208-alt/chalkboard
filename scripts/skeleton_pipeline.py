@@ -418,7 +418,7 @@ def extract(bgr, max_side=1024):
         best_ang = 0.0
 
     sk = skeletonize(ink > 0)
-    sk = _prune(sk, W, H, max(8, H // 60))
+    sk = _prune(sk, W, H, max(4, H // 120))
 
     dist = cv2.distanceTransform((ink > 0).astype(np.uint8), cv2.DIST_L2, 3)
     strokes = trace_strokes(sk)
@@ -443,7 +443,7 @@ def extract(bgr, max_side=1024):
 
     out_strokes = []
     for s in kept:
-        pts = rdp(smooth(s, rounds=2), 1.2)
+        pts = rdp(smooth(s, rounds=1), 0.8)
         if len(pts) < 2:
             continue
         ws = []

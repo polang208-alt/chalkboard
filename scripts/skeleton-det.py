@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""skeleton-det HTTP service: delegates extraction to skeleton_pipeline.extract()."""
+"""skeleton-det HTTP service.
+
+Analyzes at native/high resolution (up to INTERNAL_CAP) for stroke detail,
+then rescales the result back into the client's requested coordinate space
+(max_side), so existing clients keep the same JSON contract.
+"""
 import base64
 import json
 import sys
@@ -13,6 +18,24 @@ sys.path.insert(0, "/data/home/bin")
 from skeleton_pipeline import extract
 
 MAX_BODY = 25 * 1024 * 1024
+INTERNAL_CAP = 1600
+
+
+def analyze(bgr, max_side):
+    orig_long = max(bgr.shape[1], bgr.shape[0])
+    out_long = min(orig_long, max(1, max_side))
+    internal_long = min(orig_long, max(out_long, INTERNAL_CAP))
+    res = extract(bgr, max_side=internal_long)
+    k = out_long / float(max(res["w"], res["h"]))
+    if abs(k - 1.0) > 1e-3:
+        for s in res["strokes"]:
+            for p in s["points"]:
+                p[0] = p[0] * k
+                p[1] = p[1] * k
+                p[2] = p[2] * k
+        res["w"] = int(round(res["w"] * k))
+        res["h"] = int(round(res["h"] * k))
+    return res
 
 
 class H(BaseHTTPRequestHandler):
@@ -59,7 +82,7 @@ class H(BaseHTTPRequestHandler):
             bgr = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
             if bgr is None:
                 raise ValueError("decode failed")
-            res = extract(bgr, max_side=max_side)
+            res = analyze(bgr, max_side)
             body = json.dumps(res).encode()
             self.send_response(200)
         except Exception as e:
