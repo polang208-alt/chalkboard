@@ -262,6 +262,13 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     if (e.kind != PointerDeviceKind.touch) return;
     if (_flipping || _stylusBusy) return; // 翻页中加指 / 笔在写时手掌=忽略
 
+    // 板组手势助手（v0.7.3）：按住 AI 钮 + 单指左右拖 = 切换板组。
+    if (_assistPan.value && _strokePtr == null) {
+      _assistDragPage = _page;
+      _assistDragX = e.position.dx.round();
+      return;
+    }
+
     final touches = _touchCount;
     if (touches == 1) {
       if (_strokePtr == null) _beginStroke(e);
@@ -307,6 +314,19 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   void _onMove(PointerMoveEvent e) {
     final t = _pointers[e.pointer];
     if (t != null) t.pos = e.position;
+
+    // 板组助手拖动：按住 AI 钮 + 单指横拖 = 翻板（可连续翻）
+    if (_assistPan.value && _assistDragX != null) {
+      final dx = e.position.dx - _assistDragX!;
+      if (dx.abs() >= 96) {
+        final dir = dx < 0 ? 1 : -1; // 左拖=下一块，右拖=上一块
+        final target = (_assistDragPage + dir).clamp(0, _engines.length - 1);
+        if (target != _assistDragPage) _jumpBoard(target);
+        _assistDragPage = target;
+        _assistDragX = e.position.dx.round();
+      }
+      return;
+    }
 
     if (_flipping) {
       if (_touchCount >= 2 && _pages.hasClients) {
@@ -424,6 +444,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   }
 
   bool _tracing = false;
+  int? _assistDragX; // 板组助手：当前拖动的参考 x
+  int _assistDragPage = 0;
   late TraceMode _traceMode = loadTraceMode();
 
   /// 自动化验收：fetch 同源图片直接走描摹管线（绕过文件选择器）。
@@ -476,11 +498,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   Future<void> _importImage() async {
     if (_tracing) return;
-    if (!kIsWeb) {
-      _setTrace('图片描摹目前仅 web 版可用', holdSeconds: 6);
-      return;
-    }
-    // 点击即有反馈——文件选择器打不开的环境（内嵌 WebView 等）也能看到状态
+    // 三平台统一（image_picker）：iOS/Android 走原生相册，web 走文件选择
     _setTrace('等待选择图片…', holdSeconds: 60);
     final Uint8List? bytes;
     try {
