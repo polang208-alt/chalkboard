@@ -64,11 +64,18 @@ void main() {
     });
   });
 
-  group('BoardDocument 矢量擦除', () {
-    void chalk(BoardDocument d, double x0, double y0, double x1, double y1) {
+  group('BoardDocument 局部擦除（v0.7：擦中间断两截，整条盖住才整条删）', () {
+    // 每 10px 插一个采样点——真实笔画是密集折线，2 点直线会被中点补判整条判死
+    void chalk(BoardDocument d, double x0, double y0, double x1, double y1,
+        {double size = 6}) {
       d.beginStroke(Offset(x0, y0), .5,
-          const StrokeStyle(color: Color(0xFFFFFFFF), size: 6),
+          StrokeStyle(color: const Color(0xFFFFFFFF), size: size),
           simulatedPressure: true);
+      final n = ((x1 - x0).abs() + (y1 - y0).abs()) ~/ 10;
+      for (var i = 1; i <= n; i++) {
+        final t = i / (n + 1);
+        d.extendStroke(Offset(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t), .5);
+      }
       d.extendStroke(Offset(x1, y1), .5);
       d.endStroke();
     }
@@ -80,10 +87,24 @@ void main() {
       d.endStroke();
     }
 
-    test('相交粉笔整条删除；板擦笔迹不入文档', () {
+    test('擦中间 → 断成两截，端头保留（局部语义）', () {
       final d = BoardDocument(cellSize: 100);
       chalk(d, 10, 50, 150, 50);
-      erase(d, 80, 20, 80, 80); // 垂直划过线中央
+      erase(d, 74, 20, 76, 80); // 垂直划过线中央（板擦 44 宽 → 盖住 x≈54~96）
+      expect(d.strokes, hasLength(2)); // 左段 + 右段
+      final xs = d.strokes
+          .map((s) => s.points.map((p) => p.pos.dx))
+          .expand((e) => e)
+          .toList();
+      expect(xs.every((x) => x < 50 || x > 100), isTrue); // 中段点全被擦
+      expect(xs.any((x) => x < 50), isTrue); // 左段在
+      expect(xs.any((x) => x > 100), isTrue); // 右段在
+    });
+
+    test('整条被板擦盖住 → 整条删除（旧行为保留）', () {
+      final d = BoardDocument(cellSize: 100);
+      chalk(d, 70, 50, 90, 50); // 短线，全部落在板擦带内
+      erase(d, 60, 20, 100, 80);
       expect(d.strokes, isEmpty);
     });
 
@@ -92,36 +113,65 @@ void main() {
       chalk(d, 10, 50, 150, 50); // A
       chalk(d, 10, 300, 150, 300); // B，远离 A
       erase(d, 80, 20, 80, 80); // 只碰到 A
-      expect(d.strokes, hasLength(1));
-      expect(d.strokes.first.points.first.pos.dy, 300);
+      // A 断成两截仍在，B 原样
+      expect(d.strokes, hasLength(3));
+      expect(d.strokes.last.points.first.pos.dy, 300);
     });
 
-    test('撤销擦除恢复笔画与空间网格；LIFO 序正确', () {
+    test('撤销局部擦除：两截合并回原笔，z 序不变', () {
       final d = BoardDocument(cellSize: 100);
       chalk(d, 10, 50, 150, 50); // A @0
       chalk(d, 10, 150, 150, 150); // B @1
-      var restored = 0;
-      d.onStrokesRestored = (_) => restored++;
-      erase(d, 80, 5, 80, 195); // 同时擦掉 A、B
-      expect(d.strokes, isEmpty);
+      var restoredCount = 0;
+      d.onStrokesRestored = (_) => restoredCount++;
+      erase(d, 74, 5, 76, 195); // 同时擦中 A、B 的中部
+      expect(d.strokes, hasLength(4)); // A 两截 + B 两截
 
-      expect(d.removeLast(), isNull); // 撤销擦除 → 恢复
-      expect(restored, 1);
-      expect(d.strokes, hasLength(2));
+      expect(d.removeLast(), isNull); // 撤销擦除 → 一次性还原
+      expect(restoredCount, 1);
+      expect(d.strokes, hasLength(2)); // A、B 原笔回归
+      expect(d.strokes[0].points.first.pos.dy, 50); // z 序：A 在前
+      expect(d.strokes[1].points.first.pos.dy, 150);
       expect(
         d.strokesIn(const Rect.fromLTWH(0, 0, 200, 100)),
         hasLength(1),
-      ); // A（y=50）网格恢复
+      ); // 网格恢复
       expect(
         d.strokesIn(const Rect.fromLTWH(0, 100, 200, 100)),
         hasLength(1),
-      ); // B（y=150）网格恢复
+      );
 
       expect(d.removeLast(), isNotNull); // 撤销 B 的提交
       expect(d.strokes, hasLength(1));
       expect(d.removeLast(), isNotNull); // 撤销 A 的提交
       expect(d.strokes, isEmpty);
       expect(d.removeLast(), isNull); // 空栈
+    });
+
+    test('擦一截后撤销再重画：保留段可被再次编辑（网格/对象一致）', () {
+      final d = BoardDocument(cellSize: 100);
+      chalk(d, 10, 50, 150, 50);
+      erase(d, 74, 20, 76, 80);
+      final half = d.strokes.first;
+      // 再擦保留段的末端（完全盖住左段）→ 只剩右段
+      erase(d, 0, 20, 60, 80);
+      expect(d.strokes.contains(half), isFalse);
+      expect(d.strokes, hasLength(1));
+      // 撤销这次 → 半段回来
+      d.removeLast();
+      expect(d.strokes.contains(half), isTrue);
+    });
+
+    test('钩子语义：removed=原笔列表，restored=保留段列表', () {
+      final d = BoardDocument(cellSize: 100);
+      chalk(d, 10, 50, 150, 50);
+      List<Stroke>? removed;
+      List<Stroke>? restored;
+      d.onStrokesRemoved = (l) => removed = l;
+      d.onStrokesRestored = (l) => restored = l;
+      erase(d, 74, 20, 76, 80);
+      expect(removed, hasLength(1)); // 原笔
+      expect(restored, hasLength(2)); // 两截
     });
 
     test('点按擦除（单点板擦命中单点粉笔）', () {
@@ -134,6 +184,22 @@ void main() {
           simulatedPressure: true);
       d.endStroke(); // 单点板擦
       expect(d.strokes, isEmpty);
+    });
+
+    test('单点板擦擦长笔画的一个点 → 断口（局部语义）', () {
+      final d = BoardDocument(cellSize: 200);
+      chalk(d, 10, 50, 150, 50);
+      final before = d.strokes.single.points.length;
+      d.beginStroke(const Offset(80, 50), .5, const StrokeStyle.eraser(),
+          simulatedPressure: true);
+      d.endStroke(); // 单点板擦落在长线中部（x=80 在线上）
+      if (d.strokes.isNotEmpty) {
+        // 断成两截且总点数少了 ≥1
+        final after = d.strokes.fold<int>(0, (a, s) => a + s.points.length);
+        expect(after, lessThan(before));
+        expect(d.strokes.length, greaterThanOrEqualTo(1));
+      }
+      // 若唯一的近点被删后剩余点数 <2，笔画整体消失也是合法结果
     });
   });
 

@@ -17,11 +17,21 @@ class InfiniteView extends StatefulWidget {
   /// 双指轻点（呼出/隐藏工具浮层）。web/桌面等价手势是右键。
   final VoidCallback? onTwoFingerTap;
 
+  /// 手势助手（v0.7）：true = 用户正按住 AI 助理钮，
+  /// 此时画布上的第一根手指直接进入导航（平移），另一根手指落下可捏合缩放。
+  final ValueNotifier<bool>? assistPan;
+
+  /// 助手导航被画布消费（按住按钮 + 画布触点）时回调，
+  /// 壳层据此把这次按钮按压判定为手势辅助而非点击（不弹菜单）。
+  final VoidCallback? onAssistConsumed;
+
   const InfiniteView({
     super.key,
     required this.engine,
     required this.style,
     this.onTwoFingerTap,
+    this.assistPan,
+    this.onAssistConsumed,
   });
 
   @override
@@ -52,6 +62,10 @@ class _InfiniteViewState extends State<InfiniteView> {
   bool _tapPair = false;
   Duration? _tapSecondDown;
   final List<double> _tapMoves = [];
+
+  // 手势助手：本次导航由“按住 AI 钮 + 单指”启动。单指即导航，
+  // 第二根手指落下时以当时 span/scale 重新基线后支持捏合缩放。
+  bool _assistNav = false;
 
   static const double _tapMaxMove = 10.0;
   static const double _navArmThreshold = 12.0;
@@ -96,6 +110,21 @@ class _InfiniteViewState extends State<InfiniteView> {
       return;
     }
     if (e.kind != PointerDeviceKind.touch) return;
+
+    // 手势助手优先：按住 AI 钮时，画布上的第一根触点直接进导航（平移）。
+    // 双指导航中 / 正在书写 / 笔在写时手掌不劫持。
+    final assistArmed = widget.assistPan?.value ?? false;
+    if (assistArmed && !_navigating && _strokePtr == null && !_stylusBusy) {
+      _assistNav = true;
+      _navigating = true;
+      _tapPair = false;
+      _navLastCentroid = _touchCentroid();
+      _navStartSpan = 0; // 单指起步不缩放；第二指落下时重新基线
+      _navStartScale = widget.engine.scale;
+      widget.onAssistConsumed?.call();
+      return;
+    }
+
     if (_navigating || _stylusBusy) return; // 导航中加指 / 笔在写时手掌=忽略
 
     final touches = _touchCount;
@@ -162,13 +191,25 @@ class _InfiniteViewState extends State<InfiniteView> {
     if (t != null) t.pos = e.position;
 
     if (_navigating) {
-      if (_touchCount >= 2) {
+      // 助手导航中途松开 AI 钮 → 立即结束，恢复常态（书写等）
+      if (_assistNav && !(widget.assistPan?.value ?? false)) {
+        _navigating = false;
+        _assistNav = false;
+        return;
+      }
+      if (_touchCount >= 1) {
         final c = _touchCentroid();
         widget.engine.panBy(_navLastCentroid - c); // 内容跟手
         _navLastCentroid = c;
-        final span = _touchSpan();
-        if (_navStartSpan > 8) {
-          widget.engine.zoomAt(c, _navStartScale * (span / _navStartSpan));
+        if (_touchCount >= 2) {
+          final span = _touchSpan();
+          if (_navStartSpan <= 8) {
+            // 助手单指起步后第二指刚落下：以此刻为缩放基线
+            _navStartSpan = math.max(span, 40);
+            _navStartScale = widget.engine.scale;
+          } else if (_navStartSpan > 8) {
+            widget.engine.zoomAt(c, _navStartScale * (span / _navStartSpan));
+          }
         }
       }
       return;
@@ -200,7 +241,10 @@ class _InfiniteViewState extends State<InfiniteView> {
       widget.engine.endStroke();
       _strokePtr = null;
     }
-    if (_navigating && _touchCount < 2) _navigating = false;
+    if (_navigating && _touchCount < 2) {
+      _navigating = false;
+      _assistNav = false;
+    }
 
     // 双指轻点判定：全部抬起时核对时长与位移
     if (_tapPair && t != null && t.kind == PointerDeviceKind.touch) {

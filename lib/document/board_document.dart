@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -12,16 +11,24 @@ class RemovedStroke {
   const RemovedStroke(this.stroke, this.cells);
 }
 
-/// 撤销栈的操作记录：提交一笔，或矢量擦除一组（含擦除时的原下标，恢复 z 序用）。
+/// 撤销栈的操作记录：提交一笔，或一次局部擦除（若干单元，含原下标与保留段）。
 class _UndoOp {
   final Stroke? committed;
-  final List<Stroke> erased;
-  final List<int> erasedIndices;
+  final List<_EraseUnit> units;
   _UndoOp.commit(Stroke s)
       : committed = s,
-        erased = const [],
-        erasedIndices = const [];
-  _UndoOp.erase(this.erased, this.erasedIndices) : committed = null;
+        units = const [];
+
+  /// 局部擦除：碰到的原笔 → 拆成保留段（parts 为空 = 整条被擦）。
+  _UndoOp.erase2(this.units) : committed = null;
+}
+
+/// 一次局部擦除单元：原笔画 + 它当时在文档里的下标 + 替换它的保留段。
+class _EraseUnit {
+  final Stroke orig;
+  final int index;
+  final List<Stroke> parts;
+  const _EraseUnit(this.orig, this.index, this.parts);
 }
 
 /// 黑板文档：**笔画列表是唯一事实源**（世界坐标）。
@@ -89,8 +96,8 @@ class BoardDocument extends ChangeNotifier {
 
   /// 提交当前笔画（注册空间网格 + 触发引擎烘焙钩子）。
   ///
-  /// 矢量擦除：板擦笔画不入文档——抬笔时直接删除被擦除路径碰到的粉笔笔画，
-  /// 撤销栈记录一次 erase 操作。返回提交的粉笔笔画；板擦手势返回 null。
+  /// 局部擦除：板擦笔画不入文档——抬笔时按几何拆分碰到的粉笔笔画
+  /// （擦中间 → 断成两截；整条被盖住才整条删）。返回 null。
   Stroke? endStroke() {
     final a = active;
     if (a == null) return null;
@@ -98,20 +105,7 @@ class BoardDocument extends ChangeNotifier {
     eraserCursor = null;
 
     if (a.style.eraser) {
-      final hits = _eraseHits(a);
-      if (hits.isNotEmpty) {
-        final indices = <int>[];
-        for (final s in hits) {
-          indices.add(strokes.indexOf(s));
-        }
-        // 从后往前删，避免下标位移
-        for (var i = hits.length - 1; i >= 0; i--) {
-          strokes.removeAt(indices[i]);
-          _unregister(hits[i]);
-        }
-        onStrokesRemoved?.call(hits);
-        _ops.add(_UndoOp.erase(hits, indices));
-      }
+      _applyErase(a);
       notifyListeners();
       return null;
     }
@@ -146,15 +140,37 @@ class BoardDocument extends ChangeNotifier {
       notifyListeners();
       return RemovedStroke(committed, cells);
     }
-    final restored = <Stroke>[];
-    for (var i = 0; i < op.erased.length; i++) {
-      final s = op.erased[i];
-      strokes.insert(op.erasedIndices[i], s);
-      _register(s);
-      restored.add(s);
+    if (op.units.isNotEmpty) {
+      // 撤销局部擦除：逆序还原每个单元（先应用的单元下标被后应用的插入位移，
+      // 逆序撤销时下标恰好还原）。
+      final removedParts = <Stroke>[];
+      final restored = <Stroke>[];
+      for (final u in op.units.reversed) {
+        final end = u.index + u.parts.length;
+        final structuralOk = identical(strokes[u.index], u.parts.first);
+        if (structuralOk) {
+          strokes.removeRange(u.index, end);
+        } else {
+          // 防御：结构被其他操作扰动时按对象找回
+          for (final p in u.parts) {
+            final i = strokes.indexOf(p);
+            if (i >= 0) strokes.removeAt(i);
+          }
+        }
+        for (final p in u.parts) {
+          _unregister(p);
+          removedParts.add(p);
+        }
+        strokes.insert(u.index, u.orig);
+        _register(u.orig);
+        restored.add(u.orig);
+      }
+      onStrokesRemoved?.call(removedParts);
+      onStrokesRestored?.call(restored);
+      notifyListeners();
+      return null;
     }
-    onStrokesRestored?.call(restored);
-    notifyListeners();
+    // 单元列表为空 = 一次没碰到任何笔画的手势：无可撤销内容
     return null;
   }
 
@@ -331,52 +347,124 @@ class BoardDocument extends ChangeNotifier {
     return cells;
   }
 
-  // ---------------- 矢量擦除（几何判定） ----------------
+  // ---------------- 矢量擦除（几何判定，v0.7 局部擦除） ----------------
 
-  /// 被板擦路径碰到的粉笔笔画（按文档序返回）。
-  List<Stroke> _eraseHits(Stroke eraser) {
+  /// 应用一次板擦抬笔：碰到的粉笔按几何拆段（擦中间 → 断成两截），
+  /// 整条被盖住才整条删。一次手势的所有命中合并为一个撤销操作。
+  void _applyErase(Stroke eraser) {
     final candidates = strokesIn(strokeBounds(eraser));
-    final hits = <Stroke>[];
+    final plans = <Stroke, List<Stroke>>{}; // 空列表 = 整条删；null = 未命中
     for (final s in candidates) {
       if (identical(s, eraser) || s.style.eraser) continue;
-      if (_polylineHit(eraser, s)) hits.add(s);
+      final plan = _splitPlan(eraser, s);
+      if (plan == null) continue;
+      plans[s] = plan;
     }
-    hits.sort((a, b) => strokes.indexOf(a).compareTo(strokes.indexOf(b)));
-    return hits;
+    if (plans.isEmpty) return;
+
+    // 按文档序应用；每单元的下标在应用时刻现查（前面的插入会位移后面的）。
+    final order = plans.keys.toList()
+      ..sort((x, y) => strokes.indexOf(x).compareTo(strokes.indexOf(y)));
+    final units = <_EraseUnit>[];
+    final restoredParts = <Stroke>[];
+    for (final s in order) {
+      final idx = strokes.indexOf(s);
+      _unregister(s);
+      strokes.removeAt(idx);
+      final parts = plans[s]!;
+      if (parts.isNotEmpty) {
+        strokes.insertAll(idx, parts);
+        for (final p in parts) {
+          _register(p);
+        }
+        restoredParts.addAll(parts);
+      }
+      units.add(_EraseUnit(s, idx, parts));
+    }
+    _ops.add(_UndoOp.erase2(units));
+    onStrokesRemoved?.call(List.of(units.map((u) => u.orig)));
+    if (restoredParts.isNotEmpty) onStrokesRestored?.call(restoredParts);
   }
 
-  /// 两条折线的最小距离 < 阈值（板擦半宽 + 笔画半宽 + 手感余量）。
-  bool _polylineHit(Stroke eraser, Stroke target) {
+  /// 拆段计划：null = 未碰到；空列表 = 整条被擦；否则为保留段（同风格/作者/z 语义）。
+  List<Stroke>? _splitPlan(Stroke eraser, Stroke target) {
     final thresh = (eraser.style.size + target.style.size) / 2 + 1.5;
     if (!strokeBounds(eraser).inflate(thresh).overlaps(strokeBounds(target))) {
-      return false;
+      return null;
     }
     final ep = eraser.points;
     final tp = target.points;
-    if (ep.isEmpty || tp.isEmpty) return false;
-    if (ep.length == 1 && tp.length == 1) {
-      return (ep.first.pos - tp.first.pos).distance < thresh;
+    if (ep.isEmpty || tp.isEmpty) return null;
+    if (tp.length == 1) {
+      return _nearPolyline(tp.first.pos, ep, thresh) ? const <Stroke>[] : null;
     }
-    if (ep.length == 1) return _pointToPolylineDist(ep.first.pos, tp) < thresh;
-    if (tp.length == 1) return _pointToPolylineDist(tp.first.pos, ep) < thresh;
-    for (var i = 0; i + 1 < ep.length; i++) {
-      for (var j = 0; j + 1 < tp.length; j++) {
-        if (_segSegDist(ep[i].pos, ep[i + 1].pos, tp[j].pos, tp[j + 1].pos) <
-            thresh) {
-          return true;
+    if (ep.length == 1) {
+      // 单点板擦：只擦最近的一个点（近似旧单点行为）
+      var nearest = -1;
+      var best = thresh;
+      for (var i = 0; i < tp.length; i++) {
+        final d = (tp[i].pos - ep.first.pos).distance;
+        if (d < best) {
+          best = d;
+          nearest = i;
         }
       }
+      if (nearest < 0) return null;
+      final erased = List<bool>.filled(tp.length, false);
+      erased[nearest] = true;
+      return _partsFrom(tp, erased, target);
     }
-    return false;
+    final erased = List<bool>.filled(tp.length, false);
+    for (var i = 0; i < tp.length; i++) {
+      if (_nearPolyline(tp[i].pos, ep, thresh)) erased[i] = true;
+    }
+    // 长段中点补判：擦除从两点之间穿过、两端点都不在阈值内的情况
+    for (var i = 0; i + 1 < tp.length; i++) {
+      if (erased[i] || erased[i + 1]) continue;
+      final mid = ui.Offset(
+        (tp[i].pos.dx + tp[i + 1].pos.dx) / 2,
+        (tp[i].pos.dy + tp[i + 1].pos.dy) / 2,
+      );
+      if (_nearPolyline(mid, ep, thresh)) {
+        erased[i] = true;
+        erased[i + 1] = true;
+      }
+    }
+    if (!erased.contains(true)) return null;
+    return _partsFrom(tp, erased, target);
   }
 
-  double _pointToPolylineDist(ui.Offset p, List<StrokePoint> pts) {
-    if (pts.length == 1) return (p - pts.first.pos).distance;
-    var best = double.infinity;
-    for (var j = 0; j + 1 < pts.length; j++) {
-      best = math.min(best, _pointSegDist(p, pts[j].pos, pts[j + 1].pos));
+  /// 按擦除标记把采样点序列切成保留段（连续 ≥2 点成段，孤立点丢弃）。
+  List<Stroke> _partsFrom(
+      List<StrokePoint> tp, List<bool> erased, Stroke target) {
+    final parts = <Stroke>[];
+    var run = <StrokePoint>[];
+    void flush() {
+      if (run.length >= 2) {
+        parts.add(Stroke(target.style, List.of(run), target.simulatedPressure,
+            author: target.author));
+      }
+      run = <StrokePoint>[];
     }
-    return best;
+
+    for (var i = 0; i < tp.length; i++) {
+      if (erased[i]) {
+        flush();
+      } else {
+        run.add(tp[i]);
+      }
+    }
+    flush();
+    return parts;
+  }
+
+  /// 点到折线的最小距离是否小于阈值（带早退，长板擦路径不白算）。
+  bool _nearPolyline(ui.Offset p, List<StrokePoint> pts, double thresh) {
+    if (pts.length == 1) return (p - pts.first.pos).distance < thresh;
+    for (var j = 0; j + 1 < pts.length; j++) {
+      if (_pointSegDist(p, pts[j].pos, pts[j + 1].pos) < thresh) return true;
+    }
+    return false;
   }
 
   double _pointSegDist(ui.Offset p, ui.Offset a, ui.Offset b) {
@@ -386,22 +474,5 @@ class BoardDocument extends ChangeNotifier {
     var t = ((p.dx - a.dx) * ab.dx + (p.dy - a.dy) * ab.dy) / len2;
     t = t.clamp(0.0, 1.0);
     return (p - (a + ab * t)).distance;
-  }
-
-  double _segSegDist(ui.Offset p1, ui.Offset p2, ui.Offset q1, ui.Offset q2) {
-    final d3 = p2 - p1;
-    final d2 = q2 - q1;
-    final denom = d3.dx * d2.dy - d3.dy * d2.dx;
-    if (denom != 0) {
-      final qp = q1 - p1;
-      final t = (qp.dx * d2.dy - qp.dy * d2.dx) / denom;
-      final u = (qp.dx * d3.dy - qp.dy * d3.dx) / denom;
-      if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return 0;
-    }
-    final d = _pointSegDist;
-    return math.min(
-      math.min(d(p1, q1, q2), d(p2, q1, q2)),
-      math.min(d(q1, p1, p2), d(q2, p1, p2)),
-    );
   }
 }

@@ -76,8 +76,12 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   String get _hintText => _traceStatus ?? '双指轻点呼出工具（web：右键）';
 
-  // ---- 模式3（v0.5）：右下角 AI 助理 ----
+  // ---- 模式3（v0.5）：左下角 AI 助理 ----
   bool _aiMenuOpen = false;
+
+  // ---- 手势助手（v0.7）：按住 AI 钮 + 画布触点 = 单指平移/双指缩放 ----
+  final ValueNotifier<bool> _assistPan = ValueNotifier<bool>(false);
+  bool _assistConsumed = false;
 
   /// 粉笔盒预设：7 支（颜色 × 粗细）。
   static const List<StrokeStyle> _chalkPresets = [
@@ -176,6 +180,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     }
     _infinite.dispose();
     _ai.dispose();
+    _assistPan.dispose();
     super.dispose();
   }
 
@@ -466,15 +471,25 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   Future<void> _importImage() async {
     if (_tracing) return;
     if (!kIsWeb) {
-      _setTrace('图片描摹目前仅 web 版可用');
+      _setTrace('图片描摹目前仅 web 版可用', holdSeconds: 6);
       return;
     }
-    debugPrint('[trace] 等待选择文件…');
-    final bytes = await pickImageBytes();
+    // 点击即有反馈——文件选择器打不开的环境（内嵌 WebView 等）也能看到状态
+    _setTrace('等待选择图片…', holdSeconds: 60);
+    final Uint8List? bytes;
+    try {
+      bytes = await pickImageBytes();
+    } catch (e) {
+      _setTrace('图片入口异常：$e', holdSeconds: 8);
+      return;
+    }
     debugPrint('[trace] 已选文件: ${bytes == null ? "取消" : "${bytes.length}B"}');
-    if (bytes == null) return;
+    if (bytes == null) {
+      _setTrace(null);
+      return;
+    }
     _tracing = true;
-    _setTrace('准备字体…');
+    _setTrace('准备字体…', holdSeconds: 60);
     await ensureFontsReady();
     _setTrace('描摹中…');
     try {
@@ -853,7 +868,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     _overlay.toggle();
   }
 
-  // ================= AI 助理浮钮（右下角） =================
+  // ================= AI 助理浮钮（左下角 + 手势助手） =================
 
   static const _aiColor = Color(0xFF9FD8E8);
 
@@ -864,10 +879,10 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       builder: (_, __) {
         final busy = _ai.busy;
         return Positioned(
-          right: 14,
+          left: 14,
           bottom: 20 + safeBottom + (_overlay.visible ? 98 : 0),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
+            crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
               if (_aiMenuOpen && !busy) ...[
@@ -882,36 +897,59 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     );
   }
 
+  /// 按钮指针生命周期：按下武装手势助手（无限画布单指平移），
+  /// 期间画布实际被拖过（onAssistConsumed）→ 抬指不算点击、不弹菜单。
+  void _onFabPointerDown(PointerDownEvent _) {
+    if (_mode != StudioMode.infinite) return;
+    _assistConsumed = false;
+    _assistPan.value = true;
+  }
+
+  void _onFabPointerUp(PointerEvent _) => _assistPan.value = false;
+
+  void _onFabTap() {
+    if (_assistConsumed) {
+      _assistConsumed = false; // 刚才是按住拖画布，不是点击
+      return;
+    }
+    setState(() => _aiMenuOpen = !_aiMenuOpen);
+  }
+
   Widget _aiFab({required bool busy}) {
     final icon = _aiMenuOpen ? CupertinoIcons.xmark : CupertinoIcons.sparkles;
-    return GestureDetector(
-      key: const Key('ai-fab'),
-      behavior: HitTestBehavior.opaque,
-      onTap: busy ? null : () => setState(() => _aiMenuOpen = !_aiMenuOpen),
-      child: Container(
-        width: 50,
-        height: 50,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: const Color(0xF0202A24),
-          border: Border.all(
-            color: busy ? const Color(0xCC9FD8E8) : const Color(0x669FD8E8),
-            width: 1.4,
+    return Listener(
+      onPointerDown: _onFabPointerDown,
+      onPointerUp: _onFabPointerUp,
+      onPointerCancel: _onFabPointerUp,
+      child: GestureDetector(
+        key: const Key('ai-fab'),
+        behavior: HitTestBehavior.opaque,
+        onTap: busy ? null : _onFabTap,
+        child: Container(
+          width: 50,
+          height: 50,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: const Color(0xF0202A24),
+            border: Border.all(
+              color: busy ? const Color(0xCC9FD8E8) : const Color(0x669FD8E8),
+              width: 1.4,
+            ),
+            boxShadow: const [
+              BoxShadow(
+                  color: Color(0x66000000), blurRadius: 14, offset: Offset(0, 4)),
+            ],
           ),
-          boxShadow: const [
-            BoxShadow(
-                color: Color(0x66000000), blurRadius: 14, offset: Offset(0, 4)),
-          ],
+          alignment: Alignment.center,
+          child: busy
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: _aiColor),
+                )
+              : Icon(icon, size: 22, color: _aiColor),
         ),
-        alignment: Alignment.center,
-        child: busy
-            ? const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(
-                    strokeWidth: 2, color: _aiColor),
-              )
-            : Icon(icon, size: 22, color: _aiColor),
       ),
     );
   }
@@ -1030,6 +1068,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
             engine: _infinite,
             style: _style,
             onTwoFingerTap: _onTwoFingerTapAction,
+            assistPan: _assistPan,
+            onAssistConsumed: () => _assistConsumed = true,
           );
 
     return Scaffold(
@@ -1119,7 +1159,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                 );
               },
             ),
-            // AI 助理浮钮（右下角，常驻；菜单向上弹出）
+            // AI 助理浮钮（左下角，常驻；菜单向上弹出；按住=手势助手）
             _aiAssistant(MediaQuery.paddingOf(context).bottom),
             // 状态浮层（不随工具淡出；工具可见时下移避让）
             ListenableBuilder(

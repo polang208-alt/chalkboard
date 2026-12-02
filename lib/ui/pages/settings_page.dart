@@ -148,7 +148,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   _info('7 支预设粉笔（颜色 × 粗细）+ 刷子。自定义预设即将上线。'),
                   const SizedBox(height: 14),
                   _section('关于'),
-                  _kv('版本', '粉笔黑板 v0.5.0'),
+                  _kv('版本', '粉笔黑板 v0.7.1'),
                   _kv('引擎', 'Flutter 3.50 · perfect-freehand（笔迹几何）'),
                   _kv('源码', 'github.com/polang208-alt/chalkboard'),
                 ],
