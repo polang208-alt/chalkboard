@@ -140,6 +140,14 @@ web/vtracer/…                      VTracer 1.0 WASM 产物（426KB，MIT）
 web/vtracer_glue.js                wasm 加载胶水（window.vtracerVectorize / vtracerReady）
 ```
 
+## web demo 部署（shumu）
+
+```bash
+ssh 后运行: /data/home/bin/deploy-demo.sh
+```
+⚠️ 构建会生成 0 字节 flutter_service_worker.js **覆盖 web/ 的自毁 SW**——
+部署脚本末尾会重新拷贝并校验（自毁 SW 是旧缓存用户的逃逸通道，勿删此步）。
+
 ## v0.6 图片即时描摹（VTracer WASM）
 
 粉笔盒 photo 图标 → 选图 → 本地 WASM 描摹（毫秒~秒级，零服务器）→ 色块轮廓
