@@ -7,7 +7,16 @@ class AiStrokeSpec {
   final ui.Color color;
   final double size;
   final List<ui.Offset> points;
-  const AiStrokeSpec({required this.color, required this.size, required this.points});
+
+  /// 逐点压感（与 points 等长；null = 全部 0.5）。
+  /// 来源：骨架化临摹的逐点宽度映射（pressure = w / p90）。
+  final List<double>? pressures;
+  const AiStrokeSpec({
+    required this.color,
+    required this.size,
+    required this.points,
+    this.pressures,
+  });
 }
 
 /// 本地装饰笔画库（AI 美化/整理的"几何手"）。

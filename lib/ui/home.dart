@@ -478,10 +478,13 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       // 自动验收通道：同步批量写入（headless 后台页 timer 节流会拖慢逐笔动画）
       for (final spec in result.strokes) {
         final style = StrokeStyle(color: spec.color, size: spec.size);
-        doc.beginStroke(spec.points.first, 0.5, style,
+        final pres = spec.pressures;
+        doc.beginStroke(spec.points.first,
+            pres != null ? pres.first : 0.5, style,
             simulatedPressure: false, author: StrokeAuthor.ai);
         for (var j = 1; j < spec.points.length; j++) {
-          doc.extendStroke(spec.points[j], 0.5);
+          doc.extendStroke(spec.points[j],
+              pres != null ? pres[j] : 0.5);
         }
         doc.endStroke();
       }

@@ -49,23 +49,38 @@ Future<RemoteSkeleton?> fetchRemoteSkeleton(
     final sy = origH / imgH;
     final out = <AiStrokeSpec>[];
     for (final s in rawStrokes) {
-      final ptsJson = (s['points'] as List)
-          .map((p) => ui.Offset((p[0] as num).toDouble() * sx,
-              (p[1] as num).toDouble() * sy))
-          .toList();
-      final width = (s['width'] as num).toDouble();
+      final ptsJson = s['points'] as List;
       if (ptsJson.length < 2) continue;
+      // 三元组 [x, y, w]（逐点宽度）或二元组 [x, y]（兼容旧格式）
+      final points = <ui.Offset>[];
+      final widths = <double>[];
+      for (final p in ptsJson) {
+        final arr = p as List;
+        points.add(ui.Offset((arr[0] as num).toDouble() * sx,
+            (arr[1] as num).toDouble() * sy));
+        widths.add(arr.length >= 3 ? (arr[2] as num).toDouble() : 1.0);
+      }
+      // 压感映射（方案 §2）：pressure = clamp(w / p90, 0.15, 1.0)
+      final sorted = [...widths]..sort();
+      final p90 = sorted[(sorted.length * 0.9).floor()
+          .clamp(0, sorted.length - 1)];
+      final pressures = <double>[
+        for (final w in widths) (w / p90).clamp(0.15, 1.0),
+      ];
       // 原图坐标 → 世界坐标（内容 fit 进 maxW×maxH，中心 anchor）
-      final placed = ptsJson
+      final placed = points
           .map((p) => ui.Offset(
                 anchor.dx + (p.dx - origW / 2) * gScale,
                 anchor.dy + (p.dy - origH / 2) * gScale,
               ))
           .toList();
+      final wsSorted = [...widths]..sort();
+      final avgW = wsSorted.reduce((a, b) => a + b) / wsSorted.length;
       out.add(AiStrokeSpec(
         color: const ui.Color(0xFFF6F1E4),
-        size: (width * gScale).clamp(4.0, 8.0),
+        size: (avgW * gScale).clamp(2.5, 7.0),
         points: placed,
+        pressures: pressures,
       ));
     }
     return RemoteSkeleton(out, skew);
