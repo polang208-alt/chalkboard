@@ -147,7 +147,8 @@ class BoardDocument extends ChangeNotifier {
       final restored = <Stroke>[];
       for (final u in op.units.reversed) {
         final end = u.index + u.parts.length;
-        final structuralOk = identical(strokes[u.index], u.parts.first);
+        final structuralOk =
+            u.parts.isEmpty || identical(strokes[u.index], u.parts.first);
         if (structuralOk) {
           strokes.removeRange(u.index, end);
         } else {

@@ -126,6 +126,7 @@ void main() {
       d.onStrokesRestored = (_) => restoredCount++;
       erase(d, 74, 5, 76, 195); // 同时擦中 A、B 的中部
       expect(d.strokes, hasLength(4)); // A 两截 + B 两截
+      restoredCount = 0; // 拆分本身已触发过 restored，只统计撤销这次
 
       expect(d.removeLast(), isNull); // 撤销擦除 → 一次性还原
       expect(restoredCount, 1);
