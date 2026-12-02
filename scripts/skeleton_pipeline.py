@@ -446,14 +446,17 @@ def extract(bgr, max_side=1024):
         pts = rdp(smooth(s, rounds=1), 0.8)
         if len(pts) < 2:
             continue
+        # 宽度必须在"简化后的点"上采样；之前按像素路径前 N 个宽度配对，
+        # 导致整条笔画的粗细错位（粗细忽大忽小、结块/断点）。
         ws = []
-        for p in s:
-            d = dist[min(H - 1, max(0, p[1])), min(W - 1, max(0, p[0]))]
-            ws.append(d * 2 + 1)
+        for p in pts:
+            d = dist[min(H - 1, max(0, int(round(p[1])))),
+                     min(W - 1, max(0, int(round(p[0]))))]
+            ws.append(float(d) * 2.0 + 1.0)
         ws_sm = []
         for i in range(len(ws)):
-            lo = max(0, i - 2)
-            hi = min(len(ws), i + 3)
+            lo = max(0, i - 1)
+            hi = min(len(ws), i + 2)
             ws_sm.append(float(np.median(ws[lo:hi])))
         out_strokes.append({
             "points": [[int(p[0]), int(p[1]), round(w, 1)] for p, w in zip(pts, ws_sm)],

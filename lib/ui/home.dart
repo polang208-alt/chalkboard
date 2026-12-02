@@ -464,7 +464,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       final resp = await http.get(Uri.parse(url));
       debugPrint('[trace] fetch ${resp.statusCode} ${resp.bodyBytes.length}B');
       if (resp.statusCode != 200) throw 'HTTP ${resp.statusCode}';
-      final img = await _decodeScaled(resp.bodyBytes, 1024);
+      final img = await _decodeScaled(resp.bodyBytes, 1600);
       debugPrint('[trace] 解码 ${img.$2}x${img.$3}');
       final result = await _traceDispatch(img.$1, img.$2, img.$3,
           originalBytes: resp.bodyBytes);
@@ -478,7 +478,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       // 自动验收通道：同步批量写入（headless 后台页 timer 节流会拖慢逐笔动画）
       for (final spec in result.strokes) {
         final style =
-            StrokeStyle(color: spec.color, size: spec.size, streamline: 0.3);
+            StrokeStyle(color: spec.color, size: spec.size, streamline: 0.25);
         final pres = spec.pressures;
         doc.beginStroke(spec.points.first,
             pres != null ? pres.first : 0.5, style,
@@ -521,7 +521,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     await ensureFontsReady();
     _setTrace('描摹中…');
     try {
-      final img = await _decodeScaled(bytes, 1024);
+      final img = await _decodeScaled(bytes, 1600);
       debugPrint('[trace] 解码 ${img.$2}x${img.$3}');
       final result = await _traceDispatch(img.$1, img.$2, img.$3,
           originalBytes: bytes);
@@ -547,11 +547,14 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       var drawn = 0;
       for (final spec in result.strokes) {
         final style =
-            StrokeStyle(color: spec.color, size: spec.size, streamline: 0.3);
-        doc.beginStroke(spec.points.first, 0.5, style,
+            StrokeStyle(color: spec.color, size: spec.size, streamline: 0.25);
+        final pres = spec.pressures;
+        doc.beginStroke(spec.points.first,
+            pres != null ? pres.first : 0.5, style,
             simulatedPressure: false, author: StrokeAuthor.ai);
         for (var j = 1; j < spec.points.length; j++) {
-          doc.extendStroke(spec.points[j], 0.5);
+          doc.extendStroke(spec.points[j],
+              pres != null ? pres[j] : 0.5);
           if (++drawn % 40 == 0) {
             await Future<void>.delayed(const Duration(milliseconds: 1));
           }
@@ -775,12 +778,12 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       if (remote != null && remote.strokes.isNotEmpty) {
         return SvgTraceResult(remote.strokes, ui.Rect.zero,
             remote.strokes.length,
-            modeLabel: '线稿模式');
+            modeLabel: '线稿模式·远程');
       }
       final strokes = skel.SkeletonTrace.trace(rgba, w, h,
           anchor: _traceAnchor());
       return SvgTraceResult(strokes, ui.Rect.zero, strokes.length,
-          modeLabel: '线稿模式');
+          modeLabel: '线稿模式·本地降级');
     }
     final (srgba, sw, sh) = _downsample(rgba, w, h, 512);
     final svg = await traceSvg(srgba, sw, sh,

@@ -19,12 +19,22 @@ from skeleton_pipeline import extract
 
 MAX_BODY = 25 * 1024 * 1024
 INTERNAL_CAP = 1600
+# 低分辨率原图（截图/缩略图）在原生像素上骨架化会zigzag、丢细节；
+# 分析前放大到至少这么多，输出再折回原始坐标（float，保留亚像素）。
+ANALYSIS_MIN = 1400
 
 
 def analyze(bgr, max_side):
     orig_long = max(bgr.shape[1], bgr.shape[0])
     out_long = min(orig_long, max(1, max_side))
-    internal_long = min(orig_long, max(out_long, INTERNAL_CAP))
+    internal_long = min(INTERNAL_CAP, max(out_long, ANALYSIS_MIN))
+    if internal_long > orig_long:
+        s = internal_long / float(orig_long)
+        bgr = cv2.resize(
+            bgr,
+            (int(round(bgr.shape[1] * s)), int(round(bgr.shape[0] * s))),
+            interpolation=cv2.INTER_CUBIC,
+        )
     res = extract(bgr, max_side=internal_long)
     k = out_long / float(max(res["w"], res["h"]))
     if abs(k - 1.0) > 1e-3:
