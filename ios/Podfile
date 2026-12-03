@@ -2,7 +2,7 @@
 # 本地 ONNX 推理由 flutter_onnxruntime 插件自动带原生库（pod 依赖随插件
 # 生成，无需手动声明）；保留本文件仅为固化标准配置并留注释。
 # 注：模板由 flutter create 生成；本仓库需固定包含以保持可复现构建。
-platform :ios, '13.0'
+platform :ios, '16.0' # flutter_onnxruntime podspec 要求 iOS 16+（onnxruntime 1.28）
 
 # CocoaPods analytics sends network stats synchronously affecting flutter build latency.
 ENV['COCOAPODS_DISABLE_STATS'] = 'true'
