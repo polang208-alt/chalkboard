@@ -18,14 +18,15 @@ import '../document/board_document.dart';
 import '../engine/board_engine.dart';
 import '../engine/stroke.dart';
 import '../infinite/infinite_engine.dart';
-import '../trace/fonts_ready.dart';
 import '../trace/hanzi_strokes.dart';
 import '../trace/image_source.dart';
+import '../trace/local_skeleton.dart';
 import '../trace/ocr_boxes.dart';
 import '../trace/trace_mode.dart';
 import '../trace/remote_skeleton.dart';
 import '../ai/stroke_library.dart' show AiStrokeSpec;
 import '../trace/skeleton.dart' as skel;
+import '../trace/punct_strokes.dart';
 import '../trace/svg_to_strokes.dart';
 import '../trace/vtracer_bridge.dart';
 import 'bench.dart';
@@ -648,25 +649,19 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   }
 
   /// 誊写重写：识别文本 → 汉字按板书排版取标准笔画中线（Make Me a Hanzi），
-  /// 标点/生僻字用字体位图骨架化兜底；框外涂鸦保持原图临摹。
+  /// 标点/数字用自绘粉笔笔画（PunctStrokes）；框外涂鸦保持原图临摹。
+  /// 不依赖任何字体（无位图渲染、无骨架化兜底）——除 OCR 外完全离线。
   Future<SvgTraceResult> _transcribe(
       List<OcrLine> lines, Uint8List rgba, int w, int h,
       {List<AiStrokeSpec>? remoteStrokes}) async {
-    // 只有真正誊写渲染才需要手写字体；临摹路径完全不下载字体。
-    await ensureFontsReady();
     final box = _traceContentBox();
     final contentW = box.width, contentH = box.height;
     const renderScale = 2.5;
     final anchor = _traceAnchor();
     final gScale = math.min(contentW / w, contentH / h);
-
-    // 1) 按黑板排版渲染誊写位图（白底黑字，霞鹜文楷手写体，2.5x 分辨率）
     final rw = (contentW * renderScale).round();
     final rh = (contentH * renderScale).round();
-    final rec = ui.PictureRecorder();
-    final cv = ui.Canvas(rec);
-    cv.drawPaint(ui.Paint()..color = const ui.Color(0xFFFFFFFF));
-    var lineCount = 0;
+
     // 行中心按相对位置排布，并强制最小间距 1.15×行高（防上下行重叠）
     final sorted = [...lines]..sort((a, b) => a.rect.center.dy.compareTo(b.rect.center.dy));
     final centersY = <double>[];
@@ -689,8 +684,11 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       fontWorld = hs[hs.length ~/ 2];
     }
     var fontSize = fontWorld * renderScale * 0.85;
-    // 先量一遍：行文本、位置、可用宽度（位图像素）
-    final laid = <(String, double, double, double)>[];
+
+    // 等宽网格排版：全宽 1em / 半宽 0.5em；最宽行超可用宽度 → 全局缩字号。
+    // 替代原 TextPainter 字体测量——字形本身来自 medians/自绘库，无需字体。
+    double advanceOf(int cp) => cp >= 0x2E80 ? 1.0 : 0.5;
+    final laid = <(String, double, double)>[];
     var need = 1.0;
     for (final line in active) {
       final text = line.text.trim();
@@ -699,144 +697,77 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       // centersY 已是画布世界坐标 [0, contentH]，直接换算成位图像素即可；
       // 再减 contentH/2 会把行推到画布顶边之外（曾导致中间行整行消失）。
       final cy = centersY[sortIdx] * renderScale;
-      final maxW = math.max(120.0, rw - cx - 16);
-      final tp = TextPainter()
-        ..text = TextSpan(
-            text: text,
-            style: TextStyle(
-              color: const ui.Color(0xFF202020),
-              fontSize: fontSize,
-              fontFamily: 'LXGWWenKai',
-            ))
-        ..textDirection = ui.TextDirection.ltr
-        ..layout();
-      need = math.max(need, tp.width / maxW);
-      laid.add((text, cx, cy, maxW));
+      var natural = 0.0;
+      for (final cp in text.runes) {
+        natural += advanceOf(cp);
+      }
+      need = math.max(need, natural * fontSize / math.max(120.0, rw - cx - 16));
+      laid.add((text, cx, cy));
     }
     if (need > 1.0) {
       fontSize = math.max(16.0 * renderScale, fontSize / need);
     }
-    // 2) 渲染：汉字查 Make Me a Hanzi 笔画中线，直接生成粉笔笔画（带笔顺，
-    //    无需字体渲染/骨架化）；未收录的字（标点/数字/字母/生僻字）仍用
-    //    字体画到位图 → 骨架化兜底。数据不可用时整行走旧管线。
+    // 逐字符生成粉笔笔画：汉字查 medians（板书笔顺），标点/数字查自绘库；
+    // 都没有的字符（字母/生僻字）跳过并计数——不再引入字体位图兜底。
     final hanziOk = await HanziStrokes.ensureLoaded();
-    var painted = false;
-    final medianStrokes = <AiStrokeSpec>[];
-    final fallbackChars = <String>{};
+    final all = <AiStrokeSpec>[];
+    var lineCount = 0;
+    final skipped = <String>{};
     final cellScale = fontSize / 1024.0;
     final strokeWorld = (fontSize / renderScale * 0.075).clamp(2.5, 9.0);
-    for (final (text, cx, cy, maxW) in laid) {
-      final tp = TextPainter()
-        ..text = TextSpan(
-            text: text,
-            style: TextStyle(
-              color: const ui.Color(0xFF202020),
-              fontSize: fontSize,
-              fontFamily: 'LXGWWenKai',
-            ))
-        ..textDirection = ui.TextDirection.ltr
-        ..layout(maxWidth: maxW);
-      final origin = ui.Offset(cx, cy - tp.height / 2);
+    for (final (text, cx, cy) in laid) {
       lineCount++;
-      if (!hanziOk) {
-        tp.paint(cv, origin);
-        painted = true;
-        continue;
-      }
-      final lm = tp.computeLineMetrics();
-      final baseline = lm.isEmpty ? tp.height : lm.first.baseline;
-      var i = 0;
-      while (i < text.length) {
-        final i0 = i;
-        final cu = text.codeUnitAt(i);
-        var end = i + 1;
-        if (cu >= 0xD800 && cu <= 0xDBFF && i + 1 < text.length) end = i + 2;
-        final ch = text.substring(i0, end);
-        final cp = ch.runes.first;
-        final boxes = tp.getBoxesForSelection(
-            TextSelection(baseOffset: i0, extentOffset: end));
-        i = end;
-        if (boxes.isEmpty) continue; // 空格
-        final bx = boxes.first.toRect();
-        final glyph = HanziStrokes.strokes(cp);
-        if (glyph == null) {
-          final ctp = TextPainter()
-            ..text = TextSpan(
-                text: ch,
-                style: TextStyle(
-                  color: const ui.Color(0xFF202020),
-                  fontSize: fontSize,
-                  fontFamily: 'LXGWWenKai',
-                ))
-            ..textDirection = ui.TextDirection.ltr
-            ..layout();
-          final clm = ctp.computeLineMetrics();
-          final cb = clm.isEmpty ? ctp.height : clm.first.baseline;
-          ctp.paint(cv, ui.Offset(origin.dx + bx.left, origin.dy + baseline - cb));
-          fallbackChars.add(ch);
-          painted = true;
-          continue;
-        }
-        for (final sp in glyph) {
-          final pts = <ui.Offset>[];
-          for (final gp in sp) {
-            final px = origin.dx + bx.left + gp.dx * cellScale;
-            final py = origin.dy + baseline - gp.dy * cellScale;
-            // 位图像素 → 世界坐标（与 fetchRemoteSkeleton 的回映一致）
-            pts.add(ui.Offset(
-              anchor.dx + (px - rw / 2) / renderScale,
-              anchor.dy + (py - rh / 2) / renderScale,
+      var cursor = cx;
+      final cellTop = cy - fontSize / 2;
+      final baseline = cellTop + fontSize * 0.86;
+      for (final cp in text.runes) {
+        final adv = advanceOf(cp) * fontSize;
+        final glyph = hanziOk ? HanziStrokes.strokes(cp) : null;
+        if (glyph != null) {
+          for (final sp in glyph) {
+            final pts = <ui.Offset>[
+              for (final gp in sp)
+                ui.Offset(
+                  // 位图像素 → 世界坐标（与远程骨架回映一致）
+                  anchor.dx + (cursor + gp.dx * cellScale - rw / 2) / renderScale,
+                  anchor.dy + (baseline - gp.dy * cellScale - rh / 2) / renderScale,
+                ),
+            ];
+            all.add(AiStrokeSpec(
+              color: const ui.Color(0xFFF6F1E4),
+              size: strokeWorld,
+              points: pts,
+              pressures: List<double>.filled(pts.length, 1.0),
             ));
           }
-          medianStrokes.add(AiStrokeSpec(
+          cursor += adv;
+          continue;
+        }
+        final punct = PunctStrokes.strokes(cp);
+        if (punct != null) {
+          all.addAll(PunctStrokes.specsFor(
+            cp,
+            cellOrigin: ui.Offset(
+              anchor.dx + (cursor - rw / 2) / renderScale,
+              anchor.dy + (cellTop - rh / 2) / renderScale,
+            ),
+            cellW: fontSize / renderScale,
+            cellH: fontSize / renderScale,
             color: const ui.Color(0xFFF6F1E4),
             size: strokeWorld,
-            points: pts,
-            pressures: List<double>.filled(pts.length, 1.0),
           ));
+          cursor += adv;
+          continue;
         }
+        final ch = String.fromCharCode(cp);
+        if (ch.trim().isNotEmpty) skipped.add(ch); // 空格静默跳过
+        cursor += adv;
       }
     }
-    final pic = rec.endRecording();
-    debugPrint('[trace] 誊写: 中线笔画 ${medianStrokes.length} 笔'
-        '${painted ? " + 回退字 ${fallbackChars.join()}" : ""}');
-    final all = <AiStrokeSpec>[...medianStrokes];
+    debugPrint('[trace] 誊写: 笔画 ${all.length} 笔 · $lineCount 行'
+        '${skipped.isEmpty ? "" : " · 未收录跳过: ${skipped.join()}"}');
 
-    // 3) 仅对字体回退的字做骨架化：优先远程管线，失败本地兜底。
-    if (painted) {
-      final img = await pic.toImage(rw, rh);
-      final bd = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
-      final tRgba = bd!.buffer.asUint8List();
-      // fetchRemoteSkeleton 需要编码后的图片（服务端按图像解码），
-      // 直接喂 rawRgba 会被当成坏图 → 誊写位图从未真正骨架化。
-      final pbd = await img.toByteData(format: ui.ImageByteFormat.png);
-      final tPng = pbd!.buffer.asUint8List();
-      final remote = await fetchRemoteSkeleton(
-        tPng,
-        anchor: anchor,
-        maxW: contentW,
-        maxH: contentH,
-        gScale: 1 / renderScale,
-        origW: rw,
-        origH: rh,
-      );
-      // 标点这类小字相对画布太小，模型掩码会整体漏检（实测 0.0 墨迹），
-      // 远程返回空时用本地骨架兜底。
-      var fbStrokes = remote?.strokes ?? const <AiStrokeSpec>[];
-      if (fbStrokes.isEmpty) {
-        fbStrokes = skel.SkeletonTrace.trace(tRgba, rw, rh,
-            anchor: anchor,
-            maxW: contentW,
-            maxH: contentH,
-            fitToFrame: true);
-        debugPrint('[trace] 回退骨架(本地): ${fbStrokes.length} 笔');
-      } else {
-        debugPrint('[trace] 回退骨架(远程): ${fbStrokes.length} 笔');
-      }
-      all.addAll(fbStrokes);
-    }
-
-    // 3) 非文字区域（涂鸦/图形）：原图骨架化临摹，文本框内笔画剔除
+    // 非文字区域（涂鸦/图形）：原图骨架化临摹，文本框内笔画剔除
     if (remoteStrokes != null) {
       const pad = 6.0;
       for (final s in remoteStrokes) {
@@ -896,16 +827,28 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
               .toList());
         }
       }
-      // 远程骨架（LS-HDIB 墨迹掩码 + 去横线/格线 + skeletonize），失败降级本地
-      final remote = await fetchRemoteSkeleton(
+      // 三级降级：本地 ONNX 推理（iOS，无网络依赖）→ 远程端点（web/
+      // 未配置本地）→ 本地 Otsu 兜底。
+      final local = await traceLocal(
         src,
         anchor: _traceAnchor(),
         maxW: box.width,
         maxH: box.height,
-        gScale: gScale,
-        origW: w,
-        origH: h,
+        mainRgba: originalBytes == null ? null : rgba,
+        mainW: originalBytes == null ? 0 : w,
+        mainH: originalBytes == null ? 0 : h,
       );
+      final remote = local != null
+          ? null
+          : await fetchRemoteSkeleton(
+              src,
+              anchor: _traceAnchor(),
+              maxW: box.width,
+              maxH: box.height,
+              gScale: gScale,
+              origW: w,
+              origH: h,
+            );
       // 图上的尺寸标注/孤立字母也会被 OCR 命中，但把工程图改写成几行字
       // 属于「完全不相干」；没有足够中文就当无文字，改走临摹。
       final cjkCount = ocr.fold<int>(

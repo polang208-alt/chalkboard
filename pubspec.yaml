@@ -1,7 +1,7 @@
 name: chalkboard_mvp
 description: AI 黑板 - 模式1 MVP（黑板 / 粉笔盒 / 板擦 / 多板快滑）
 publish_to: 'none'
-version: 0.7.5
+version: 0.7.6
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -12,6 +12,7 @@ dependencies:
   cupertino_icons: ^1.0.8
   http: ^1.2.2
   image_picker: ^1.1.2
+  shared_preferences: ^2.3.2
 
 dev_dependencies:
   flutter_test:
@@ -21,11 +22,12 @@ dev_dependencies:
 flutter:
   uses-material-design: true
 
-  # 字体不进 FontManifest：否则引擎启动即预取全部字体（实测每次冷开 20MB）。
-  # 只作为普通 asset 打包，誊写模式真正渲染时才用 FontLoader 按需注册。
+  # 字体不打包：誊写已不依赖任何字体（汉字=笔画中线 medians.bin，
+  # 标点/数字=自绘粉笔笔画）。assets/hanzi 三个文件随包。
   assets:
-    - assets/fonts/LXGWWenKai-Medium.gbk.ttf
-    - assets/fonts/OFL-LXGWWenKai.txt
     - assets/hanzi/medians.bin
     - assets/hanzi/ARPHIC-1999.txt
     - assets/hanzi/NOTICE.txt
+    # 本地墨迹分割模型（INT8，24MB）：iOS 临摹应用内推理；
+    # web 构建虽包含但不下载（仅 iOS 端 rootBundle 加载）。
+    - assets/models/lshdib_int8.onnx

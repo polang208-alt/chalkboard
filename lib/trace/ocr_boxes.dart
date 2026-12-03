@@ -52,7 +52,7 @@ Future<List<OcrLine>?> fetchOcrBoxes(
   try {
     final b64 = base64Encode(imgBytes);
     final resp = await http
-        .post(Uri.parse(kOcrEndpoint),
+        .post(Uri.parse(ocrEndpoint()),
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({'image': b64}))
         .timeout(const Duration(seconds: 4));

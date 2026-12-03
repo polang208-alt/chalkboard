@@ -11,8 +11,7 @@ import 'endpoints.dart';
 /// 远程骨架化结果（世界坐标笔画）。
 class RemoteSkeleton {
   final List<AiStrokeSpec> strokes;
-  final double skew;
-  RemoteSkeleton(this.strokes, this.skew);
+  RemoteSkeleton(this.strokes);
 }
 
 /// POST 图片 → 服务端管线（LS-HDIB 墨迹掩码 + 去横线/格线 + skeletonize + 追踪）
@@ -32,7 +31,7 @@ Future<RemoteSkeleton?> fetchRemoteSkeleton(
   try {
     final b64 = base64Encode(imgBytes);
     final resp = await http
-        .post(Uri.parse(kSkeletonEndpoint),
+        .post(Uri.parse(skeletonEndpoint()),
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({'image': b64, 'max_side': maxSide}))
         .timeout(const Duration(seconds: 15));
@@ -42,7 +41,6 @@ Future<RemoteSkeleton?> fetchRemoteSkeleton(
     if (rawStrokes == null) return null;
     final imgW = (obj['w'] as num).toDouble();
     final imgH = (obj['h'] as num).toDouble();
-    final skew = (obj['skew'] as num).toDouble();
     // 服务端图 → 原图 坐标系数
     final sx = origW / imgW;
     final sy = origH / imgH;
@@ -80,7 +78,7 @@ Future<RemoteSkeleton?> fetchRemoteSkeleton(
         pressures: List<double>.filled(placed.length, 1.0),
       ));
     }
-    return RemoteSkeleton(out, skew);
+    return RemoteSkeleton(out);
   } catch (_) {
     return null;
   }

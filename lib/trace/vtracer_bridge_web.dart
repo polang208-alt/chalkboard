@@ -20,11 +20,3 @@ Future<String> traceSvg(List<int> rgba, int width, int height, String params) as
   ).toDart;
   return result?.toDart ?? '';
 }
-
-@JS('vtracerReady')
-external JSPromise<JSBoolean?> _vtracerReady();
-
-Future<bool> vtracerAvailable() async {
-  final r = await _vtracerReady().toDart;
-  return r?.toDart ?? false;
-}

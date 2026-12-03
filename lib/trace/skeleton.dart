@@ -63,7 +63,7 @@ class SkeletonTrace {
 
   /// 骨架化入口。返回世界坐标笔画（fit 进 maxW×maxH，中心在 anchor）。
   ///
-  /// [textBoxes]：OCR 文本框（原图坐标，可空）。非空时为「誊写本地兑底」
+  /// [textBoxes]：OCR 文本框（原图坐标，可空）。非空时为「誊写本地兜底」
   /// 语义：框内笔画整体剔除（文本由誊写重写，不与原字重叠上屏），
   /// 框外的高直线度长笔画（格线/装订线等背景干扰）也丢弃；空 = 不过滤。
   static List<AiStrokeSpec> trace(
@@ -78,6 +78,7 @@ class SkeletonTrace {
     int pruneSpur = 0,
     bool noMerge = false,
     bool fitToFrame = false,
+    Uint8List? inkMask,
   }) {
     final effSpur = pruneSpur > 0 ? pruneSpur : math.max(3, w ~/ 120);
     final gray = _gray(rgba, w, h);
@@ -100,7 +101,19 @@ class SkeletonTrace {
     debugPrint('[trace-debug] bg=$bg invert=$invert th0=$th0');
     List<bool> bin;
     final sw = Stopwatch()..start();
-    if (!invert) {
+    if (inkMask != null) {
+      // 本地模型掩码路径（iOS 端 ONNX 推理）：掩码已是「什么是墨」的判定，
+      // 跳过 Otsu/自适应/彩墨二值化，只做小连通域清理（模型边缘外溢）。
+      bin = List<bool>.generate(w * h, (i) => inkMask[i] != 0);
+      _removeSmallComponents(bin, w, h, math.max(12, (w * h * 0.00004).round()));
+      sw.stop();
+      debugPrint('[trace-time] 掩码直用 ${sw.elapsedMilliseconds}ms');
+      final sw2 = Stopwatch()..start();
+      final (clean, skew) = _removeLines(bin, w, h);
+      sw2.stop();
+      bin = clean;
+      debugPrint('[trace-time] 去横线 ${sw2.elapsedMilliseconds}ms 倾角 ${skew.toStringAsFixed(1)}°');
+    } else if (!invert) {
       // 浅底深线（纸/白板）：自适应阈值（抗光照不均）+ 彩墨判定 + 去小噪
       // forceOtsu：合成图（字体渲染/纯色图）双峰干净，Otsu 优于自适应
       if (forceOtsu) {
@@ -186,7 +199,8 @@ class SkeletonTrace {
     }
     final avgColor = ui.Color.fromARGB(
         255, fr ~/ math.max(1, fn), fgc ~/ math.max(1, fn), fb ~/ math.max(1, fn));
-    final bright = (avgColor.red + avgColor.green + avgColor.blue) / 3;
+    final argb = avgColor.toARGB32();
+    final bright = ((argb >> 16 & 0xFF) + (argb >> 8 & 0xFF) + (argb & 0xFF)) / 3;
     // 深色线条 → 白粉笔（黑板语义）；浅/彩色线条 → 最近粉笔色
     final chalkColor =
         bright < 128 ? const ui.Color(0xFFF6F1E4) : _nearest(avgColor);
@@ -198,7 +212,7 @@ class SkeletonTrace {
       if (s.length < 6) continue;
       if (textBoxes.isNotEmpty) {
         // 框内笔画剔除：文本已被誊写重写，原图框内笔画不再上屏（与远程
-        // 分支的「框外临摹」语义一致；此前本地兑底会把原字骨架也画上去，
+        // 分支的「框外临摹」语义一致；此前本地兜底会把原字骨架也画上去，
         // 与重写文字双重叠加）。
         final mid = ui.Offset(
           (s.first.$1 + s.last.$1) / 2,
@@ -1026,7 +1040,10 @@ class SkeletonTrace {
     var best = palette.first;
     var bestD = 1 << 30;
     for (final p in palette) {
-      final dr = p.red - c.red, dg = p.green - c.green, db = p.blue - c.blue;
+      final pa = p.toARGB32(), ca = c.toARGB32();
+      final dr = (pa >> 16 & 0xFF) - (ca >> 16 & 0xFF);
+      final dg = (pa >> 8 & 0xFF) - (ca >> 8 & 0xFF);
+      final db = (pa & 0xFF) - (ca & 0xFF);
       final d = dr * dr + dg * dg + db * db;
       if (d < bestD) {
         bestD = d;

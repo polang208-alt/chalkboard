@@ -13,13 +13,3 @@ window.vtracerVectorize = async function (rgba, w, h, params) {
   const arr = rgba instanceof Uint8Array ? rgba : new Uint8Array(rgba);
   return vectorize(arr, w, h, params);
 };
-
-window.vtracerReady = async function () {
-  try {
-    await ensureReady();
-    return true;
-  } catch (e) {
-    console.warn('vtracer init failed:', e);
-    return false;
-  }
-};

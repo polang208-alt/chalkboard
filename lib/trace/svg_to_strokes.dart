@@ -32,7 +32,10 @@ class SvgToStrokes {
     var best = palette.first;
     var bestD = 1 << 30;
     for (final p in palette) {
-      final dr = p.red - c.red, dg = p.green - c.green, db = p.blue - c.blue;
+      final pa = p.toARGB32(), ca = c.toARGB32();
+      final dr = (pa >> 16 & 0xFF) - (ca >> 16 & 0xFF);
+      final dg = (pa >> 8 & 0xFF) - (ca >> 8 & 0xFF);
+      final db = (pa & 0xFF) - (ca & 0xFF);
       final d = dr * dr + dg * dg + db * db;
       if (d < bestD) {
         bestD = d;

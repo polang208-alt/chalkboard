@@ -10,6 +10,7 @@ import gzip
 import mimetypes
 import os
 import sys
+import threading
 from collections import OrderedDict
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
@@ -37,23 +38,27 @@ CACHE_NONE_PATHS = {
 _cache = OrderedDict()  # (path, mtime_ns, size) -> gzip bytes
 _CACHE_BYTES = 0
 CACHE_LIMIT = 220 * 1024 * 1024
+# ThreadingHTTPServer 多线程并发读写 OrderedDict（非线程安全）：压缩/淘汰加锁
+_CACHE_LOCK = threading.Lock()
 
 
 def _gzip_cached(path, st):
     global _CACHE_BYTES
     key = (path, st.st_mtime_ns, st.st_size)
-    hit = _cache.get(key)
-    if hit is not None:
-        _cache.move_to_end(key)
-        return hit
+    with _CACHE_LOCK:
+        hit = _cache.get(key)
+        if hit is not None:
+            _cache.move_to_end(key)
+            return hit
     with open(path, "rb") as f:
         raw = f.read()
     out = gzip.compress(raw, 6)
-    _cache[key] = out
-    _CACHE_BYTES += len(out)
-    while _CACHE_BYTES > CACHE_LIMIT and _cache:
-        _, old = _cache.popitem(last=False)
-        _CACHE_BYTES -= len(old)
+    with _CACHE_LOCK:
+        _cache[key] = out
+        _CACHE_BYTES += len(out)
+        while _CACHE_BYTES > CACHE_LIMIT and _cache:
+            _, old = _cache.popitem(last=False)
+            _CACHE_BYTES -= len(old)
     return out
 
 

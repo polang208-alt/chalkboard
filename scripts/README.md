@@ -1,5 +1,19 @@
 # 描摹服务端管线（shumu）
 
+## 本地/远程分工（v0.7.6）
+
+- **iOS 临摹**：应用内本地推理（`lib/trace/local_skeleton.dart` →
+  MethodChannel `chalkboard/onnx` → `ios/Runner/OnnxPlugin.swift` →
+  onnxruntime-objc 跑 `assets/models/lshdib_int8.onnx`（INT8，24MB，
+  由 `scripts/quantize_lshdib.py` 从 fp32 量化，全样本掩码 IoU ≥0.95）；
+  掩码回 Dart 后复用 `SkeletonTrace` 完整骨架化管线（inkMask 参数）。
+- **web 临摹 / OCR 誊写识别**：走下方服务端点（设置页可自定义，
+  常量默认值在 `lib/trace/endpoints.dart`）。服务不可达时：临摹降级
+  本地 Otsu 兜底，誊写降级为临摹。
+- **誊写字形**：汉字 = Make Me a Hanzi 笔画中线（medians.bin，随包），
+  标点/数字 = 自绘粉笔笔画（`lib/trace/punct_strokes.dart`）；
+  不使用任何字体，除 OCR 外完全离线。
+
 ## skeleton-det.py（端口 11440，公网入口经 instabox 子域）
 
 systemd 单元 `skeleton-det`，部署到 `/data/home/bin/`。

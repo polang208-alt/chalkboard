@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../ai/ai_config.dart';
 import '../../app_version.dart';
 import '../../trace/trace_mode.dart';
+import '../../trace/endpoints.dart';
 import '../../ai/http_ai_transport.dart';
 
 /// 设置页：真实 AI 配置（OpenAI 兼容端点）+ 关于。
@@ -24,6 +25,8 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _obscure = true;
   bool _testing = false;
   String? _testResult;
+  late final TextEditingController _skelUrl;
+  late final TextEditingController _ocrUrl;
 
   @override
   void initState() {
@@ -33,6 +36,8 @@ class _SettingsPageState extends State<SettingsPage> {
     _endpoint = TextEditingController(text: _saved?.endpoint ?? '');
     _apiKey = TextEditingController(text: _saved?.apiKey ?? '');
     _model = TextEditingController(text: _saved?.model ?? '');
+    _skelUrl = TextEditingController(text: skeletonEndpointSaved());
+    _ocrUrl = TextEditingController(text: ocrEndpointSaved());
   }
 
   @override
@@ -40,6 +45,8 @@ class _SettingsPageState extends State<SettingsPage> {
     _endpoint.dispose();
     _apiKey.dispose();
     _model.dispose();
+    _skelUrl.dispose();
+    _ocrUrl.dispose();
     super.dispose();
   }
 
@@ -114,9 +121,10 @@ class _SettingsPageState extends State<SettingsPage> {
                   _section('图片描摹模式'),
                   _info(
                     '临摹：整图骨架化描摹，保留你的字迹形态（适合涂鸦/图形/签名，'
-                    '受照片质量影响）。\n誊写重写：自动识别文字行，用手写体重写为'
-                    '工整粉笔字（适合笔记；未检出文字行时自动按临摹处理）。\n'
-                    '两种模式都需要服务在线（描摹走服务端管线）。',
+                    '受照片质量影响）。iOS 端默认应用内推理（离线，随包内置模型）。\n'
+                    '誊写重写：自动识别文字行，汉字按标准板书笔顺重写为工整粉笔字'
+                    '（标点/数字用自绘笔画；未检出文字行时自动按临摹处理）。\n'
+                    '描摹不依赖任何字体；iOS 端除 OCR 外完全离线。',
                   ),
                   const SizedBox(height: 10),
                   Row(children: [
@@ -135,6 +143,29 @@ class _SettingsPageState extends State<SettingsPage> {
                             '按 Arphic Public License 1999 分发。',
                       ),
                       child: const Text('开源许可与数据来源',
+                          style: TextStyle(color: Color(0x889FD8E8))),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  _section('描摹服务（可选自定义）'),
+                  _info(
+                    'iOS 临摹已默认走应用内推理，无需配置。以下服务端点仅在 '
+                    'web 端描摹与 OCR 誊写识别时使用；留空用默认部署。'
+                    '服务不可达时：临摹降级本地兜底，誊写降级为临摹。',
+                  ),
+                  _field('骨架服务 URL（临摹描摹）', _skelUrl,
+                      hint: kSkeletonEndpointDefault),
+                  _field('OCR 服务 URL（誊写识别）', _ocrUrl,
+                      hint: kOcrEndpointDefault),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: () {
+                        saveSkeletonEndpoint(_skelUrl.text);
+                        saveOcrEndpoint(_ocrUrl.text);
+                        setState(() {});
+                      },
+                      child: const Text('保存描摹服务设置',
                           style: TextStyle(color: Color(0x889FD8E8))),
                     ),
                   ),
