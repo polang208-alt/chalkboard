@@ -477,18 +477,23 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       final doc = _activeDoc;
       final swWrite = Stopwatch()..start();
       // 自动验收通道：同步批量写入（headless 后台页 timer 节流会拖慢逐笔动画）
-      for (final spec in result.strokes) {
-        final style =
-            StrokeStyle(color: spec.color, size: spec.size, streamline: 0.25);
-        final pres = spec.pressures;
-        doc.beginStroke(spec.points.first,
-            pres != null ? pres.first : 0.5, style,
-            simulatedPressure: false, author: StrokeAuthor.ai);
-        for (var j = 1; j < spec.points.length; j++) {
-          doc.extendStroke(spec.points[j],
-              pres != null ? pres[j] : 0.5);
+      if (_mode == StudioMode.paged) _engines[_page].beginImport();
+      try {
+        for (final spec in result.strokes) {
+          final style =
+              StrokeStyle(color: spec.color, size: spec.size, streamline: 0.25);
+          final pres = spec.pressures;
+          doc.beginStroke(spec.points.first,
+              pres != null ? pres.first : 0.5, style,
+              simulatedPressure: false, author: StrokeAuthor.ai);
+          for (var j = 1; j < spec.points.length; j++) {
+            doc.extendStroke(spec.points[j],
+                pres != null ? pres[j] : 0.5);
+          }
+          doc.endStroke();
         }
-        doc.endStroke();
+      } finally {
+        if (_mode == StudioMode.paged) _engines[_page].endImport();
       }
       swWrite.stop();
       debugPrint('[trace] 写入烘焙 ${swWrite.elapsedMilliseconds}ms');
@@ -545,22 +550,33 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       }
       final doc = _activeDoc;
       var drawn = 0;
-      for (final spec in result.strokes) {
-        final style =
-            StrokeStyle(color: spec.color, size: spec.size, streamline: 0.25);
-        final pres = spec.pressures;
-        doc.beginStroke(spec.points.first,
-            pres != null ? pres.first : 0.5, style,
-            simulatedPressure: false, author: StrokeAuthor.ai);
-        for (var j = 1; j < spec.points.length; j++) {
-          doc.extendStroke(spec.points[j],
-              pres != null ? pres[j] : 0.5);
-          if (++drawn % 40 == 0) {
-            await Future<void>.delayed(const Duration(milliseconds: 1));
+      final total = result.strokes.length;
+      if (_mode == StudioMode.paged) _engines[_page].beginImport();
+      try {
+        for (final spec in result.strokes) {
+          final style =
+              StrokeStyle(color: spec.color, size: spec.size, streamline: 0.25);
+          final pres = spec.pressures;
+          doc.beginStroke(spec.points.first,
+              pres != null ? pres.first : 0.5, style,
+              simulatedPressure: false, author: StrokeAuthor.ai);
+          for (var j = 1; j < spec.points.length; j++) {
+            doc.extendStroke(spec.points[j],
+                pres != null ? pres[j] : 0.5);
+            if (++drawn % 40 == 0) {
+              await Future<void>.delayed(const Duration(milliseconds: 1));
+            }
           }
+          doc.endStroke();
+          if (drawn % 60 == 0) {
+            // 阶段面包屑：闪退时用户能看到卡在哪一步
+            _setTrace('${result.modeLabel}：写入中 ${drawn ~/ 1}/$total 笔…',
+                holdSeconds: 30);
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 8));
         }
-        doc.endStroke();
-        await Future<void>.delayed(const Duration(milliseconds: 8));
+      } finally {
+        if (_mode == StudioMode.paged) _engines[_page].endImport();
       }
       _setTrace(
           '${result.modeLabel}：已描摹 ${result.strokes.length} 笔');
@@ -781,7 +797,10 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         if (!inside) all.add(s);
       }
     } else {
-      final doodle = skel.SkeletonTrace.trace(rgba, w, h,
+      // 涂鸦兜底骨架化：降分辨率跑（纯 Dart 形态学耗时随像素数平方增长，
+      // 不得在主图≤1600 上跑）；行位置在原图坐标，textBoxes 直接用。
+      final (fRgba, fw, fh) = _downsample(rgba, w, h, 768);
+      final doodle = skel.SkeletonTrace.trace(fRgba, fw, fh,
           anchor: anchor,
           maxW: contentW,
           maxH: contentH,
@@ -802,14 +821,23 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     if (isLineArt) {
       final box = _traceContentBox();
       final gScale = math.min(box.width / w, box.height / h);
-      final src = originalBytes ?? rgba;
+      // 深底浅字照片（黑板/暗色笔记）：反相后所有下游（模型/OCR/骨架化）
+      // 按浅底处理——实测模型直推深底照片 IoU 0.015，反相后 0.85。
+      var workRgba = rgba;
+      var srcBytes = originalBytes ?? rgba;
+      if (skel.SkeletonTrace.isDarkBoardPhoto(rgba, w, h)) {
+        workRgba = skel.SkeletonTrace.invertRgba(rgba);
+        srcBytes = await _encodePng(workRgba, w, h);
+        debugPrint('[trace] 深底照片: 已反相预处理');
+      }
       // 档位分流：临摹=纯骨架化；誊写=OCR 识别行重写+框外临摹。
       // 每次导入都从设置读最新模式（设置页切换后无需重启）。
       final wantTranscribe =
           (_urlTraceMode ?? loadTraceMode()) == TraceMode.transcribe;
       var ocr = <OcrLine>[];
       if (wantTranscribe) {
-        final prep = await _ocrPrep(rgba, w, h);
+        _setTrace('识别文字行…', holdSeconds: 20);
+        final prep = await _ocrPrep(workRgba, w, h);
         final res = await fetchOcrBoxes(prep.$1, w).timeout(
             const Duration(seconds: 7), onTimeout: () => null);
         if (res != null) {
@@ -827,18 +855,19 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
               .toList());
         }
       }
-      // 三级降级：本地 ONNX 推理（iOS/Android，无网络依赖）→ 远程端点（web/
-      // 未配置本地）→ 本地 Otsu 兜底。
-      final local = await traceLocal(
-        src,
-        anchor: _traceAnchor(),
-        maxW: box.width,
-        maxH: box.height,
-      );
+      // 三级降级：本地 ONNX 推理（iOS/Android，无网络依赖）→ 远程端点
+      //（web/未配置本地）→ 降分辨率 Otsu 兜底。
+      // v0.7.6/7 的致命 bug：本地推理成功后结果被丢弃，永远掉进主图
+      //（≤1600）分辨率纯 Dart Otsu 骨架化——数十亿内层循环 + 每轮 MB 级
+      // 临时数组，UI 冻结数分钟，iOS 上被系统杀进程（用户实测"导入即闪退、
+      // 偶尔正常"=本地推理恰好失败走远程的时候）。
+      List<AiStrokeSpec>? local;
+      local = await traceLocal(srcBytes,
+          anchor: _traceAnchor(), maxW: box.width, maxH: box.height);
       final remote = local != null
           ? null
           : await fetchRemoteSkeleton(
-              src,
+              srcBytes,
               anchor: _traceAnchor(),
               maxW: box.width,
               maxH: box.height,
@@ -851,26 +880,32 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       final cjkCount = ocr.fold<int>(
           0, (n, l) => n + RegExp(r'[\u3400-\u9fff]').allMatches(l.text).length);
       final transcribeOk = wantTranscribe && cjkCount >= 4;
-      debugPrint('[trace] OCR ${ocr.length} 行/中文 $cjkCount 字 | 远程骨架 '
-          '${remote == null ? "不可用" : "${remote.strokes.length} 笔"}');
+      debugPrint('[trace] OCR ${ocr.length} 行/中文 $cjkCount 字 | '
+          '${local != null ? "本地推理 ${local.length} 笔" : remote == null ? "远程不可用" : "远程 ${remote.strokes.length} 笔"}');
       if (wantTranscribe && !transcribeOk) {
         _setTrace(
             ocr.isEmpty ? '未检测到文字行，已按临摹处理' : '未检测到足够文字，已按临摹处理',
             holdSeconds: 5);
       }
+      // 整图骨架（世界坐标）：本地优先，其次远程；誊写的框外涂鸦与
+      // 临摹输出都从这里拿。
+      final skeletonStrokes = local ?? remote?.strokes;
       if (transcribeOk) {
-        return await _transcribe(ocr, rgba, w, h,
-            remoteStrokes: remote?.strokes);
+        return await _transcribe(ocr, workRgba, w, h,
+            remoteStrokes: skeletonStrokes);
       }
-      if (remote != null && remote.strokes.isNotEmpty) {
-        return SvgTraceResult(remote.strokes, ui.Rect.zero,
-            remote.strokes.length,
+      if (skeletonStrokes != null && skeletonStrokes.isNotEmpty) {
+        return SvgTraceResult(skeletonStrokes, ui.Rect.zero,
+            skeletonStrokes.length,
             modeLabel: '临摹');
       }
-      final strokes = skel.SkeletonTrace.trace(rgba, w, h,
+      // 兜底：降分辨率 Otsu 骨架化（本地/远程都不可用时；不得在主图
+      //（≤1600）上跑——纯 Dart 形态学耗时随像素数平方增长）。
+      final (fRgba, fw, fh) = _downsample(workRgba, w, h, 768);
+      final strokes = skel.SkeletonTrace.trace(fRgba, fw, fh,
           anchor: _traceAnchor(), maxW: box.width, maxH: box.height);
       return SvgTraceResult(strokes, ui.Rect.zero, strokes.length,
-          modeLabel: '临摹');
+          modeLabel: '临摹·本地');
     }
     final (srgba, sw, sh) = _downsample(rgba, w, h, 512);
     final svg = await traceSvg(srgba, sw, sh,
@@ -903,6 +938,14 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     // 横向留 8%；纵向留 22%（避开顶部工具栏/底部笔盒遮挡）。
     final out = ui.Size(vw * 0.92, vh * 0.78);
     return out;
+  }
+
+  /// RGBA 重编码 PNG（深底照片反相后送模型/远程用）。
+  Future<Uint8List> _encodePng(Uint8List rgba, int w, int h) async {
+    final img = await _imageFromRgba(rgba, w, h);
+    final bd = await img.toByteData(format: ui.ImageByteFormat.png);
+    img.dispose();
+    return bd!.buffer.asUint8List();
   }
 
   Future<ui.Image> _imageFromRgba(Uint8List rgba, int w, int h) async {

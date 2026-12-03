@@ -26,6 +26,26 @@ class BoardEngine extends ChangeNotifier {
   ui.Image? _raster;
   bool _rebuildScheduled = false;
 
+  // ---- 批量导入（图片描摹）----
+  // 导入会连续写入上百笔；每笔提交都会烘一张全视口位图（390×844@3x ≈
+  // 12MB），快速连续分配/释放数百张 GPU 图会触发内存峰值。导入期间
+  // 节流烘焙（≥150ms 一张，其余留给 endImport 全量重建一次）。
+  bool _importing = false;
+  DateTime _lastImportBake = DateTime.fromMillisecondsSinceEpoch(0);
+
+  void beginImport() {
+    _importing = true;
+  }
+
+  void endImport() {
+    if (!_importing) return;
+    _importing = false;
+    if (useRaster && doc.strokes.isNotEmpty) {
+      _rebuildRaster();
+      notifyListeners();
+    }
+  }
+
   BoardEngine({required this.id, this.useRaster = true, BoardDocument? document})
       : doc = document ?? BoardDocument() {
     doc.addListener(notifyListeners);
@@ -96,7 +116,16 @@ class BoardEngine extends ChangeNotifier {
 
   // ---- 文档钩子 -> 位图缓存维护 ----
   void _onCommitted(Stroke s) {
-    if (useRaster) _bake(s);
+    if (!useRaster) return;
+    if (_importing) {
+      final now = DateTime.now();
+      if (now.difference(_lastImportBake).inMilliseconds >= 150) {
+        _lastImportBake = now;
+        _bake(s);
+      } // 否则跳过：endImport() 全量重建补齐
+      return;
+    }
+    _bake(s);
   }
 
   void _onRemoved(List<Stroke> removed) {

@@ -23,7 +23,12 @@ class SkeletonTrace {
   /// 另加"纸面深色墨水"分支：蓝黑钢笔/中性笔写在白/线格纸上时前景偏彩
   /// （avgSat 高），但纸底低饱和、墨色足够暗——仍属线稿，须走骨架化，
   /// 否则会被当成彩色图走 VTracer 描成一团放射线。
+  /// 另加"深底浅字"分支：黑板/暗色笔记照片（Otsu 前景实为深色背景）
+  /// ——仍属线稿，调用方须先反相再送模型/OCR（实测：模型直推深底照片
+  /// IoU 0.015，反相后 0.85）。具体判定见 [isDarkBoardPhoto]。
   static bool looksLikeLineArt(Uint8List rgba, int w, int h) {
+    // 深底浅字优先判定：黑板/暗色笔记照片必须走骨架化路径
+    if (isDarkBoardPhoto(rgba, w, h)) return true;
     final gray = _gray(rgba, w, h);
     final th = _otsu(gray);
     var fg = 0, bg = 0;
@@ -56,6 +61,54 @@ class SkeletonTrace {
     final paperLike = bgFrac > 0.5 && bgSatAvg < 0.12;
     final darkInk = fgValAvg < 110;
     return paperLike && darkInk && frac > 0.005 && frac < 0.45;
+  }
+
+  /// 深底浅字照片（黑板/暗色笔记）判定：直方图主峰暗（<110）且存在
+  /// 占比合理、低饱和的亮笔画。此类图 Otsu 的"前景"实为背景，
+  /// 墨迹判定/OCR 都需反相后再处理。单测覆盖。
+  static bool isDarkBoardPhoto(Uint8List rgba, int w, int h) {
+    if (w * h < 64) return false;
+    final hist = List<int>.filled(256, 0);
+    for (var i = 0; i < w * h; i++) {
+      // 灰度内联（避免先建整张 gray 列表）
+      hist[(rgba[i * 4] * 299 + rgba[i * 4 + 1] * 587 + rgba[i * 4 + 2] * 114) ~/ 1000]++;
+    }
+    var peak = 0;
+    var peakCount = -1;
+    for (var i = 0; i < 256; i++) {
+      if (hist[i] > peakCount) {
+        peakCount = hist[i];
+        peak = i;
+      }
+    }
+    if (peak >= 110) return false; // 浅底不在此列
+    final strokeThr = math.max(128, peak + 60);
+    var bright = 0;
+    var satSum = 0.0;
+    for (var i = 0; i < w * h; i++) {
+      final v = (rgba[i * 4] * 299 + rgba[i * 4 + 1] * 587 + rgba[i * 4 + 2] * 114) ~/ 1000;
+      if (v <= strokeThr) continue;
+      final r = rgba[i * 4], g = rgba[i * 4 + 1], b = rgba[i * 4 + 2];
+      final mx = math.max(r, math.max(g, b));
+      final mn = math.min(r, math.min(g, b));
+      satSum += mx == 0 ? 0.0 : (mx - mn) / mx;
+      bright++;
+    }
+    final frac = bright / (w * h);
+    final avgSat = bright == 0 ? 1.0 : satSum / bright;
+    return frac > 0.004 && frac < 0.40 && avgSat < 0.45;
+  }
+
+  /// 反相 RGBA（深底照片预处理：反相后墨迹判定/模型/OCR 按浅底处理）。
+  static Uint8List invertRgba(Uint8List rgba) {
+    final out = Uint8List(rgba.length);
+    for (var i = 0; i < rgba.length; i += 4) {
+      out[i] = 255 - rgba[i];
+      out[i + 1] = 255 - rgba[i + 1];
+      out[i + 2] = 255 - rgba[i + 2];
+      out[i + 3] = rgba[i + 3];
+    }
+    return out;
   }
 
   static double fn(int fg, double satSum) =>

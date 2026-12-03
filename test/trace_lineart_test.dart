@@ -72,5 +72,29 @@ void main() {
       final rgba = _img(100, 100, [255, 255, 255]);
       expect(skel.SkeletonTrace.looksLikeLineArt(rgba, 100, 100), isFalse);
     });
+
+    test('深底浅字（黑板照片）→ 判线稿 + isDarkBoardPhoto 命中', () {
+      // 深绿黑板底 + 浅灰字迹
+      final rgba = _img(160, 160, [52, 60, 48], lines: [
+        [15, 30, 145, 30, 190, 196, 194],
+        [20, 90, 140, 130, 165, 170, 168],
+      ]);
+      expect(skel.SkeletonTrace.isDarkBoardPhoto(rgba, 160, 160), isTrue);
+      expect(skel.SkeletonTrace.looksLikeLineArt(rgba, 160, 160), isTrue);
+    });
+
+    test('深底但大面积亮（暗房照片）→ 非深底手写', () {
+      // 暗底但亮区占 50%（超过 0.40 上限）：不是手写字，交给彩色路径
+      final rgba = _img(100, 100, [40, 40, 40], lines: [
+        [0, 0, 99, 99, 220, 220, 220],
+      ], thickness: 80);
+      expect(skel.SkeletonTrace.isDarkBoardPhoto(rgba, 100, 100), isFalse);
+    });
+
+    test('invertRgba 逐通道反相且 alpha 不变', () {
+      final rgba = Uint8List.fromList([10, 20, 30, 255, 200, 100, 50, 128]);
+      final out = skel.SkeletonTrace.invertRgba(rgba);
+      expect(out, [245, 235, 225, 255, 55, 155, 205, 128]);
+    });
   });
 }
