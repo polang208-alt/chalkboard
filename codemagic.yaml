@@ -4,31 +4,17 @@
 # 避免与 GitHub Actions（.github/workflows/build-ipa.yml）双跑。
 # 详见 Alma skill: ~/.config/alma/skills/ios-ipa-build/SKILL.md
 workflows:
-  # 诊断轮（临时）：构建失败时把完整日志作为 artifact 带出，定位后删除。
-  ios-diag:
-    name: ios-diag
-    max_build_duration: 25
-    environment:
-      flutter: 3.50.1
-      xcode: latest
-    scripts:
-      - name: deps+test
-        script: flutter packages pub get && flutter test
-      - name: diagnostic build (always exits 0)
-        script: |
-          flutter build ipa --release --no-codesign > /tmp/build.log 2>&1 || true
-          echo '==== BUILD LOG TAIL ===='
-          tail -n 250 /tmp/build.log
-          exit 0
-    artifacts:
-      - /tmp/build.log
   ios-ipa:
     name: chalkboard-unsigned-ipa
-    max_build_duration: 20
+    max_build_duration: 25
     environment:
       flutter: 3.50.1 # 与两台开发机同版本
       xcode: latest
     scripts:
+      # 本地 ONNX 推理（flutter_onnxruntime）的 iOS 实现是 Swift Package，
+      # Flutter 3.50 走 SPM 集成；显式开启保证 CI 与开发机一致。
+      - name: Enable Swift Package Manager
+        script: flutter config --enable-swift-package-manager
       - name: Get dependencies
         script: flutter packages pub get
       - name: Run tests
