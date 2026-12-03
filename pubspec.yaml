@@ -13,6 +13,9 @@ dependencies:
   http: ^1.2.2
   image_picker: ^1.1.2
   shared_preferences: ^2.3.2
+  # 全平台 ONNX 推理（Android/iOS/桌面/web）：本地墨迹分割。
+  # 原生库在安装期从官方仓库拉取，无需手动维护 pod/gradle 依赖。
+  flutter_onnxruntime: ^1.10.0
 
 dev_dependencies:
   flutter_test:

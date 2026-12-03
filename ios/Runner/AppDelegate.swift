@@ -7,8 +7,7 @@ import UIKit
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
-    // 本地墨迹分割（chalkboard/onnx）：临摹默认应用内推理，不依赖远程服务。
-    OnnxPlugin.register(with: self.registrar(forPlugin: "OnnxPlugin"))
+    // 本地墨迹分割走 flutter_onnxruntime 插件（自动注册，无需手写桥接）。
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 

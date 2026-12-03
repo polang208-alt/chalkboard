@@ -1,5 +1,7 @@
-# Flutter iOS Podfile（标准模板）+ onnxruntime（本地墨迹分割）。
-# 注：模板由 flutter create 生成；本仓库需固定包含，因为追加了自定义 pod。
+# Flutter iOS Podfile（标准模板）。
+# 本地 ONNX 推理由 flutter_onnxruntime 插件自动带原生库（pod 依赖随插件
+# 生成，无需手动声明）；保留本文件仅为固化标准配置并留注释。
+# 注：模板由 flutter create 生成；本仓库需固定包含以保持可复现构建。
 platform :ios, '13.0'
 
 # CocoaPods analytics sends network stats synchronously affecting flutter build latency.
@@ -32,10 +34,6 @@ target 'Runner' do
   use_frameworks!
 
   flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
-
-  # 本地墨迹分割（临摹离线推理）：OnnxPlugin.swift 经 onnxruntime_objc 跑
-  # assets/models/lshdib_int8.onnx。
-  pod 'onnxruntime-objc', '~> 1.20.0'
 
   target 'RunnerTests' do
     inherit! :search_paths
