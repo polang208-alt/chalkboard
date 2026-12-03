@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""骨架化提取管线 v2.
+"""骨架化提取管线 v3.
 
-改进（针对真实手机照片）：
-1. 墨色门限：自适应阈值 AND 全局深墨门限，点阵格纸/网格线不再入墨。
-2. 连通块灰度过滤：浅灰网格/页边/阴影按"与纸张底色的对比度"整块剔除。
-3. 边缘伪影：贴边细长组件（页边、装订线）删除。
-4. 去线：仅在检测到长直线时做投影转正；只删"细长带"（局部厚度≤3px），
-   文字行厚度大不会被误删。
-5. 断笔拼接：端点距离≤10px 且方向连续的段链式合并。
+唯一墨迹判定（LS-HDIB ResNet34-U-Net，ONNX CPU）：
+- 长边≤1024 推理，概率图（prob>0.5）上采样回工作分辨率；
+- 极轻去噪（碎点 + 贴边小残块）后直接进 转正/去横线/skeletonize；
+- 模型会话缺失时才用极简 Otsu 兜底（单点降级，不是并行方案）。
+后续统一为：去线（长直线转正 + 细长带删除）→ 骨架 → 单一 sk_ink 规则
+选 轮廓/中心线 → 断笔拼接 → 简化/宽度。
 """
 import math
+import os
 import sys
+import threading
 
 import cv2
 import numpy as np
@@ -18,6 +19,74 @@ from skimage.morphology import skeletonize
 
 sys.path.insert(0, "/data/home/bin")
 from junction_merge import full_merge
+
+MODEL_PATH = os.environ.get("LSHDIB_MODEL", "/data/home/models/lshdib_unet.onnx")
+MODEL_THR = 0.5
+MODEL_SIDE = 1024
+# 中心线长度 / 墨迹面积 < 该值 → 极端实心块，改描轮廓。
+# 实测（模型掩码）：粗毛笔字 青海 0.079、粗线条 猫 0.050、细字 0.10~0.21；
+# 青海在 390 宽下中心线比轮廓更饱满，故 0.03 只作实心块兜底，不自动触发。
+OUTLINE_SK_INK = 0.03
+_SESSION = None
+_SESSION_LOCK = threading.Lock()
+_INFER_LOCK = threading.Lock()
+
+
+def _get_session():
+    """懒加载 ONNX 会话；任何失败返回 None（extract 走 Otsu 兜底）。"""
+    global _SESSION
+    if _SESSION is not None:  # False = 已知加载失败，直接降级
+        return _SESSION or None
+    with _SESSION_LOCK:  # 并发首请求只加载一份（97MB，双载浪费内存）
+        if _SESSION is None:
+            try:
+                import onnxruntime as ort
+                so = ort.SessionOptions()
+                so.intra_op_num_threads = 2
+                so.inter_op_num_threads = 1
+                _SESSION = ort.InferenceSession(
+                    MODEL_PATH, sess_options=so, providers=["CPUExecutionProvider"])
+                print(f"[lshdib] loaded {MODEL_PATH}", flush=True)
+            except Exception as e:  # noqa: BLE001 - 缺失/损坏都降级
+                _SESSION = False
+                print(f"[lshdib] load failed: {e}", flush=True)
+    return _SESSION or None
+
+
+def _model_mask(bgr):
+    """LS-HDIB 墨迹概率 → uint8 二值掩码（RGB/255，不做 ImageNet 归一化）。"""
+    sess = _get_session()
+    if sess is None:
+        return None
+    H, W = bgr.shape[:2]
+    s = min(1.0, MODEL_SIDE / float(max(H, W)))
+    small = (cv2.resize(bgr, (max(1, int(round(W * s))), max(1, int(round(H * s)))),
+                        interpolation=cv2.INTER_AREA) if s < 1.0 else bgr)
+    h, w = small.shape[:2]
+    ph, pw = (-h) % 32, (-w) % 32
+    if ph or pw:
+        small = cv2.copyMakeBorder(small, 0, ph, 0, pw, cv2.BORDER_REPLICATE)
+    rgb = cv2.cvtColor(small, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
+    x = np.transpose(rgb, (2, 0, 1))[None]
+    with _INFER_LOCK:
+        out = sess.run(None, {sess.get_inputs()[0].name: x})[0]
+    prob = np.asarray(out).reshape(h + ph, w + pw)[:h, :w]
+    prob = cv2.resize(prob, (W, H), interpolation=cv2.INTER_LINEAR)
+    return (prob > MODEL_THR).astype(np.uint8) * 255
+
+
+def _otsu_mask(bgr):
+    """仅模型不可用时的极简兜底：局部纸底归一化 + Otsu。"""
+    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (31, 31))
+    if float(np.median(gray)) >= 128.0:
+        bg = cv2.morphologyEx(gray, cv2.MORPH_CLOSE, k)
+        diff = cv2.subtract(bg, gray)
+    else:
+        bg = cv2.morphologyEx(gray, cv2.MORPH_OPEN, k)
+        diff = cv2.subtract(gray, bg)
+    _, ink = cv2.threshold(diff, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    return ink
 
 
 def trace_strokes(skel, min_len=6):
@@ -101,11 +170,6 @@ def trace_strokes(skel, min_len=6):
             if skel[y, x] and not visited[y, x]:
                 walk(x, y)
     return strokes
-
-
-def path_len(points):
-    return sum(math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1])
-               for i in range(1, len(points)))
 
 
 def smooth(points, rounds=2):
@@ -316,69 +380,79 @@ def _rotate(b, ang, W, H):
     return cv2.warpAffine(b, M, (W, H), flags=cv2.INTER_NEAREST, borderValue=0)
 
 
-def extract(bgr, max_side=1024):
+def _remove_rules(ink, W, H, ang):
+    """删除贯穿页面的长直线（横线/格线/页边）：转正后按方向做长程开运算。
+
+    仅在存在整行/整列长墨线（占边长 ≥70%）时启动，避免把大号字的长笔画
+    当格线删掉（青海毛笔字 rowmax 远低于门限，不会触发）。
+    """
+    rot = _rotate(ink, ang, W, H) if abs(ang) > 1e-6 else ink.copy()
+    rowmax = float(rot.sum(axis=1).max()) / 255.0
+    colmax = float(rot.sum(axis=0).max()) / 255.0
+    cand = np.zeros_like(rot)
+    if rowmax > W * 0.70:
+        hd = cv2.dilate(rot, np.ones((3, 1), np.uint8))
+        hc = cv2.morphologyEx(hd, cv2.MORPH_CLOSE, np.ones((1, 5), np.uint8))
+        cand = cv2.bitwise_or(cand, cv2.morphologyEx(
+            hc, cv2.MORPH_OPEN, np.ones((1, max(60, int(W * 0.30))), np.uint8)))
+    if colmax > H * 0.70:
+        vd = cv2.dilate(rot, np.ones((1, 3), np.uint8))
+        vc = cv2.morphologyEx(vd, cv2.MORPH_CLOSE, np.ones((5, 1), np.uint8))
+        cand = cv2.bitwise_or(cand, cv2.morphologyEx(
+            vc, cv2.MORPH_OPEN, np.ones((max(60, int(H * 0.30)), 1), np.uint8)))
+    if not cand.any():
+        return ink
+    cand = cv2.dilate(cand, np.ones((3, 3), np.uint8))
+    rot = cv2.bitwise_and(rot, cv2.bitwise_not(cand))
+    return _rotate(rot, -ang, W, H) if abs(ang) > 1e-6 else rot
+
+
+def _is_rule(s, W, H):
+    xs = [p[0] for p in s]; ys = [p[1] for p in s]
+    bw = max(xs) - min(xs); bh = max(ys) - min(ys)
+    if (bw >= 0.55 * W and bh <= 0.05 * H) or (bh >= 0.55 * H and bw <= 0.05 * W):
+        return True
+    # 贴边细长残条：格线/页边被删后留下的页边短段（只认触边笔画，
+    # 正常字形笔画不会贴到已清空的 2px 边框）。
+    touch = (min(xs) <= 4 or max(xs) >= W - 5
+             or min(ys) <= 4 or max(ys) >= H - 5)
+    if touch and ((bw >= 0.08 * W and bh <= max(4, 0.01 * H))
+                  or (bh >= 0.08 * H and bw <= max(4, 0.01 * W))):
+        return True
+    # 边缘 3% 带内的短细碎片：去横线/格线后残留的线头（不是触边，是
+    # 距边几像素的小横条），或模型在纸边生成的孤立斑点。
+    near = (min(xs) <= 0.03 * W or max(xs) >= W - 0.03 * W
+            or min(ys) <= 0.03 * H or max(ys) >= H - 0.03 * H)
+    return (near and bw < 0.15 * W and bh < 0.15 * H
+            and min(bw, bh) <= 3.5)
+
+
+def extract(bgr, max_side=1024, outline=None):
     H0, W0 = bgr.shape[:2]
     scale = min(1.0, max_side / max(H0, W0))
     if scale < 1.0:
         bgr = cv2.resize(bgr, (int(W0 * scale), int(H0 * scale)), interpolation=cv2.INTER_AREA)
     H, W = bgr.shape[:2]
-    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
-    S, V, Hch = hsv[:, :, 1], hsv[:, :, 2], hsv[:, :, 0]
 
-    hist = np.bincount(gray.ravel(), minlength=256)
-    bg = int(np.argmax(hist))
-    light_bg = bg >= 128
+    # 唯一"什么是墨"判定：模型掩码；会话缺失才走 Otsu 单点兜底。
+    ink = _model_mask(bgr)
+    if ink is None:
+        ink = _otsu_mask(bgr)
+    if ink.shape[:2] != (H, W):
+        ink = cv2.resize(ink, (W, H), interpolation=cv2.INTER_NEAREST)
 
-    block = max(41, min(101, W // 12))
-    ad = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
-                               cv2.THRESH_BINARY_INV, block, 40)
-    if light_bg:
-        gate_thr = 165 if bg > 175 else max(90, bg - 25)
-        ink = cv2.bitwise_and(ad, (gray < gate_thr).astype(np.uint8) * 255)
-    else:
-        gate_thr = max(80, min(210, bg + 45))
-        ink = cv2.bitwise_and(cv2.bitwise_not(ad), (gray > gate_thr).astype(np.uint8) * 255)
-
-    eligible = ((S < 100) | (V < 150)) & ~((S > 150) & ((Hch < 10) | (Hch > 170)))
-    ink = cv2.bitwise_and(ink, eligible.astype(np.uint8) * 255)
-
-    k3 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
-    ink = cv2.morphologyEx(ink, cv2.MORPH_CLOSE, k3, iterations=2)
-
-    # 连通块过滤：面积 + 与纸张底色对比度（网格/阴影）
+    # 极轻去噪：碎点 + 贴边小残块（模型边缘外溢/边框回声）
     n, lab, stats, _ = cv2.connectedComponentsWithStats(ink, 8)
-    areas = stats[:, cv2.CC_STAT_AREA].astype(np.float64)
-    sums = np.bincount(lab.ravel(), weights=gray.ravel().astype(np.float64), minlength=n)
-    means = sums / np.maximum(areas, 1)
-    min_area = max(14, int(W * H * 0.00003))
+    min_area = max(8, int(W * H * 0.00002))
+    edge_area = max(40, int(W * H * 0.0002))
     for i in range(1, n):
-        if areas[i] < min_area or abs(means[i] - bg) < 38:
+        x, y, w, h, area = (int(v) for v in stats[i][:5])
+        if area < min_area:
+            ink[lab == i] = 0
+        elif (x <= 2 or y <= 2 or x + w >= W - 2 or y + h >= H - 2) and area < edge_area:
             ink[lab == i] = 0
 
-    # 贴边细长伪影（页边/装订影）
-    n, lab, stats, _ = cv2.connectedComponentsWithStats(ink, 8)
-    mm = max(2, int(min(H, W) * 0.02))
-    for i in range(1, n):
-        x, y, w, h, _ = stats[i]
-        area = int(stats[i, cv2.CC_STAT_AREA])
-        elong = max(w, h) / max(1, min(w, h))
-        touch_x = x <= mm or x + w >= W - mm
-        touch_y = y <= mm or y + h >= H - mm
-        edge2 = x <= 2 or y <= 2 or x + w >= W - 2 or y + h >= H - 2
-        drop = False
-        if (elong > 6 and touch_x and h >= w and h >= 0.40 * H
-                and w <= max(6, int(W * 0.08))):
-            drop = True
-        elif (elong > 6 and touch_y and w >= h and w >= 0.40 * W
-                and h <= max(6, int(H * 0.08))):
-            drop = True
-        if edge2 and area < max(40, int(W * H * 0.0002)):
-            drop = True
-        if drop:
-            ink[lab == i] = 0
-
-    # 去线：仅当存在明显长直线时转正；只删细长带
+    # 倾斜角仅用于返回/排查；直线删除统一走 _remove_rules（转正后长程开运算）。
     best_ang, best_score = 0.0, -1.0
     for a in np.arange(-6, 6.01, 1.0):
         rows = _rotate(ink, a, W, H).sum(axis=1) / 255.0
@@ -390,57 +464,58 @@ def extract(bgr, max_side=1024):
         sc = float((rows ** 2).mean())
         if sc > best_score:
             best_score, best_ang = sc, a
-    rot_ink = _rotate(ink, best_ang, W, H)
-    rowmax = float(rot_ink.sum(axis=1).max()) / 255.0
-    colmax = float(rot_ink.sum(axis=0).max()) / 255.0
-    if rowmax > W * 0.70 or colmax > H * 0.70:
-        cand = np.zeros_like(rot_ink)
-        gap = 3
-        if rowmax > W * 0.70:
-            hd = cv2.dilate(rot_ink, np.ones((3, 1), np.uint8))
-            hc = cv2.morphologyEx(hd, cv2.MORPH_CLOSE, np.ones((1, 5), np.uint8))
-            ch = cv2.morphologyEx(hc, cv2.MORPH_OPEN,
-                                  np.ones((1, max(60, int(W * 0.30))), np.uint8))
-            thick = cv2.morphologyEx(ch, cv2.MORPH_OPEN, np.ones((7, 1), np.uint8))
-            cand = cv2.bitwise_or(cand, cv2.dilate(cv2.bitwise_and(ch, cv2.bitwise_not(thick)),
-                                                   np.ones((3, 1), np.uint8)))
-        if colmax > H * 0.70:
-            vd = cv2.dilate(rot_ink, np.ones((1, 3), np.uint8))
-            vc = cv2.morphologyEx(vd, cv2.MORPH_CLOSE, np.ones((5, 1), np.uint8))
-            cvv = cv2.morphologyEx(vc, cv2.MORPH_OPEN,
-                                   np.ones((max(60, int(H * 0.30)), 1), np.uint8))
-            thick = cv2.morphologyEx(cvv, cv2.MORPH_OPEN, np.ones((1, 7), np.uint8))
-            cand = cv2.bitwise_or(cand, cv2.dilate(cv2.bitwise_and(cvv, cv2.bitwise_not(thick)),
-                                                   np.ones((1, 3), np.uint8)))
-        rot_ink = cv2.bitwise_and(rot_ink, cv2.bitwise_not(cand))
-        ink = _rotate(rot_ink, -best_ang, W, H)
-    else:
-        best_ang = 0.0
+    ink = _remove_rules(ink, W, H, best_ang)
 
+    # 清图像外圈 2px 墨迹：小图放大（CUBIC 振铃）与模型边缘外溢会在边框
+    # 产生伪墨带，轮廓模式下会描出整幅大边框（青海 375→1400 尤其明显）。
+    _bd = 2
+    ink[:_bd, :] = 0
+    ink[-_bd:, :] = 0
+    ink[:, :_bd] = 0
+    ink[:, -_bd:] = 0
     sk = skeletonize(ink > 0)
     sk = _prune(sk, W, H, max(4, H // 120))
+    _ink_area = int((ink > 0).sum())
+    _sk_len = int(sk.sum())
+    _sk_ink = _sk_len / max(1, _ink_area)
+    ink_ratio = round(_ink_area / float(W * H), 4)
+    # 唯一分支规则：中心线长度/墨迹面积 极低 → 粗笔画实心块，中心线会退化成
+    # 环状乱线（青海毛笔字），改描轮廓还原外形。阈值 OUTLINE_SK_INK 由模型掩码
+    # 实测标定；outline=None 自动，显式 True/False 强制。
+    want_outline = outline if outline is not None else (_sk_ink < OUTLINE_SK_INK)
+    if want_outline:
+        cs, _ = cv2.findContours(ink, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+        outs = []
+        for cont in cs:
+            if cv2.contourArea(cont) < max(30, W * H * 0.00005):
+                continue
+            ap = cv2.approxPolyDP(cont, 1.2, True).reshape(-1, 2)
+            if len(ap) < 2:
+                continue
+            _xs = [int(x) for x, _ in ap]
+            _ys = [int(y) for _, y in ap]
+            _bw = max(_xs) - min(_xs)
+            _bh = max(_ys) - min(_ys)
+            if _bw >= 0.9 * W and _bh >= 0.9 * H:
+                continue  # 整幅边框伪轮廓，丢弃
+            _edge = (min(_xs) <= 2 or min(_ys) <= 2 or
+                     max(_xs) >= W - 3 or max(_ys) >= H - 3)
+            if _edge and (_bh <= max(2, 0.02 * H) or _bw <= max(2, 0.02 * W)):
+                continue  # 贴边细残条，丢弃
+            pts = [[int(x), int(y), 3.0] for x, y in ap]
+            pts.append([int(ap[0][0]), int(ap[0][1]), 3.0])
+            outs.append({"points": pts})
+        return {"w": W, "h": H, "skew": round(float(best_ang), 2), "strokes": outs,
+                "outline": True, "sk_ink": round(_sk_ink, 4), "ink_ratio": ink_ratio}
 
     dist = cv2.distanceTransform((ink > 0).astype(np.uint8), cv2.DIST_L2, 3)
     strokes = trace_strokes(sk)
     strokes = full_merge(strokes)
     strokes = gap_merge(strokes, max_gap=10.0, cos_min=0.3)
 
-    min_plen = max(24.0, H * 0.025)
-    fg = (ink > 0).astype(np.float32)
-    kept = []
-    for s in strokes:
-        if path_len(s) >= min_plen:
-            kept.append(s)
-            continue
-        mx = sum(p[0] for p in s) // len(s)
-        my = sum(p[1] for p in s) // len(s)
-        r = 55
-        y0, y1 = max(0, my - r), min(H, my + r)
-        x0, x1 = max(0, mx - r), min(W, mx + r)
-        patch = fg[y0:y1, x0:x1]
-        if patch.size and patch.mean() >= 0.04:
-            kept.append(s)
-
+    # 不再做短笔画长度/贴片墨密度淘汰：模型掩码已保证只有真墨迹，
+    # 旧的"贴片墨密度"补偿会把小字（点/撇/捺）整行误删。
+    kept = [s for s in strokes if not _is_rule(s, W, H)]
     out_strokes = []
     for s in kept:
         pts = rdp(smooth(s, rounds=1), 0.8)
@@ -462,4 +537,5 @@ def extract(bgr, max_side=1024):
             "points": [[int(p[0]), int(p[1]), round(w, 1)] for p, w in zip(pts, ws_sm)],
         })
 
-    return {"w": W, "h": H, "skew": round(float(best_ang), 2), "strokes": out_strokes}
+    return {"w": W, "h": H, "skew": round(float(best_ang), 2), "strokes": out_strokes,
+            "outline": False, "sk_ink": round(_sk_ink, 4), "ink_ratio": ink_ratio}

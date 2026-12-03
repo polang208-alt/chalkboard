@@ -6,8 +6,7 @@ import 'package:http/http.dart' as http;
 
 import '../ai/stroke_library.dart' show AiStrokeSpec;
 
-const skeletonEndpoint =
-    'https://11440-agqzalb5v5ai32yxwd3vojbwme.instabox.tech/skeleton';
+import 'endpoints.dart';
 
 /// 远程骨架化结果（世界坐标笔画）。
 class RemoteSkeleton {
@@ -16,7 +15,7 @@ class RemoteSkeleton {
   RemoteSkeleton(this.strokes, this.skew);
 }
 
-/// POST 图片 → 服务端管线（OpenCV 自适应/彩墨/去横线 + skeletonize + 追踪）
+/// POST 图片 → 服务端管线（LS-HDIB 墨迹掩码 + 去横线/格线 + skeletonize + 追踪）
 /// → 世界坐标笔画（fit 进 maxW×maxH，中心 anchor）。
 /// [origW]/[origH] 为解码后原图尺寸（服务端内部会缩放，坐标已折算回原图）。
 /// 失败返回 null（调用方降级到本地骨架化）。
@@ -33,7 +32,7 @@ Future<RemoteSkeleton?> fetchRemoteSkeleton(
   try {
     final b64 = base64Encode(imgBytes);
     final resp = await http
-        .post(Uri.parse(skeletonEndpoint),
+        .post(Uri.parse(kSkeletonEndpoint),
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({'image': b64, 'max_side': maxSide}))
         .timeout(const Duration(seconds: 15));

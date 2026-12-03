@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
 import '../../ai/ai_config.dart';
+import '../../app_version.dart';
 import '../../trace/trace_mode.dart';
 import '../../ai/http_ai_transport.dart';
 
@@ -123,6 +124,20 @@ class _SettingsPageState extends State<SettingsPage> {
                     const SizedBox(width: 10),
                     _modeBtn(TraceMode.transcribe, '誊写重写'),
                   ]),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: () => showLicensePage(
+                        context: context,
+                        applicationName: '粉笔黑板',
+                        applicationLegalese:
+                            '誊写笔画中线数据取自 Make Me a Hanzi，字形源自 Arphic 字体，'
+                            '按 Arphic Public License 1999 分发。',
+                      ),
+                      child: const Text('开源许可与数据来源',
+                          style: TextStyle(color: Color(0x889FD8E8))),
+                    ),
+                  ),
                   const SizedBox(height: 18),
                   _section('AI 配置 · 真实模型'),
                   _info(
@@ -165,7 +180,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   _info('7 支预设粉笔（颜色 × 粗细）+ 刷子。自定义预设即将上线。'),
                   const SizedBox(height: 14),
                   _section('关于'),
-                  _kv('版本', '粉笔黑板 v0.7.1'),
+                  _kv('版本', '粉笔黑板 v$appVersion'),
                   _kv('引擎', 'Flutter 3.50 · perfect-freehand（笔迹几何）'),
                   _kv('源码', 'github.com/polang208-alt/chalkboard'),
                 ],

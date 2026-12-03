@@ -1,7 +1,7 @@
 name: chalkboard_mvp
 description: AI 黑板 - 模式1 MVP（黑板 / 粉笔盒 / 板擦 / 多板快滑）
 publish_to: 'none'
-version: 0.7.4
+version: 0.7.5
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -21,13 +21,11 @@ dev_dependencies:
 flutter:
   uses-material-design: true
 
-  fonts:
-    - family: MaShanZheng
-      fonts:
-        - asset: assets/fonts/MaShanZheng-Regular.ttf
-    - family: LongCang
-      fonts:
-        - asset: assets/fonts/LongCang-Regular.ttf
-    - family: LXGWWenKai
-      fonts:
-        - asset: assets/fonts/LXGWWenKai-Medium.ttf
+  # 字体不进 FontManifest：否则引擎启动即预取全部字体（实测每次冷开 20MB）。
+  # 只作为普通 asset 打包，誊写模式真正渲染时才用 FontLoader 按需注册。
+  assets:
+    - assets/fonts/LXGWWenKai-Medium.gbk.ttf
+    - assets/fonts/OFL-LXGWWenKai.txt
+    - assets/hanzi/medians.bin
+    - assets/hanzi/ARPHIC-1999.txt
+    - assets/hanzi/NOTICE.txt

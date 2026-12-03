@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/scheduler.dart';
 
 import '../document/board_document.dart';
@@ -68,8 +69,7 @@ Future<BenchResult> runBenchmark(BoardEngine engine) async {
   try {
     return await _runBenchmarkImpl(engine);
   } catch (e, s) {
-    // ignore: avoid_print
-    print('BENCH ERROR: $e\n$s');
+    debugPrint('BENCH ERROR: $e\n$s');
     rethrow;
   }
 }
@@ -112,8 +112,7 @@ Future<BenchResult> _runBenchmarkImpl(BoardEngine engine) async {
   final rebuild = engine.rebuildNow();
   final res = _stats(timings, 0, strokeCount, pointCount,
       rebuildMs: rebuild.inMilliseconds);
-  // ignore: avoid_print
-  print('BENCH RESULT: avg=${res.avgMs.toStringAsFixed(2)}ms p95=${res.p95Ms.toStringAsFixed(2)}ms max=${res.maxMs.toStringAsFixed(2)}ms frames=${res.frames} strokes=$strokeCount points=$pointCount rebuild=${rebuild.inMilliseconds}ms');
+  debugPrint('BENCH RESULT: avg=${res.avgMs.toStringAsFixed(2)}ms p95=${res.p95Ms.toStringAsFixed(2)}ms max=${res.maxMs.toStringAsFixed(2)}ms frames=${res.frames} strokes=$strokeCount points=$pointCount rebuild=${rebuild.inMilliseconds}ms');
   return res;
 }
 
@@ -172,8 +171,7 @@ Future<BenchResult> runInfiniteBenchmark(InfiniteEngine engine) async {
   final chunkN = cache?.renderedCount ?? 0;
   final res = _stats(timings, 0, strokeCount, pointCount,
       chunkRendered: chunkN, chunkMs: chunkMs);
-  // ignore: avoid_print
-  print('BENCH2 RESULT: avg=${res.avgMs.toStringAsFixed(2)}ms p95=${res.p95Ms.toStringAsFixed(2)}ms max=${res.maxMs.toStringAsFixed(2)}ms frames=${res.frames} strokes=$strokeCount points=$pointCount chunks=$chunkN chunkMs=$chunkMs cached=${cache?.cachedCount} evicted=${cache?.evictedCount}');
+  debugPrint('BENCH2 RESULT: avg=${res.avgMs.toStringAsFixed(2)}ms p95=${res.p95Ms.toStringAsFixed(2)}ms max=${res.maxMs.toStringAsFixed(2)}ms frames=${res.frames} strokes=$strokeCount points=$pointCount chunks=$chunkN chunkMs=$chunkMs cached=${cache?.cachedCount} evicted=${cache?.evictedCount}');
   return res;
 }
 
@@ -182,8 +180,7 @@ void seedDemoScribbles(BoardDocument doc, {ui.Offset origin = ui.Offset.zero}) {
   try {
     _seedDemoScribblesImpl(doc, origin);
   } catch (e, s) {
-    // ignore: avoid_print
-    print('SEED ERROR: $e\n$s');
+    debugPrint('SEED ERROR: $e\n$s');
   }
 }
 

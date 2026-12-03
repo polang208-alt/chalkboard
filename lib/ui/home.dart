@@ -19,6 +19,7 @@ import '../engine/board_engine.dart';
 import '../engine/stroke.dart';
 import '../infinite/infinite_engine.dart';
 import '../trace/fonts_ready.dart';
+import '../trace/hanzi_strokes.dart';
 import '../trace/image_source.dart';
 import '../trace/ocr_boxes.dart';
 import '../trace/trace_mode.dart';
@@ -446,18 +447,17 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   bool _tracing = false;
   int? _assistDragX; // 板组助手：当前拖动的参考 x
   int _assistDragPage = 0;
-  late TraceMode _traceMode = loadTraceMode();
+  /// 仅自动化验收（?tracemode=）用的强制档位；正常导入每次从设置读最新模式。
+  TraceMode? _urlTraceMode;
 
   /// 自动化验收：fetch 同源图片直接走描摹管线（绕过文件选择器）。
   /// URL 参数 tracemode=lineart|transcribe 可强制档位。
   Future<void> _traceTestImage(String url) async {
     if (_tracing) return;
     final urlMode = Uri.base.queryParameters['tracemode'];
-    if (urlMode == 'transcribe') _traceMode = TraceMode.transcribe;
-    if (urlMode == 'lineart') _traceMode = TraceMode.lineArt;
+    if (urlMode == 'transcribe') _urlTraceMode = TraceMode.transcribe;
+    if (urlMode == 'lineart') _urlTraceMode = TraceMode.lineArt;
     _tracing = true;
-    _setTrace('准备字体…');
-    await ensureFontsReady();
     debugPrint('[trace] 开始 $url');
     _setTrace('描摹中…');
     try {
@@ -497,6 +497,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       _setTrace('描摹失败: $e', holdSeconds: 30);
     } finally {
       _tracing = false;
+      _urlTraceMode = null; // URL 强制档位只作用于本次，避免粘住后续手动导入
     }
   }
 
@@ -517,8 +518,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       return;
     }
     _tracing = true;
-    _setTrace('准备字体…', holdSeconds: 60);
-    await ensureFontsReady();
     _setTrace('描摹中…');
     try {
       final img = await _decodeScaled(bytes, 1600);
@@ -529,14 +528,14 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           'anchor=$_traceAnchor()');
       if (result.strokes.isNotEmpty) {
         final all = result.strokes.expand((s) => s.points);
-        var mx = 1e9, my = 1e9, Mx = -1e9, My = -1e9;
+        var loX = 1e9, loY = 1e9, hiX = -1e9, hiY = -1e9;
         for (final p in all) {
-          if (p.dx < mx) mx = p.dx;
-          if (p.dy < my) my = p.dy;
-          if (p.dx > Mx) Mx = p.dx;
-          if (p.dy > My) My = p.dy;
+          if (p.dx < loX) loX = p.dx;
+          if (p.dy < loY) loY = p.dy;
+          if (p.dx > hiX) hiX = p.dx;
+          if (p.dy > hiY) hiY = p.dy;
         }
-        debugPrint('[trace] 内容世界范围 x[$mx~$Mx] y[$my~$My] '
+        debugPrint('[trace] 内容世界范围 x[$loX~$hiX] y[$loY~$hiY] '
             '板尺寸=${_activeDoc == _engines[_page].doc ? _engines[_page].size : _infinite.viewport}');
       }
       if (result.strokes.isEmpty) {
@@ -648,17 +647,20 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     return (out, nw, nh);
   }
 
-  /// 誊写重写：识别文本 → 手写字体按黑板排版渲染位图 → 服务端骨架化 → 粉笔。
-  /// 渲染位图干净（纯黑白双峰），服务端管线质量最佳；框外涂鸦保持原图临摹。
+  /// 誊写重写：识别文本 → 汉字按板书排版取标准笔画中线（Make Me a Hanzi），
+  /// 标点/生僻字用字体位图骨架化兜底；框外涂鸦保持原图临摹。
   Future<SvgTraceResult> _transcribe(
       List<OcrLine> lines, Uint8List rgba, int w, int h,
       {List<AiStrokeSpec>? remoteStrokes}) async {
-    const contentW = 720.0, contentH = 480.0;
+    // 只有真正誊写渲染才需要手写字体；临摹路径完全不下载字体。
+    await ensureFontsReady();
+    final box = _traceContentBox();
+    final contentW = box.width, contentH = box.height;
     const renderScale = 2.5;
     final anchor = _traceAnchor();
     final gScale = math.min(contentW / w, contentH / h);
 
-    // 1) 按黑板排版渲染誊写位图（白底黑字，龙藏手写体，2.5x 分辨率）
+    // 1) 按黑板排版渲染誊写位图（白底黑字，霞鹜文楷手写体，2.5x 分辨率）
     final rw = (contentW * renderScale).round();
     final rh = (contentH * renderScale).round();
     final rec = ui.PictureRecorder();
@@ -671,58 +673,180 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     var prevY = -1e9;
     for (final l in sorted) {
       final rel = (l.rect.center.dy / h).clamp(0.0, 1.0);
-      var cy = rel * (contentH - 100);
+      // 世界坐标纵向留 70 上边距，避免首行被画布顶边裁掉。
+      var cy = 70 + rel * math.max(0.0, contentH - 170);
       if (cy - prevY < 115) cy = prevY + 115;
       centersY.add(cy);
       prevY = cy;
     }
-    for (final line in lines) {
-      if (line.text.trim().isEmpty) continue;
-      // 黑板可读字号优先：行高世界单位不低于 100（原图等比缩小后的小字不可读）
-      final targetLineH = math.max(100.0, line.rect.height * gScale);
-      final fontSize = targetLineH * renderScale * 0.85;
+    // 统一字号：基准取各行目标行高的中位数（黑板最小 100 世界单位），
+    // 再用最挤的一行算一次全局缩放。逐行缩字号会让短行暴涨、长行缩水，
+    // 誊写结果看起来像"逐行临摹"而不是重写。
+    final active = [for (final l in lines) if (l.text.trim().isNotEmpty) l];
+    var fontWorld = 100.0;
+    if (active.isNotEmpty) {
+      final hs = [for (final l in active) math.max(100.0, l.rect.height * gScale)]..sort();
+      fontWorld = hs[hs.length ~/ 2];
+    }
+    var fontSize = fontWorld * renderScale * 0.85;
+    // 先量一遍：行文本、位置、可用宽度（位图像素）
+    final laid = <(String, double, double, double)>[];
+    var need = 1.0;
+    for (final line in active) {
+      final text = line.text.trim();
       final cx = ((line.rect.left - w / 2) * gScale + contentW / 2) * renderScale;
       final sortIdx = sorted.indexOf(line);
-      final cy = (centersY[sortIdx] - contentH / 2 + 50) * renderScale;
+      // centersY 已是画布世界坐标 [0, contentH]，直接换算成位图像素即可；
+      // 再减 contentH/2 会把行推到画布顶边之外（曾导致中间行整行消失）。
+      final cy = centersY[sortIdx] * renderScale;
+      final maxW = math.max(120.0, rw - cx - 16);
       final tp = TextPainter()
         ..text = TextSpan(
-            text: line.text.trim(),
+            text: text,
             style: TextStyle(
               color: const ui.Color(0xFF202020),
               fontSize: fontSize,
               fontFamily: 'LXGWWenKai',
             ))
-        ..textDirection = ui.TextDirection.ltr;
-      tp.layout(maxWidth: math.max(200.0, rw - cx - 20));
-      tp.paint(cv, ui.Offset(cx, cy - tp.height / 2));
+        ..textDirection = ui.TextDirection.ltr
+        ..layout();
+      need = math.max(need, tp.width / maxW);
+      laid.add((text, cx, cy, maxW));
+    }
+    if (need > 1.0) {
+      fontSize = math.max(16.0 * renderScale, fontSize / need);
+    }
+    // 2) 渲染：汉字查 Make Me a Hanzi 笔画中线，直接生成粉笔笔画（带笔顺，
+    //    无需字体渲染/骨架化）；未收录的字（标点/数字/字母/生僻字）仍用
+    //    字体画到位图 → 骨架化兜底。数据不可用时整行走旧管线。
+    final hanziOk = await HanziStrokes.ensureLoaded();
+    var painted = false;
+    final medianStrokes = <AiStrokeSpec>[];
+    final fallbackChars = <String>{};
+    final cellScale = fontSize / 1024.0;
+    final strokeWorld = (fontSize / renderScale * 0.075).clamp(2.5, 9.0);
+    for (final (text, cx, cy, maxW) in laid) {
+      final tp = TextPainter()
+        ..text = TextSpan(
+            text: text,
+            style: TextStyle(
+              color: const ui.Color(0xFF202020),
+              fontSize: fontSize,
+              fontFamily: 'LXGWWenKai',
+            ))
+        ..textDirection = ui.TextDirection.ltr
+        ..layout(maxWidth: maxW);
+      final origin = ui.Offset(cx, cy - tp.height / 2);
       lineCount++;
-      debugPrint('[trace] 誊写行 "${line.text}" 字号 ${fontSize.round()} '
-          '行高${targetLineH.round()}');
+      if (!hanziOk) {
+        tp.paint(cv, origin);
+        painted = true;
+        continue;
+      }
+      final lm = tp.computeLineMetrics();
+      final baseline = lm.isEmpty ? tp.height : lm.first.baseline;
+      var i = 0;
+      while (i < text.length) {
+        final i0 = i;
+        final cu = text.codeUnitAt(i);
+        var end = i + 1;
+        if (cu >= 0xD800 && cu <= 0xDBFF && i + 1 < text.length) end = i + 2;
+        final ch = text.substring(i0, end);
+        final cp = ch.runes.first;
+        final boxes = tp.getBoxesForSelection(
+            TextSelection(baseOffset: i0, extentOffset: end));
+        i = end;
+        if (boxes.isEmpty) continue; // 空格
+        final bx = boxes.first.toRect();
+        final glyph = HanziStrokes.strokes(cp);
+        if (glyph == null) {
+          final ctp = TextPainter()
+            ..text = TextSpan(
+                text: ch,
+                style: TextStyle(
+                  color: const ui.Color(0xFF202020),
+                  fontSize: fontSize,
+                  fontFamily: 'LXGWWenKai',
+                ))
+            ..textDirection = ui.TextDirection.ltr
+            ..layout();
+          final clm = ctp.computeLineMetrics();
+          final cb = clm.isEmpty ? ctp.height : clm.first.baseline;
+          ctp.paint(cv, ui.Offset(origin.dx + bx.left, origin.dy + baseline - cb));
+          fallbackChars.add(ch);
+          painted = true;
+          continue;
+        }
+        for (final sp in glyph) {
+          final pts = <ui.Offset>[];
+          for (final gp in sp) {
+            final px = origin.dx + bx.left + gp.dx * cellScale;
+            final py = origin.dy + baseline - gp.dy * cellScale;
+            // 位图像素 → 世界坐标（与 fetchRemoteSkeleton 的回映一致）
+            pts.add(ui.Offset(
+              anchor.dx + (px - rw / 2) / renderScale,
+              anchor.dy + (py - rh / 2) / renderScale,
+            ));
+          }
+          medianStrokes.add(AiStrokeSpec(
+            color: const ui.Color(0xFFF6F1E4),
+            size: strokeWorld,
+            points: pts,
+            pressures: List<double>.filled(pts.length, 1.0),
+          ));
+        }
+      }
     }
     final pic = rec.endRecording();
-    final img = await pic.toImage(rw, rh);
-    final bd = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
-    final tRgba = bd!.buffer.asUint8List();
+    debugPrint('[trace] 誊写: 中线笔画 ${medianStrokes.length} 笔'
+        '${painted ? " + 回退字 ${fallbackChars.join()}" : ""}');
+    final all = <AiStrokeSpec>[...medianStrokes];
 
-    // 2) 服务端骨架化（誊写字迹）
-    final remote = await fetchRemoteSkeleton(
-      tRgba,
-      anchor: anchor - ui.Offset(contentW / 2, contentH / 2) +
-          ui.Offset(contentW / 2, contentH / 2),
-      maxW: contentW,
-      maxH: contentH,
-      gScale: 1 / renderScale,
-      origW: rw,
-      origH: rh,
-    );
-    final all = <AiStrokeSpec>[...(remote?.strokes ?? const <AiStrokeSpec>[])];
+    // 3) 仅对字体回退的字做骨架化：优先远程管线，失败本地兜底。
+    if (painted) {
+      final img = await pic.toImage(rw, rh);
+      final bd = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
+      final tRgba = bd!.buffer.asUint8List();
+      // fetchRemoteSkeleton 需要编码后的图片（服务端按图像解码），
+      // 直接喂 rawRgba 会被当成坏图 → 誊写位图从未真正骨架化。
+      final pbd = await img.toByteData(format: ui.ImageByteFormat.png);
+      final tPng = pbd!.buffer.asUint8List();
+      final remote = await fetchRemoteSkeleton(
+        tPng,
+        anchor: anchor,
+        maxW: contentW,
+        maxH: contentH,
+        gScale: 1 / renderScale,
+        origW: rw,
+        origH: rh,
+      );
+      // 标点这类小字相对画布太小，模型掩码会整体漏检（实测 0.0 墨迹），
+      // 远程返回空时用本地骨架兜底。
+      var fbStrokes = remote?.strokes ?? const <AiStrokeSpec>[];
+      if (fbStrokes.isEmpty) {
+        fbStrokes = skel.SkeletonTrace.trace(tRgba, rw, rh,
+            anchor: anchor,
+            maxW: contentW,
+            maxH: contentH,
+            fitToFrame: true);
+        debugPrint('[trace] 回退骨架(本地): ${fbStrokes.length} 笔');
+      } else {
+        debugPrint('[trace] 回退骨架(远程): ${fbStrokes.length} 笔');
+      }
+      all.addAll(fbStrokes);
+    }
 
     // 3) 非文字区域（涂鸦/图形）：原图骨架化临摹，文本框内笔画剔除
     if (remoteStrokes != null) {
       const pad = 6.0;
       for (final s in remoteStrokes) {
         final mid = s.points[s.points.length ~/ 2];
-        final inside = lines.any((l) => l.rect.inflate(pad).contains(mid));
+        // remoteStrokes 是世界坐标；lines.rect 是原图像素坐标，
+        // 必须先逆变换回原图再判是否落在文本框内，否则原文字笔画剔不掉。
+        final ox = (mid.dx - anchor.dx) / gScale + w / 2;
+        final oy = (mid.dy - anchor.dy) / gScale + h / 2;
+        final inside =
+            lines.any((l) => l.rect.inflate(pad).contains(ui.Offset(ox, oy)));
         if (!inside) all.add(s);
       }
     } else {
@@ -745,45 +869,68 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final isLineArt = skel.SkeletonTrace.looksLikeLineArt(rgba, w, h);
     debugPrint('[trace] 分流: ${isLineArt ? "线稿骨架化" : "色块描边"}');
     if (isLineArt) {
-      final gScale = math.min(720 / w, 480 / h);
+      final box = _traceContentBox();
+      final gScale = math.min(box.width / w, box.height / h);
       final src = originalBytes ?? rgba;
-      // 档位分流：临摹=纯骨架化；誊写=OCR 识别行重写+框外临摹
-      final wantTranscribe = _traceMode == TraceMode.transcribe;
-      final ocrRes = wantTranscribe
-          ? await fetchOcrBoxes(src, w).timeout(
-              const Duration(seconds: 4), onTimeout: () => null)
-          : null;
-      final ocr = (ocrRes ?? const <OcrLine>[])
-          .where((l) => l.text.trim().isNotEmpty)
-          .toList();
-      // 远程骨架（OpenCV 管线：自适应/彩墨/去横线/skeletonize），失败降级本地
+      // 档位分流：临摹=纯骨架化；誊写=OCR 识别行重写+框外临摹。
+      // 每次导入都从设置读最新模式（设置页切换后无需重启）。
+      final wantTranscribe =
+          (_urlTraceMode ?? loadTraceMode()) == TraceMode.transcribe;
+      var ocr = <OcrLine>[];
+      if (wantTranscribe) {
+        final prep = await _ocrPrep(rgba, w, h);
+        final res = await fetchOcrBoxes(prep.$1, w).timeout(
+            const Duration(seconds: 7), onTimeout: () => null);
+        if (res != null) {
+          final sx = w / prep.$2, sy = h / prep.$3;
+          ocr = _mergeOcrLines(res
+              .where((l) => l.text.trim().isNotEmpty)
+              .map((l) => OcrLine(
+                  ui.Rect.fromLTRB(
+                      l.rect.left * sx,
+                      l.rect.top * sy,
+                      l.rect.right * sx,
+                      l.rect.bottom * sy),
+                  l.text,
+                  l.score))
+              .toList());
+        }
+      }
+      // 远程骨架（LS-HDIB 墨迹掩码 + 去横线/格线 + skeletonize），失败降级本地
       final remote = await fetchRemoteSkeleton(
         src,
         anchor: _traceAnchor(),
-        maxW: 720,
-        maxH: 480,
+        maxW: box.width,
+        maxH: box.height,
         gScale: gScale,
         origW: w,
         origH: h,
       );
-      debugPrint('[trace] OCR ${ocr.length} 行 | 远程骨架 '
+      // 图上的尺寸标注/孤立字母也会被 OCR 命中，但把工程图改写成几行字
+      // 属于「完全不相干」；没有足够中文就当无文字，改走临摹。
+      final cjkCount = ocr.fold<int>(
+          0, (n, l) => n + RegExp(r'[\u3400-\u9fff]').allMatches(l.text).length);
+      final transcribeOk = wantTranscribe && cjkCount >= 4;
+      debugPrint('[trace] OCR ${ocr.length} 行/中文 $cjkCount 字 | 远程骨架 '
           '${remote == null ? "不可用" : "${remote.strokes.length} 笔"}');
-      if (wantTranscribe && ocr.isEmpty) {
-        _setTrace('未检测到文字行，已按临摹处理', holdSeconds: 5);
+      if (wantTranscribe && !transcribeOk) {
+        _setTrace(
+            ocr.isEmpty ? '未检测到文字行，已按临摹处理' : '未检测到足够文字，已按临摹处理',
+            holdSeconds: 5);
       }
-      if (ocr.isNotEmpty) {
+      if (transcribeOk) {
         return await _transcribe(ocr, rgba, w, h,
             remoteStrokes: remote?.strokes);
       }
       if (remote != null && remote.strokes.isNotEmpty) {
         return SvgTraceResult(remote.strokes, ui.Rect.zero,
             remote.strokes.length,
-            modeLabel: '线稿模式·远程');
+            modeLabel: '临摹');
       }
       final strokes = skel.SkeletonTrace.trace(rgba, w, h,
-          anchor: _traceAnchor());
+          anchor: _traceAnchor(), maxW: box.width, maxH: box.height);
       return SvgTraceResult(strokes, ui.Rect.zero, strokes.length,
-          modeLabel: '线稿模式·本地降级');
+          modeLabel: '临摹');
     }
     final (srgba, sw, sh) = _downsample(rgba, w, h, 512);
     final svg = await traceSvg(srgba, sw, sh,
@@ -792,7 +939,90 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         .timeout(const Duration(seconds: 30), onTimeout: () => throw '描摹超时');
     debugPrint('[trace] svg ${svg.length}B');
     return SvgToStrokes.convert(svg, anchor: _traceAnchor(),
-        modeLabel: '图片模式');
+        modeLabel: '图片');
+  }
+
+  /// 描摹内容可用框：按「实际可见视口」留边，而非固定 720×480。
+  /// 之前固定 720 宽在手机上会被裁掉两侧，导致导入结果只剩中间一条。
+  ui.Size _traceContentBox() {
+    double vw, vh;
+    if (_mode == StudioMode.paged) {
+      final s = _engines[_page].size;
+      vw = s.width;
+      vh = s.height;
+    } else {
+      final vp = _infinite.viewport;
+      final vis = _infinite.camera.visibleWorld(vp);
+      vw = vis.width;
+      vh = vis.height;
+    }
+    if (vw <= 0 || vh <= 0) {
+      vw = 360;
+      vh = 480;
+    }
+    // 横向留 8%；纵向留 22%（避开顶部工具栏/底部笔盒遮挡）。
+    final out = ui.Size(vw * 0.92, vh * 0.78);
+    return out;
+  }
+
+  Future<ui.Image> _imageFromRgba(Uint8List rgba, int w, int h) async {
+    final buf = await ui.ImmutableBuffer.fromUint8List(rgba);
+    final desc = ui.ImageDescriptor.raw(buf,
+        width: w, height: h, pixelFormat: ui.PixelFormat.rgba8888);
+    final codec = await desc.instantiateCodec();
+    return (await codec.getNextFrame()).image;
+  }
+
+  /// OCR 前把图放大到长边约 2000（最多 2x，超出则降采样）并重编码为 PNG。
+  /// 实测 1x 会把「窗外的花影摇曳」读成「窗列…摇电」，放大后纠正。
+  Future<(Uint8List, int, int)> _ocrPrep(
+      Uint8List rgba, int w, int h) async {
+    final long = math.max(w, h);
+    final s = math.min(2.0, 2000.0 / long);
+    final nw = (w * s).round().clamp(1, 4000);
+    final nh = (h * s).round().clamp(1, 4000);
+    final src = await _imageFromRgba(rgba, w, h);
+    final rec = ui.PictureRecorder();
+    final cv = ui.Canvas(rec);
+    cv.drawImageRect(
+        src,
+        ui.Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()),
+        ui.Rect.fromLTWH(0, 0, nw.toDouble(), nh.toDouble()),
+        ui.Paint()..filterQuality = ui.FilterQuality.medium);
+    final im = await rec.endRecording().toImage(nw, nh);
+    final png = await im.toByteData(format: ui.ImageByteFormat.png);
+    return (png!.buffer.asUint8List(), nw, nh);
+  }
+
+  /// 合并同一基线上被 OCR 拆开的相邻框（放大后常见「却写下」+「了你」）。
+  static List<OcrLine> _mergeOcrLines(List<OcrLine> src) {
+    if (src.length < 2) return src;
+    final ls = [...src]
+      ..sort((a, b) {
+        final c = a.rect.center.dy.compareTo(b.rect.center.dy);
+        return c != 0 ? c : a.rect.left.compareTo(b.rect.left);
+      });
+    final out = <OcrLine>[];
+    for (final l in ls) {
+      if (out.isEmpty) {
+        out.add(l);
+        continue;
+      }
+      final p = out.last;
+      final hh = math.max(p.rect.height, l.rect.height);
+      final sameRow = (l.rect.center.dy - p.rect.center.dy).abs() < 0.6 * hh;
+      final gap = l.rect.left - p.rect.right;
+      if (sameRow && gap < 1.2 * hh && gap > -0.5 * hh) {
+        final sep = RegExp(r'[A-Za-z0-9]$').hasMatch(p.text) ? ' ' : '';
+        out[out.length - 1] = OcrLine(
+            p.rect.expandToInclude(l.rect),
+            p.text + sep + l.text,
+            math.min(p.score, l.score));
+      } else {
+        out.add(l);
+      }
+    }
+    return out;
   }
 
   /// 描摹内容放置中心：板组=板中心；无限画布=当前视口中心。

@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, "/data/home/bin")
-from skeleton_pipeline import extract
+from skeleton_pipeline import extract, _get_session
 
 MAX_BODY = 25 * 1024 * 1024
 INTERNAL_CAP = 1600
@@ -24,7 +24,7 @@ INTERNAL_CAP = 1600
 ANALYSIS_MIN = 1400
 
 
-def analyze(bgr, max_side):
+def analyze(bgr, max_side, outline=None):
     orig_long = max(bgr.shape[1], bgr.shape[0])
     out_long = min(orig_long, max(1, max_side))
     internal_long = min(INTERNAL_CAP, max(out_long, ANALYSIS_MIN))
@@ -35,7 +35,7 @@ def analyze(bgr, max_side):
             (int(round(bgr.shape[1] * s)), int(round(bgr.shape[0] * s))),
             interpolation=cv2.INTER_CUBIC,
         )
-    res = extract(bgr, max_side=internal_long)
+    res = extract(bgr, max_side=internal_long, outline=outline)
     k = out_long / float(max(res["w"], res["h"]))
     if abs(k - 1.0) > 1e-3:
         for s in res["strokes"]:
@@ -86,13 +86,19 @@ class H(BaseHTTPRequestHandler):
                 obj = json.loads(raw)
                 data = base64.b64decode(obj.get("image", ""))
                 max_side = int(obj.get("max_side", 1024))
+                ov = obj.get("outline", None)
+                # 三态：None=自动；只认真/假值（"false"/0 不得强转 True）
+                outline = None if ov is None else (
+                    ov is True or ov == 1 or
+                    (isinstance(ov, str) and ov.strip().lower() == "true"))
             else:
                 data = raw
                 max_side = 1024
+                outline = None
             bgr = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
             if bgr is None:
                 raise ValueError("decode failed")
-            res = analyze(bgr, max_side)
+            res = analyze(bgr, max_side, outline=outline)
             body = json.dumps(res).encode()
             self.send_response(200)
         except Exception as e:
@@ -109,4 +115,6 @@ class H(BaseHTTPRequestHandler):
         pass
 
 
-ThreadingHTTPServer(("127.0.0.1", 11440), H).serve_forever()
+if __name__ == "__main__":
+    _get_session()  # 预热并在 systemd 日志里确认模型加载状态
+    ThreadingHTTPServer(("127.0.0.1", 11440), H).serve_forever()

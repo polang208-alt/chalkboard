@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../document/board_document.dart';
@@ -54,7 +53,7 @@ class BoardEngine extends ChangeNotifier {
     final hadContent = doc.strokes.isNotEmpty;
     size = s;
     dpr = d;
-    _raster = null; // 尺寸变了，旧位图作废
+    _setRaster(null); // 尺寸变了，旧位图作废
     if (useRaster && hadContent && !_rebuildScheduled) {
       _rebuildScheduled = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -103,7 +102,7 @@ class BoardEngine extends ChangeNotifier {
   void _onRemoved(List<Stroke> removed) {
     if (!useRaster) return;
     if (doc.strokes.isEmpty) {
-      _raster = _blankRaster();
+      _setRaster(_blankRaster());
     } else {
       _rebuildRaster();
     }
@@ -123,7 +122,7 @@ class BoardEngine extends ChangeNotifier {
   }
 
   void _onCleared() {
-    if (useRaster) _raster = _blankRaster();
+    if (useRaster) _setRaster(_blankRaster());
   }
 
   ui.Image? _blankRaster() {
@@ -156,7 +155,7 @@ class BoardEngine extends ChangeNotifier {
       for (final st in doc.strokes) {
         StrokeRenderer.paintStroke(c, st, complete: true);
       }
-      _raster = rec.endRecording().toImageSync(_pxW, _pxH);
+      _setRaster(rec.endRecording().toImageSync(_pxW, _pxH));
       return;
     }
     final rec = ui.PictureRecorder();
@@ -165,7 +164,8 @@ class BoardEngine extends ChangeNotifier {
     c.drawImage(_raster!, ui.Offset.zero, ui.Paint()..filterQuality = ui.FilterQuality.low);
     c.scale(dpr, dpr);
     StrokeRenderer.paintStroke(c, s, complete: true);
-    _raster = rec.endRecording().toImageSync(_pxW, _pxH);
+    // toImageSync 已同步栅格化（旧图内容已进新图），旧图可立即释放。
+    _setRaster(rec.endRecording().toImageSync(_pxW, _pxH));
   }
 
   void _rebuildRaster() {
@@ -180,7 +180,15 @@ class BoardEngine extends ChangeNotifier {
     for (final s in doc.strokes) {
       StrokeRenderer.paintStroke(c, s, complete: true);
     }
-    _raster = rec.endRecording().toImageSync(_pxW, _pxH);
+    _setRaster(rec.endRecording().toImageSync(_pxW, _pxH));
+  }
+
+  /// 替换位图并释放旧图：每次提交/撤销都会换图，不 dispose 会把全视口
+  /// 位图（390×844@3x ≈ 12MB）堆积给 GC 兜底，高频书写时 GPU 内存持续峰值。
+  void _setRaster(ui.Image? img) {
+    final old = _raster;
+    _raster = img;
+    old?.dispose();
   }
 
   @override
@@ -192,6 +200,7 @@ class BoardEngine extends ChangeNotifier {
     doc.onStrokesTransformed = null;
     doc.onCleared = null;
     _raster?.dispose();
+    _raster = null;
     super.dispose();
   }
 }

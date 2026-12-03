@@ -2,6 +2,8 @@ import 'dart:math' as math;
 import 'dart:typed_data' show Uint8List;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show debugPrint;
+
 import '../ai/stroke_library.dart' show AiStrokeSpec;
 
 /// 线稿骨架化：RGBA → 二值化 → Zhang-Suen 细化 → 笔画追踪 → 粉笔笔画。
@@ -18,24 +20,42 @@ class SkeletonTrace {
   ];
 
   /// 判定是否线稿：Otsu 前景占比低 + 前景低饱和 → 线稿。
+  /// 另加"纸面深色墨水"分支：蓝黑钢笔/中性笔写在白/线格纸上时前景偏彩
+  /// （avgSat 高），但纸底低饱和、墨色足够暗——仍属线稿，须走骨架化，
+  /// 否则会被当成彩色图走 VTracer 描成一团放射线。
   static bool looksLikeLineArt(Uint8List rgba, int w, int h) {
     final gray = _gray(rgba, w, h);
     final th = _otsu(gray);
-    var fg = 0;
-    var fgSat = 0.0;
+    var fg = 0, bg = 0;
+    var fgSat = 0.0, bgSat = 0.0, fgVal = 0.0;
     for (var i = 0; i < w * h; i++) {
       final r = rgba[i * 4], g = rgba[i * 4 + 1], b = rgba[i * 4 + 2];
       final mx = math.max(r, math.max(g, b));
       final mn = math.min(r, math.min(g, b));
-      if (gray[i] < th) {
+      final sat = mx == 0 ? 0.0 : (mx - mn) / mx;
+      // 纯二值图（如 #232323 线稿）Otsu 阈值会正好落在暗色值上，
+      // 用严格 < 会得到 0 前景、被误判成彩图；必须 <=。
+      if (gray[i] <= th) {
         fg++;
-        fgSat += mx == 0 ? 0 : (mx - mn) / mx;
+        fgSat += sat;
+        fgVal += mx.toDouble();
+      } else {
+        bg++;
+        bgSat += sat;
       }
     }
-    final frac = fg / (w * h);
+    final total = w * h;
+    final frac = fg / total;
     final avgSat = fn(fg, fgSat);
     // 线稿：前景占比适中偏低、前景低饱和（灰/黑线）
-    return frac > 0.005 && frac < 0.45 && avgSat < 0.22;
+    if (frac > 0.005 && frac < 0.45 && avgSat < 0.22) return true;
+    // 纸面深色墨水：纸底低饱和覆盖过半 + 墨色够暗 + 前景占比合理
+    final bgFrac = bg / total;
+    final bgSatAvg = bg == 0 ? 0.0 : bgSat / bg;
+    final fgValAvg = fn(fg, fgVal);
+    final paperLike = bgFrac > 0.5 && bgSatAvg < 0.12;
+    final darkInk = fgValAvg < 110;
+    return paperLike && darkInk && frac > 0.005 && frac < 0.45;
   }
 
   static double fn(int fg, double satSum) =>
@@ -43,8 +63,9 @@ class SkeletonTrace {
 
   /// 骨架化入口。返回世界坐标笔画（fit 进 maxW×maxH，中心在 anchor）。
   ///
-  /// [textBoxes]：OCR 文本框（原图坐标，可空）。用途：框外的高直线度长笔画
-  /// （格线/装订线等背景干扰）被过滤，框内笔画不受影响。
+  /// [textBoxes]：OCR 文本框（原图坐标，可空）。非空时为「誊写本地兑底」
+  /// 语义：框内笔画整体剔除（文本由誊写重写，不与原字重叠上屏），
+  /// 框外的高直线度长笔画（格线/装订线等背景干扰）也丢弃；空 = 不过滤。
   static List<AiStrokeSpec> trace(
     Uint8List rgba,
     int w,
@@ -56,6 +77,7 @@ class SkeletonTrace {
     bool forceOtsu = false,
     int pruneSpur = 0,
     bool noMerge = false,
+    bool fitToFrame = false,
   }) {
     final effSpur = pruneSpur > 0 ? pruneSpur : math.max(3, w ~/ 120);
     final gray = _gray(rgba, w, h);
@@ -75,8 +97,7 @@ class SkeletonTrace {
       }
     }
     final invert = bg < 128;
-    // ignore: avoid_print
-    print('[trace-debug] bg=$bg invert=$invert th0=$th0');
+    debugPrint('[trace-debug] bg=$bg invert=$invert th0=$th0');
     List<bool> bin;
     final sw = Stopwatch()..start();
     if (!invert) {
@@ -94,15 +115,13 @@ class SkeletonTrace {
       }
       _removeSmallComponents(bin, w, h, math.max(12, (w * h * 0.00004).round()));
       sw.stop();
-      // ignore: avoid_print
-      print('[trace-time] 自适应+彩墨+去噪 ${sw.elapsedMilliseconds}ms');
+      debugPrint('[trace-time] 自适应+彩墨+去噪 ${sw.elapsedMilliseconds}ms');
       // 去横线（横线纸/蓝线纸/格线）：无横线图自动空跑
       final sw2 = Stopwatch()..start();
       final (clean, skew) = _removeLines(bin, w, h);
       sw2.stop();
       bin = clean;
-      // ignore: avoid_print
-      print('[trace-time] 去横线 ${sw2.elapsedMilliseconds}ms 倾角 ${skew.toStringAsFixed(1)}°');
+      debugPrint('[trace-time] 去横线 ${sw2.elapsedMilliseconds}ms 倾角 ${skew.toStringAsFixed(1)}°');
     } else {
       // 深底浅线（黑板白粉笔拍照）：全局阈值反转
       bin = List<bool>.generate(w * h, (i) => gray[i] >= th0);
@@ -113,12 +132,10 @@ class SkeletonTrace {
 
     final sw3 = Stopwatch()..start();
     final skel = _thin(bin, w, h);
-    // ignore: avoid_print
-    print('[trace-time] 细化 ${sw3.elapsedMilliseconds}ms');
+    debugPrint('[trace-time] 细化 ${sw3.elapsedMilliseconds}ms');
     final sw4 = Stopwatch()..start();
     _pruneSpurs(skel, w, h, effSpur);
-    // ignore: avoid_print
-    print('[trace-time] 剪枝 ${sw4.elapsedMilliseconds}ms');
+    debugPrint('[trace-time] 剪枝 ${sw4.elapsedMilliseconds}ms');
 
     // 线宽估计：每个骨架点到前景边界的距离（近似 = 局部宽度/2）
     final dist = _distanceToBackground(skel, w, h);
@@ -142,8 +159,20 @@ class SkeletonTrace {
 
     final bw = (maxX - minX + 1).toDouble();
     final bh = (maxY - minY + 1).toDouble();
-    final scale = math.min(maxW / bw, maxH / bh).clamp(0.02, 8.0);
-    final cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+    // fitToFrame：按整幅图（而非墨迹包围盒）等比映射，保留元素在画布中的
+    // 真实位置。誊写回退位图只含少量标点，若按墨迹包围盒归一化会被拉伸到
+    // 画布边缘（标点飞到行首行尾）。
+    final double scale;
+    final double cx, cy;
+    if (fitToFrame) {
+      scale = math.min(maxW / w, maxH / h).clamp(0.01, 8.0);
+      cx = w / 2;
+      cy = h / 2;
+    } else {
+      scale = math.min(maxW / bw, maxH / bh).clamp(0.02, 8.0);
+      cx = (minX + maxX) / 2;
+      cy = (minY + maxY) / 2;
+    }
 
     // 前景色（决定粉笔颜色）：平均前景色
     var fr = 0, fgc = 0, fb = 0, fn = 0;
@@ -162,14 +191,28 @@ class SkeletonTrace {
     final chalkColor =
         bright < 128 ? const ui.Color(0xFFF6F1E4) : _nearest(avgColor);
 
-    var dropped = 0;
+    var droppedText = 0;
+    var droppedLine = 0;
     final out = <AiStrokeSpec>[];
     for (final s in strokes) {
       if (s.length < 6) continue;
-      // 干扰线过滤：完全在所有文本框外的长直线（格线/装订线特征）丢弃
-      if (textBoxes.isNotEmpty && _isBackgroundLine(s, w, textBoxes)) {
-        dropped++;
-        continue;
+      if (textBoxes.isNotEmpty) {
+        // 框内笔画剔除：文本已被誊写重写，原图框内笔画不再上屏（与远程
+        // 分支的「框外临摹」语义一致；此前本地兑底会把原字骨架也画上去，
+        // 与重写文字双重叠加）。
+        final mid = ui.Offset(
+          (s.first.$1 + s.last.$1) / 2,
+          (s.first.$2 + s.last.$2) / 2,
+        );
+        if (textBoxes.any((b) => b.contains(mid))) {
+          droppedText++;
+          continue;
+        }
+        // 框外干扰线：格线/装订线特征的长直线丢弃
+        if (_isBackgroundLine(s, w)) {
+          droppedLine++;
+          continue;
+        }
       }
       // 三点滑动平均去骨架抖动（保端点），迭代 2 轮
       var cur = s;
@@ -203,9 +246,8 @@ class SkeletonTrace {
       final size = (d * 2 * scale).clamp(4.0, 8.0);
       out.add(AiStrokeSpec(color: chalkColor, size: size, points: thin));
     }
-    if (dropped > 0) {
-      // ignore: avoid_print
-      print('[trace] 过滤背景直线 $dropped 条');
+    if (droppedText > 0 || droppedLine > 0) {
+      debugPrint('[trace] 誊写兜底: 剔除框内笔画 $droppedText 条 / 背景直线 $droppedLine 条');
     }
     return out;
   }
@@ -960,8 +1002,8 @@ class SkeletonTrace {
 
   /// 背景线判定（格线/装订线）：直线度 ≥0.97、长度 ≥ 图宽 30%、
   /// 且角度接近水平/垂直（±3°）——手写字迹不会产生完美的横平竖直长直线。
-  static bool _isBackgroundLine(
-      List<(int, int)> s, int w, List<ui.Rect> boxes) {
+  /// （框内/框外的区分由调用方负责：誊写路径已先行剔除框内笔画。）
+  static bool _isBackgroundLine(List<(int, int)> s, int w) {
     final p0 = ui.Offset(s.first.$1.toDouble(), s.first.$2.toDouble());
     final p1 = ui.Offset(s.last.$1.toDouble(), s.last.$2.toDouble());
     var pathLen = 0.0;

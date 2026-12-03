@@ -1,0 +1,15 @@
+Hanzi stroke medians (assets/hanzi/medians.bin)
+
+Source: Make Me a Hanzi by Shaun Kishore (https://www.skishore.me/makemeahanzi/),
+whose glyph data is derived from fonts by Arphic Technology Co., Ltd.
+(https://www.arphic.com.tw/), released under the Arphic Public License (1999).
+
+Modifications: this file is derived from Make Me a Hanzi graphics.txt by
+extracting only the per-stroke median (centre-line) points, rounding them to
+integers, and packing them into a compact binary index. The generating script
+is scripts/build_hanzi_medians.py in this repository.
+
+The derived data in this file is distributed under the Arphic Public License
+1999, a copy of which is included in assets/hanzi/ARPHIC-1999.txt.
+We gratefully acknowledge Arphic Technology's generosity in releasing their
+fonts under a free license. This project is not endorsed by Arphic.
