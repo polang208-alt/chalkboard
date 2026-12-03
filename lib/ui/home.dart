@@ -827,16 +827,13 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
               .toList());
         }
       }
-      // 三级降级：本地 ONNX 推理（iOS，无网络依赖）→ 远程端点（web/
+      // 三级降级：本地 ONNX 推理（iOS/Android，无网络依赖）→ 远程端点（web/
       // 未配置本地）→ 本地 Otsu 兜底。
       final local = await traceLocal(
         src,
         anchor: _traceAnchor(),
         maxW: box.width,
         maxH: box.height,
-        mainRgba: originalBytes == null ? null : rgba,
-        mainW: originalBytes == null ? 0 : w,
-        mainH: originalBytes == null ? 0 : h,
       );
       final remote = local != null
           ? null

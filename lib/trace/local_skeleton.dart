@@ -10,13 +10,19 @@ import '../ai/stroke_library.dart' show AiStrokeSpec;
 import 'endpoints.dart';
 import 'skeleton.dart' as skel;
 
-/// 模型输入侧长边上限（与服务端 MODEL_SIDE 一致）。
-const int kLocalModelSide = 1024;
+/// 模型输入侧长边上限。iOS 真机实测教训：1024 单次推理 ORT arena
+/// 峰值可达 ~364MB（服务器标度），叠加引擎/图片内存会触发 jetsam 闪退。
+/// 768 峰值降 ~44%，且掩码召回实测无损（细笔画字形完整检出，仅边缘
+/// 1px 差异——格线丢失反而是好事，下游去线会清理）。
+const int kLocalModelSide = 768;
 
 /// 本地墨迹分割（flutter_onnxruntime，全平台原生推理）：
-/// 原图 bytes → 1024 内解码 → RGBA 预处理为 CHW float（Dart，可单测）→
-/// 插件跑 INT8 模型 → 概率图 → 掩码（>0.5）上采样回主图坐标 →
-/// 复用 [skel.SkeletonTrace] 完整骨架化管线（inkMask 参数）。
+/// 原图 bytes → [kLocalModelSide] 内解码 → RGBA 预处理为 CHW float
+///（Dart，可单测）→ 插件跑 INT8 模型 → 概率图 → 掩码（>0.5）→
+/// 直接在掩码分辨率（≤768，与服务端工作分辨率同量级）复用
+/// [skel.SkeletonTrace] 完整骨架化管线（inkMask 参数）。
+/// 骨架化不再升采样回主图分辨率：纯 Dart 细化耗时/内存随像素数增长，
+/// 在主图（≤1600）跑曾导致明显卡顿。
 ///
 /// 返回 null = 本地推理不可用（web 有意走远程：24MB wasm 下载 + wasm
 /// 推理过慢 / asset 加载失败 / 推理异常），调用方降级远程端点。
@@ -25,9 +31,6 @@ Future<List<AiStrokeSpec>?> traceLocal(
   required ui.Offset anchor,
   required double maxW,
   required double maxH,
-  Uint8List? mainRgba,
-  int mainW = 0,
-  int mainH = 0,
 }) async {
   if (kIsWeb) return null; // web 保持远程描摹（见类注释）
   final img = await _decodeCapped(imgBytes, kLocalModelSide);
@@ -36,23 +39,14 @@ Future<List<AiStrokeSpec>?> traceLocal(
   final prob = await LocalOnnx.instance.run(rgba, mw, mh);
   if (prob == null) return null;
   final mask = _maskFromProb(prob.prob, prob.width, prob.height);
-
-  // 主图（≤1600 坐标空间）与掩码（≤1024）不一致时最近邻上采样对齐
-  Uint8List maskAligned = mask;
-  int aw = mw, ah = mh;
-  if (mainRgba != null && mainW > 0 && (mainW != mw || mainH != mh)) {
-    maskAligned = _upsampleMask(mask, mw, mh, mainW, mainH);
-    aw = mainW;
-    ah = mainH;
-  }
   final strokes = skel.SkeletonTrace.trace(
-    mainRgba ?? rgba,
-    aw,
-    ah,
+    rgba,
+    mw,
+    mh,
     anchor: anchor,
     maxW: maxW,
     maxH: maxH,
-    inkMask: maskAligned,
+    inkMask: mask,
   );
   debugPrint('[trace] 本地推理: 掩码 ${mw}x$mh → 笔画 ${strokes.length}');
   return strokes;
@@ -65,20 +59,6 @@ Uint8List _maskFromProb(Float32List prob, int w, int h) {
     mask[i] = prob[i] > 0.5 ? 255 : 0;
   }
   return mask;
-}
-
-/// 最近邻上采样掩码（1024 空间 → 主图空间）。
-Uint8List _upsampleMask(Uint8List mask, int sw, int sh, int dw, int dh) {
-  final out = Uint8List(dw * dh);
-  for (var y = 0; y < dh; y++) {
-    final sy = math.min(sh - 1, y * sh ~/ dh);
-    final row = sy * sw;
-    final orow = y * dw;
-    for (var x = 0; x < dw; x++) {
-      out[orow + x] = mask[row + math.min(sw - 1, x * sw ~/ dw)];
-    }
-  }
-  return out;
 }
 
 /// RGBA(HWC uint8) → RGB/255 CHW float32，边缘复制补齐到 32 倍数。
@@ -177,7 +157,15 @@ class LocalOnnx {
     if (_failed == true || _busy) return null;
     _busy = true;
     try {
-      _session ??= await _ort.createSessionFromAsset(kLocalModelAsset);
+      _session ??= await _ort.createSessionFromAsset(
+        kLocalModelAsset,
+        // 与服务端同口径：限制推理线程数，降低并发 arena 内存峰值
+        //（默认全核曾在 1024 输入下单次推理峰达 ~364MB，触发 iOS jetsam）。
+        options: ort.OrtSessionOptions(
+          intraOpNumThreads: 2,
+          interOpNumThreads: 1,
+        ),
+      );
       final inputName = _session!.inputNames.first;
       final (chw, ww, hh) = buildModelTensor(rgba, width, height);
       final input = await ort.OrtValue.fromList(chw, [1, 3, hh, ww]);
