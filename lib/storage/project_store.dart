@@ -7,14 +7,9 @@ import 'package:flutter/foundation.dart' show compute, debugPrint;
 
 import 'board_codec.dart' show BoardCodec, decodeRecordJson, encodeRecordJson;
 import 'project_record.dart';
+import 'project_repo.dart';
 
-/// 存储层异常：项目缺失 / 损坏 / 非法状态。上层据此出提示，不裸抛 IO。
-class ProjectStoreException implements Exception {
-  final String message;
-  const ProjectStoreException(this.message);
-  @override
-  String toString() => 'ProjectStoreException: $message';
-}
+export 'project_repo.dart' show ProjectRepo, ProjectStoreException;
 
 /// 文件式项目仓库（原生端：iOS / Android / 桌面）。
 ///
@@ -30,8 +25,8 @@ class ProjectStoreException implements Exception {
 /// （孤儿目录收回索引 / 幽灵索引摘除 / 残留 .tmp 清理）。
 /// 并发模型：应用单 isolate 串行调用（自动保存去抖后落盘），无锁。
 ///
-/// web 平台不 import 本文件（M2 用条件导入切 localStorage 实现）。
-class ProjectStore {
+/// web 平台不 import 本文件（repo_factory 条件导入切 WebProjectStore）。
+class ProjectStore implements ProjectRepo {
   final Directory root;
   ProjectStore._(this.root);
 
@@ -52,6 +47,7 @@ class ProjectStore {
   // ---------------- 查询 ----------------
 
   /// 活跃项目列表（updatedAt 倒序）。只读 index.json，不触正文。
+  @override
   Future<List<ProjectMeta>> listAll() async {
     final idx = await _readIndex();
     idx.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
@@ -59,6 +55,7 @@ class ProjectStore {
   }
 
   /// 回收站列表（入站时间倒序）。
+  @override
   Future<List<TrashedProject>> listTrashed() async {
     final idx = await _readTrashIndex();
     idx.sort((a, b) => b.trashedAt.compareTo(a.trashedAt));
@@ -72,6 +69,7 @@ class ProjectStore {
   // ---------------- CRUD ----------------
 
   /// 新建空项目（1 块空板 + 空无限画布）并落盘。
+  @override
   Future<ProjectMeta> create(String name) async {
     final id = _genId();
     final now = DateTime.now();
@@ -87,9 +85,11 @@ class ProjectStore {
   }
 
   /// 保存正文（原子写）并同步索引条目。
+  @override
   Future<void> save(ProjectRecord rec) => _saveRecord(rec);
 
   /// 读取完整项目。缺失 / 损坏抛 [ProjectStoreException]。
+  @override
   Future<ProjectRecord> load(String id) async {
     final f = File('${_dirOf(id)}/$_projectName');
     if (!f.existsSync()) {
@@ -110,6 +110,7 @@ class ProjectStore {
   }
 
   /// 重命名（同步正文与索引；updatedAt 不变——纯改名不算编辑）。
+  @override
   Future<ProjectMeta> rename(String id, String name) async {
     final rec = await load(id);
     final renamed = rec.copyWith(name: name);
@@ -118,6 +119,7 @@ class ProjectStore {
   }
 
   /// 写缩略图（原子写；重渲染节流由会话层负责）。
+  @override
   Future<void> writeThumb(String id, List<int> pngBytes) async {
     if (!exists(id)) return;
     await _atomicWrite(File('${_dirOf(id)}/$_thumbName'), pngBytes);
@@ -126,6 +128,7 @@ class ProjectStore {
   // ---------------- 回收站 ----------------
 
   /// 移入回收站（目录原子改名 + 双索引更新）。30 天后可被 [purgeExpired] 清理。
+  @override
   Future<void> trash(String id) async {
     final dir = Directory(_dirOf(id));
     if (!dir.existsSync()) {
@@ -149,6 +152,7 @@ class ProjectStore {
   }
 
   /// 从回收站恢复（原地搬回 + 重建活跃索引条目）。
+  @override
   Future<void> restore(String id) async {
     final trashed = await _readTrashIndex();
     final hit = trashed.where((t) => t.meta.id == id).toList();
@@ -173,6 +177,7 @@ class ProjectStore {
   }
 
   /// 彻底删除（仅允许对回收站内的项目执行——先 trash 再 destroy）。
+  @override
   Future<void> destroy(String id) async {
     final trashed = await _readTrashIndex();
     if (!trashed.any((t) => t.meta.id == id)) {
@@ -187,6 +192,7 @@ class ProjectStore {
   }
 
   /// 清理超期回收站（默认 30 天）。now 可注入供测试。
+  @override
   Future<void> purgeExpired({
     Duration retention = const Duration(days: 30),
     DateTime? now,

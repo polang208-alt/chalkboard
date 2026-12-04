@@ -1,0 +1,230 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:chalkboard_mvp/document/board_document.dart';
+import 'package:chalkboard_mvp/document/camera.dart';
+import 'package:chalkboard_mvp/engine/stroke.dart';
+import 'package:chalkboard_mvp/session/project_session.dart';
+import 'package:chalkboard_mvp/storage/project_record.dart';
+import 'package:chalkboard_mvp/storage/project_repo.dart';
+
+/// 内存仓库：可注入失败（第 N 次 save 抛异常）供重试路径测试。
+class FakeRepo implements ProjectRepo {
+  final Map<String, ProjectRecord> store = {};
+  final List<String> order = [];
+  int saveCount = 0;
+  int saveInFlight = 0;
+  int failSaveAt = -1; // 1-based：第几次 save 抛异常
+
+  @override
+  Future<ProjectMeta> create(String name) async {
+    final now = DateTime.now();
+    final rec = ProjectRecord(
+      meta: ProjectMeta(
+          id: 'p${store.length}_test',
+          name: name,
+          createdAt: now,
+          updatedAt: now,
+          boardCount: 1,
+          strokeCount: 0),
+      boards: [const BoardData([])],
+      infinite: const InfiniteData([], ui.Offset.zero, 1.0),
+    );
+    store[rec.meta.id] = rec;
+    order.add(rec.meta.id);
+    return rec.meta;
+  }
+
+  @override
+  Future<void> save(ProjectRecord rec) async {
+    saveCount++;
+    saveInFlight++;
+    if (saveCount == failSaveAt) {
+      saveInFlight--;
+      throw StateError('injected failure #$saveCount');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    store[rec.meta.id] = rec;
+    saveInFlight--;
+  }
+
+  @override
+  Future<ProjectRecord> load(String id) async {
+    final rec = store[id];
+    if (rec == null) throw ProjectStoreException('missing $id');
+    return rec;
+  }
+
+  @override
+  Future<List<ProjectMeta>> listAll() async {
+    final list = [for (final r in store.values) r.meta];
+    list.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    return list;
+  }
+
+  @override
+  Future<List<TrashedProject>> listTrashed() async => const [];
+
+  @override
+  Future<ProjectMeta> rename(String id, String name) async =>
+      (await load(id)).meta.copyWith(name: name);
+
+  @override
+  Future<void> trash(String id) async {}
+
+  @override
+  Future<void> restore(String id) async {}
+
+  @override
+  Future<void> destroy(String id) async => store.remove(id);
+
+  @override
+  Future<void> purgeExpired({Duration? retention, DateTime? now}) async {}
+
+  @override
+  Future<void> writeThumb(String id, List<int> pngBytes) async {}
+}
+
+Stroke chalkStroke(double x0, double y0) => Stroke(
+    const StrokeStyle(color: ui.Color(0xFFF6F1E4), size: 7),
+    [StrokePoint(ui.Offset(x0, y0), .5), StrokePoint(ui.Offset(x0 + 40, y0), .6)],
+    true);
+
+void main() {
+  test('文档变化 → 去抖后自动落盘（含提交笔，不含进行中 active）', () async {
+    final repo = FakeRepo();
+    final s = ProjectSession(repo, autosaveDelay: const Duration(milliseconds: 40));
+    final d = BoardDocument();
+    final cam = CanvasCamera();
+    final rec = await s.bootstrap(newBoardCount: 1);
+    expect(rec, isNotNull);
+    s.watch(boards: [d], infinite: d, camera: cam);
+
+    d.beginStroke(const ui.Offset(10, 10), .5,
+        const StrokeStyle(color: ui.Color(0xFFF6F1E4), size: 7),
+        simulatedPressure: true);
+    d.extendStroke(const ui.Offset(50, 10), .6);
+    d.endStroke(); // 提交 → dirty
+    // 进行中的另一笔（未提交）不应入盘
+    d.beginStroke(const ui.Offset(99, 99), .5,
+        const StrokeStyle(color: ui.Color(0xFFEBD65A), size: 5),
+        simulatedPressure: true);
+
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    final saved = repo.store[s.currentId]!;
+    expect(saved.boards.first.strokes.length, 1);
+    expect(saved.boards.first.strokes.first.points.first.pos.dx, 10);
+    expect(saved.infinite!.strokes.length, 1);
+    s.dispose();
+  });
+
+  test('捕获：页码/相机/多板全量', () {
+    final repo = FakeRepo();
+    final s = ProjectSession(repo);
+    final d0 = BoardDocument()..restoreStrokes([chalkStroke(1, 1)]);
+    final d1 = BoardDocument()..restoreStrokes([chalkStroke(2, 2)]);
+    final cam = CanvasCamera();
+    cam.restore(const ui.Offset(-100, 200), 0.5);
+    s.watch(boards: [d0, d1], infinite: d1, camera: cam);
+    s.onPageChanged(1);
+    final cap = s.capture();
+    expect(cap.boards.length, 2);
+    expect(cap.page, 1);
+    expect(cap.infinite!.pan, const ui.Offset(-100, 200));
+    expect(cap.infinite!.scale, 0.5);
+    expect(cap.meta.boardCount, 2);
+    expect(cap.totalStrokes, 3);
+    s.dispose();
+  });
+
+  test('持续变化封顶：不等到空闲也落盘（maxWait 强制）', () async {
+    final repo = FakeRepo();
+    final s = ProjectSession(repo,
+        autosaveDelay: const Duration(milliseconds: 200),
+        maxWait: const Duration(milliseconds: 100));
+    final d = BoardDocument();
+    await s.bootstrap();
+    s.watch(boards: [d], infinite: d);
+    // 每 50ms 一次变化，连续 400ms —— 去抖永不空闲
+    for (var i = 0; i < 8; i++) {
+      _strokeAt(d, 10.0 + i);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    expect(repo.saveCount, greaterThan(0)); // 100ms 封顶已触发
+    s.dispose();
+  });
+
+  test('flush 串行：不并发写盘；页面翻动也算编辑', () async {
+    final repo = FakeRepo();
+    final s = ProjectSession(repo);
+    final d = BoardDocument();
+    await s.bootstrap();
+    s.watch(boards: [d], infinite: d);
+    _strokeAt(d, 5);
+    s.onPageChanged(1);
+    final before = repo.saveCount; // bootstrap 已存 1 次
+    final f1 = s.flush();
+    final f2 = s.flush();
+    await Future.wait([f1, f2]);
+    expect(repo.saveInFlight, 0); // 无残留并发
+    expect(repo.saveCount, before + 1); // 只有这一次自动保存（第二次 flush 不脏）
+    final saved = repo.store[s.currentId]!;
+    expect(saved.page, 1);
+    s.dispose();
+  });
+
+  test('保存失败保留脏标记 → 下次变化重试成功', () async {
+    // failSaveAt=2：#1 是 bootstrap 的建库保存（须成功），
+    // #2 是首次自动保存（注入失败），#3 重试成功。
+    final repo = FakeRepo()..failSaveAt = 2;
+    final s = ProjectSession(repo, autosaveDelay: const Duration(milliseconds: 30));
+    final d = BoardDocument();
+    await s.bootstrap();
+    s.watch(boards: [d], infinite: d);
+    _strokeAt(d, 5);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(repo.saveCount, 2); // 失败了一次
+    expect(repo.store[s.currentId]!.boards.first.strokes, isEmpty);
+    _strokeAt(d, 7); // 再编辑 → 重试
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    expect(repo.saveCount, 3);
+    expect(repo.store[s.currentId]!.boards.first.strokes.length, 2);
+    s.dispose();
+  });
+
+  test('bootstrap：空仓库 → 新建 newBoardCount 块空板并落盘', () async {
+    final repo = FakeRepo();
+    final s = ProjectSession(repo);
+    final rec = await s.bootstrap(newBoardCount: 5);
+    expect(rec!.boards.length, 5);
+    expect(repo.store[rec.meta.id]!.boards.length, 5);
+    s.dispose();
+  });
+
+  test('bootstrap：lastId 优先；lastId 失效 → 最近项目', () async {
+    final repo = FakeRepo();
+    final a = await repo.create('a');
+    await Future<void>.delayed(const Duration(milliseconds: 2));
+    final b = await repo.create('b');
+    final s = ProjectSession(repo);
+    final rec = await s.bootstrap(lastId: a.id);
+    expect(rec!.meta.id, a.id);
+    final s2 = ProjectSession(repo);
+    final rec2 = await s2.bootstrap(lastId: 'ghost');
+    expect(rec2!.meta.id, b.id); // listAll 取最新
+    s.dispose();
+    s2.dispose();
+  });
+}
+
+/// 在文档上落一笔并提交（测试便捷函数）。
+Stroke _strokeAt(BoardDocument d, double x) {
+  final st = Stroke(
+      const StrokeStyle(color: ui.Color(0xFFF6F1E4), size: 7),
+      [StrokePoint(ui.Offset(x, 10), .5), StrokePoint(ui.Offset(x + 20, 10), .5)],
+      true);
+  d.beginStroke(st.points.first.pos, .5, st.style, simulatedPressure: true);
+  d.extendStroke(st.points.last.pos, .5);
+  d.endStroke();
+  return st;
+}

@@ -31,6 +31,9 @@ import '../trace/skeleton.dart' as skel;
 import '../trace/punct_strokes.dart';
 import '../trace/svg_to_strokes.dart';
 import '../trace/vtracer_bridge.dart';
+import '../session/project_session.dart';
+import '../storage/project_record.dart';
+import '../storage/repo_factory.dart' show openDefaultRepo, ProjectRepo;
 import 'bench.dart';
 import 'board_page.dart';
 import 'chalk_tray.dart';
@@ -107,6 +110,19 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   bool _benchRunning = false;
   bool _infiniteSeeded = false;
 
+  // ---- 会话持久化（M2）：自动保存 + 杀 App 重启恢复 ----
+  ProjectSession? _session;
+  late final AppLifecycleListener _lifecycle = AppLifecycleListener(
+    onStateChange: (s) {
+      // 后台/锁屏/来电都是丢失窗口：立即 flush（仅脏时写盘）。
+      if (s == AppLifecycleState.inactive ||
+          s == AppLifecycleState.paused ||
+          s == AppLifecycleState.hidden) {
+        unawaited(_session?.flush() ?? Future<void>.value());
+      }
+    },
+  );
+
   // ---- 模式1手势机：单指/笔=书写；双指拖动=切板；双指轻点=呼出工具 ----
   final Map<int, _PtrTrack> _pointers = {};
   bool _flipping = false;
@@ -130,14 +146,22 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     for (var i = 0; i < 5; i++) {
       _engines.add(BoardEngine(id: i));
     }
+    _mode = loadStudioMode();
     _pages.addListener(() {
       if (!_pages.hasClients) return;
       final p = _pages.page;
       if (p != null) {
         final r = p.round();
-        if (r != _page && mounted) setState(() => _page = r);
+        if (r != _page && mounted) {
+          setState(() => _page = r);
+          _session?.onPageChanged(r);
+        }
       }
     });
+    // 会话恢复（异步）：首次帧空板 → 磁盘记录就绪后重建引擎/相机。
+    // 启动窗口极短（索引+正文一次读），期间落笔的笔画会被恢复覆盖——
+    // 人手速达不到（<100ms），风险接受（后续版本可改 main 里预载）。
+    unawaited(_sessionInit());
     // 首次使用提示：6 秒后自动淡出
     _hintTimer = Timer(const Duration(seconds: 6), () {
       if (mounted) setState(() => _hintVisible = false);
@@ -178,6 +202,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   @override
   void dispose() {
     _hintTimer?.cancel();
+    _lifecycle.dispose();
+    _session?.dispose();
     _overlay.dispose();
     _pages.dispose();
     for (final e in _engines) {
@@ -206,8 +232,10 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   void _switchMode(StudioMode m) {
     if (m == _mode) return;
+    saveStudioMode(m); // 重启回到上次模式
     setState(() => _mode = m);
-    if (m == StudioMode.infinite) _ensureInfiniteSeeded();
+    // 持久化时代不再种子演示涂鸦（原行为：空无限画布切换即播种）；
+    // 演示内容仅保留给 ?mode=infinite 自动化入口。
   }
 
   void _openProjects() {
@@ -428,8 +456,71 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     }
   }
 
-  void _addBoard() =>
-      setState(() => _engines.add(BoardEngine(id: _engines.length)));
+  void _addBoard() {
+    setState(() => _engines.add(BoardEngine(id: _engines.length)));
+    _rewatchSession();
+  }
+
+  // ---- 会话持久化（M2）----
+
+  /// 启动恢复：打开仓库 → 选定项目 → 重建引擎/相机。仓库不可用则静默
+  /// 降级（本次会话不持久化，功能照常）。
+  Future<void> _sessionInit() async {
+    final ProjectRepo repo;
+    try {
+      repo = await openDefaultRepo();
+    } catch (e) {
+      debugPrint('[session] 仓库打开失败(不持久化): $e');
+      return;
+    }
+    final session = ProjectSession(repo);
+    final rec = await session.bootstrap(newBoardCount: 5);
+    if (rec == null) return;
+    _session = session;
+    _restoreProject(rec);
+    if (mounted) setState(() {}); // 触发 PageView 重建到新引擎集
+  }
+
+  /// 把磁盘记录应用到引擎集：重建板组（数量以记录为准，≥1 块），
+  /// 恢复无限画布笔画与相机、回到上次停的板。
+  void _restoreProject(ProjectRecord rec) {
+    for (final e in _engines) {
+      e.dispose();
+    }
+    _engines.clear();
+    final n = math.max(1, rec.boards.length);
+    for (var i = 0; i < n; i++) {
+      final doc = BoardDocument()
+        ..restoreStrokes(i < rec.boards.length
+            ? rec.boards[i].strokes
+            : const <Stroke>[]);
+      _engines.add(BoardEngine(id: i, document: doc));
+    }
+    final inf = rec.infinite;
+    _infinite.doc.restoreStrokes(inf?.strokes ?? const <Stroke>[]);
+    if (inf != null) {
+      _infinite.camera.restore(inf.pan, inf.scale);
+    }
+    _page = rec.page.clamp(0, n - 1);
+    if (_pages.hasClients) {
+      _pages.jumpToPage(_page);
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _pages.hasClients) _pages.jumpToPage(_page);
+      });
+    }
+    _rewatchSession();
+  }
+
+  /// 结构变化（加板/恢复）后重新订阅文档集。
+  void _rewatchSession() {
+    _session?.watch(
+      boards: [for (final e in _engines) e.doc],
+      infinite: _infinite.doc,
+      camera: _infinite.camera,
+      page: _page,
+    );
+  }
 
   // ---- 图片描摹（VTracer WASM：即时、本地、免服务器） ----
 

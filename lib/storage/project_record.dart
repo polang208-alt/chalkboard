@@ -62,10 +62,14 @@ class ProjectRecord {
   final List<BoardData> boards;
   final InfiniteData? infinite;
 
+  /// 板组模式当前停在第几块（视图态；重启回到上次位置）。
+  final int page;
+
   const ProjectRecord({
     required this.meta,
     required this.boards,
     this.infinite,
+    this.page = 0,
   });
 
   int get totalStrokes =>
@@ -78,11 +82,13 @@ class ProjectRecord {
     List<BoardData>? boards,
     InfiniteData? infinite,
     bool dropInfinite = false,
+    int? page,
   }) =>
       ProjectRecord(
         meta: meta.copyWith(name: name, updatedAt: updatedAt),
         boards: boards ?? this.boards,
         infinite: dropInfinite ? null : (infinite ?? this.infinite),
+        page: page ?? this.page,
       );
 }
 

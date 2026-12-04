@@ -110,10 +110,11 @@ void main() {
         id: 'pabc_0001', name: '测试项目', createdAt: DateTime.fromMillisecondsSinceEpoch(1732800000000),
         updatedAt: DateTime.fromMillisecondsSinceEpoch(1732809999000),
         boardCount: 3, strokeCount: 45);
-    final rec = ProjectRecord(meta: meta, boards: boards, infinite: inf);
+    final rec = ProjectRecord(meta: meta, boards: boards, infinite: inf, page: 2);
 
     final back = BoardCodec.recordFromJson(BoardCodec.recordToJson(rec));
     expect(back.meta.id, meta.id);
+    expect(back.page, 2);
     expect(back.meta.name, meta.name);
     expect(back.meta.createdAt, meta.createdAt);
     expect(back.meta.updatedAt, meta.updatedAt);
@@ -143,6 +144,7 @@ void main() {
     final back = BoardCodec.recordFromJson(BoardCodec.recordToJson(rec));
     expect(back.infinite, isNull);
     expect(back.boards.length, 1);
+    expect(back.page, 0); // 缺省页码
   });
 
   test('meta 计数由正文推导（不信索引副本）', () {

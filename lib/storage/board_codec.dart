@@ -83,6 +83,7 @@ class BoardCodec {
         'name': r.meta.name,
         'createdAt': r.meta.createdAt.millisecondsSinceEpoch,
         'updatedAt': r.meta.updatedAt.millisecondsSinceEpoch,
+        'page': r.page,
         'boards': [
           for (final b in r.boards) docToJson(b.strokes),
         ],
@@ -125,7 +126,11 @@ class BoardCodec {
       strokeCount: boards.fold<int>(0, (n, b) => n + b.strokes.length) +
           (infinite?.strokes.length ?? 0),
     );
-    return ProjectRecord(meta: meta, boards: boards, infinite: infinite);
+    return ProjectRecord(
+        meta: meta,
+        boards: boards,
+        infinite: infinite,
+        page: (j['page'] as num?)?.toInt() ?? 0);
   }
 
   static DateTime _ms(dynamic v) => v is num

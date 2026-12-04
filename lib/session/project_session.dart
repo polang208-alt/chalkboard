@@ -1,0 +1,205 @@
+import 'dart:async';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart' show debugPrint;
+
+import '../ai/ai_storage.dart' as kv;
+import '../document/board_document.dart';
+import '../document/camera.dart';
+import '../engine/stroke.dart';
+import '../storage/project_record.dart';
+import '../storage/project_repo.dart';
+
+/// 会话层：当前项目 + 文档集 → 自动落盘。
+///
+/// 职责边界（对 home 保持克制）：
+/// - 只管「何时存 / 存什么」——订阅 [BoardDocument] 变化，去抖后整存；
+/// - 不管引擎（home 保留引擎所有权），结构变化（加板/切项目）后重调 [watch]；
+/// - bootstrap 只做「选哪个项目恢复」，恢复动作（重建引擎）由 home 执行。
+///
+/// 保存时机三入口：文档变化（去抖 800ms，持续绘制封顶 3s 强制一次）、
+/// 生命周期 pause（home 接 AppLifecycleListener 调 [flush]）、dispose 前尽力。
+class ProjectSession {
+  ProjectSession(this.repo,
+      {this.autosaveDelay = const Duration(milliseconds: 800),
+      this.maxWait = const Duration(seconds: 3)});
+
+  final ProjectRepo repo;
+  final Duration autosaveDelay;
+  final Duration maxWait;
+
+  static const String _lastIdKey = 'session.currentProject';
+
+  String? currentId;
+  ProjectMeta? meta;
+
+  Timer? _timer;
+  DateTime? _firstDirty;
+  bool _dirty = false;
+  bool _disposed = false;
+  Future<void> _flushChain = Future<void>.value();
+
+  List<BoardDocument> _boards = const [];
+  BoardDocument? _infiniteDoc;
+  CanvasCamera? _camera;
+  int _page = 0;
+
+  // ---------------- 订阅 ----------------
+
+  /// 订阅当前文档集（启动恢复后 / 加板 / 未来切项目时重调）。
+  /// 相机不监听（视图态不触发保存），由 [onPageChanged] 显式报页码。
+  void watch({
+    required List<BoardDocument> boards,
+    BoardDocument? infinite,
+    CanvasCamera? camera,
+    int page = 0,
+  }) {
+    for (final d in _followed()) {
+      d.removeListener(_onDocChange);
+    }
+    _boards = boards;
+    _infiniteDoc = infinite;
+    _camera = camera;
+    _page = page;
+    for (final d in _followed()) {
+      d.addListener(_onDocChange);
+    }
+  }
+
+  List<BoardDocument> _followed() => <BoardDocument>[
+        ..._boards,
+        if (_infiniteDoc != null) _infiniteDoc!,
+      ];
+
+  void _onDocChange() => _markDirty();
+
+  /// 视图态变化（翻板）也算编辑——重启要回到上次停的板。
+  void onPageChanged(int page) {
+    if (_page == page) return;
+    _page = page;
+    _markDirty();
+  }
+
+  void _markDirty() {
+    if (_disposed) return;
+    _dirty = true;
+    final now = DateTime.now();
+    _firstDirty ??= now;
+    _timer?.cancel();
+    // 持续书写不断重置去抖，会无限推迟保存——超 maxWait 强制落盘。
+    final elapsed = now.difference(_firstDirty!);
+    _timer = Timer(
+        elapsed >= maxWait ? Duration.zero : autosaveDelay, _fireFlush);
+  }
+
+  void _fireFlush() {
+    unawaited(flush());
+  }
+
+  // ---------------- 启动 ----------------
+
+  /// 选定恢复哪个项目：lastId → 最近项目 → 新建（[newBoardCount] 块空板）。
+  /// 返回 null = 仓库彻底不可用（本次会话不持久化，功能照常）。
+  Future<ProjectRecord?> bootstrap(
+      {String? lastId, int newBoardCount = 5, String newName = '我的黑板'}) async {
+    try {
+      await repo.purgeExpired();
+    } catch (e) {
+      debugPrint('[session] 回收站清理跳过: $e');
+    }
+    ProjectRecord? rec;
+    if (lastId != null && lastId.isNotEmpty) {
+      try {
+        rec = await repo.load(lastId);
+      } catch (e) {
+        debugPrint('[session] 上次项目不可恢复: $e');
+      }
+    }
+    if (rec == null) {
+      final all = await repo.listAll();
+      if (all.isNotEmpty) {
+        try {
+          rec = await repo.load(all.first.id);
+        } catch (e) {
+          debugPrint('[session] 最近项目不可恢复: $e');
+        }
+      }
+    }
+    if (rec == null) {
+      try {
+        final m = await repo.create(newName);
+        rec = (await repo.load(m.id)).copyWith(
+            boards: [for (var i = 0; i < newBoardCount; i++) const BoardData([])]);
+        await repo.save(rec);
+      } catch (e) {
+        debugPrint('[session] 创建项目失败: $e');
+        return null;
+      }
+    }
+    currentId = rec.meta.id;
+    meta = rec.meta;
+    kv.write(_lastIdKey, currentId!);
+    return rec;
+  }
+
+  // ---------------- 捕获 / 落盘 ----------------
+
+  /// 当前文档集 → 记录。提交笔（不含进行中的 active）全量拷贝。
+  ProjectRecord capture() {
+    final now = DateTime.now();
+    final m = meta ??
+        ProjectMeta(
+            id: currentId ?? '',
+            name: '我的黑板',
+            createdAt: now,
+            updatedAt: now,
+            boardCount: 0,
+            strokeCount: 0);
+    return ProjectRecord(
+      meta: m.copyWith(updatedAt: now, boardCount: _boards.length),
+      page: _page,
+      boards: [
+        for (final d in _boards) BoardData(List<Stroke>.of(d.strokes)),
+      ],
+      infinite: _infiniteDoc == null
+          ? null
+          : InfiniteData(
+              List<Stroke>.of(_infiniteDoc!.strokes),
+              _camera?.pan ?? ui.Offset.zero,
+              _camera?.scale ?? 1.0,
+            ),
+    );
+  }
+
+  /// 立即落盘（生命周期 pause / 切项目 / dispose 用）。串行化防重入。
+  Future<void> flush() {
+    _flushChain = _flushChain.then((_) => _doFlush());
+    return _flushChain;
+  }
+
+  Future<void> _doFlush() async {
+    _timer?.cancel();
+    if (!_dirty || _disposed || currentId == null) return;
+    _dirty = false;
+    _firstDirty = null;
+    final rec = capture();
+    try {
+      await repo.save(rec);
+      meta = rec.meta;
+    } catch (e) {
+      _dirty = true; // 失败保留脏标记，下次变化再试
+      _firstDirty ??= DateTime.now();
+      debugPrint('[session] 自动保存失败(将重试): $e');
+    }
+  }
+
+  /// 摘除全部订阅并停表。不在此 flush——真正退出窗口是生命周期
+  /// paused/inactive（home 已接），dispose 时 flush 链未必跑得完。
+  void dispose() {
+    _disposed = true;
+    _timer?.cancel();
+    for (final d in _followed()) {
+      d.removeListener(_onDocChange);
+    }
+  }
+}
