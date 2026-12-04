@@ -155,7 +155,8 @@ ssh 后运行: /data/home/bin/deploy-demo.sh
 
 粉笔盒 photo 图标 → 选图 → 本地 WASM 描摹（毫秒~秒级，零服务器）→ 色块轮廓
 逐笔写成粉笔笔画。参数：poster 预设 + spline + simplify 1.2 + max_colors 5。
-自动化验收：`?traceimg=testimg.jpg`（同源图直接走管线）。
+自动化验收：`?traceimg=testimg/testimg.jpg`（同源图直接走管线；
+serve_web.py 把 `/testimg/` 前缀映射到 `test/web_images/`，不随构建打包）。
 引擎：visioncortex/vtracer 1.0（MIT），自建包装 crate `vtracer-web`
 （RGBA + JSON 参数 → SVG），wasm-pack web target 编译。
 

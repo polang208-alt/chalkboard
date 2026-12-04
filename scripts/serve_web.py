@@ -80,7 +80,14 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _serve(self, head):
         url_path = urlsplit(self.path).path
-        path = self.translate_path(url_path)
+        if url_path.startswith("/testimg/"):
+            # 自动化验收图片（test/web_images/）：不进 web/ 源目录，
+            # 避免随 flutter build web 打进产物；仅本服务器按前缀映射提供。
+            repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            path = os.path.join(repo, "test", "web_images",
+                                os.path.basename(url_path))
+        else:
+            path = self.translate_path(url_path)
         if os.path.isdir(path):
             path = os.path.join(path, "index.html")
         if not os.path.isfile(path):

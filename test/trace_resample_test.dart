@@ -1,7 +1,5 @@
 // _rdp / _catmullRomResample 行为验证（函数体从 skeleton.dart 复刻）。
 import 'dart:math' as math;
-import 'dart:ui' show Offset;
-
 import 'package:flutter_test/flutter_test.dart';
 
 List<Offset> rdp(List<Offset> pts, double eps) {

@@ -38,7 +38,7 @@ Future<List<AiStrokeSpec>?> traceLocal(
   final (rgba, mw, mh) = img;
   final prob = await LocalOnnx.instance.run(rgba, mw, mh);
   if (prob == null) return null;
-  final mask = _maskFromProb(prob.prob, prob.width, prob.height);
+  final mask = _maskFromProb(prob.prob, prob.w, prob.h);
   final strokes = skel.SkeletonTrace.trace(
     rgba,
     mw,
@@ -153,7 +153,8 @@ class LocalOnnx {
   bool? _failed; // null=未试过，true=已知失败（本会话不再尝试）
   bool _busy = false;
 
-  Future<_ProbMap?> run(Uint8List rgba, int width, int height) async {
+  Future<({Float32List prob, int w, int h})?> run(
+      Uint8List rgba, int width, int height) async {
     if (_failed == true || _busy) return null;
     _busy = true;
     try {
@@ -181,7 +182,7 @@ class LocalOnnx {
         prob[i] = (flat[i] as num).toDouble();
       }
       _failed = false;
-      return _ProbMap(prob, ww, hh);
+      return (prob: prob, w: ww, h: hh);
     } catch (e) {
       debugPrint('[trace] 本地推理不可用: $e');
       _failed = true;
@@ -190,11 +191,4 @@ class LocalOnnx {
       _busy = false;
     }
   }
-}
-
-class _ProbMap {
-  final Float32List prob;
-  final int width;
-  final int height;
-  const _ProbMap(this.prob, this.width, this.height);
 }

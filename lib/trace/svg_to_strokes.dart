@@ -9,8 +9,12 @@ class SvgTraceResult {
   final ui.Rect placedBounds;
   final int pathCount; // SVG 内 path 总数（含被过滤的）
   final String modeLabel;
+
+  /// 空结果的人话原因（如原生端彩色图「暂仅支持 web」）；
+  /// null = 普通未识别（走调用方默认文案）。
+  final String? emptyHint;
   SvgTraceResult(this.strokes, this.placedBounds, this.pathCount,
-      {this.modeLabel = '图片模式'});
+      {this.modeLabel = '图片模式', this.emptyHint});
 }
 
 /// vtracer 输出的 SVG → 粉笔笔画。

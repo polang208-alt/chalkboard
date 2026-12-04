@@ -49,7 +49,7 @@ class _StrokePreviewState extends State<StrokePreview> {
             )
           : const Center(
               child: Text('预览加载中…',
-                  style: TextStyle(color: const Color(0x61FFFFFF), fontSize: 12)),
+                  style: TextStyle(color: Color(0x61FFFFFF), fontSize: 12)),
             ),
     );
   }

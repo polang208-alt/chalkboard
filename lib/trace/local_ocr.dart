@@ -229,8 +229,10 @@ class LocalOcr {
     final (x0, y0, x1, y1) = b;
     final cw = (x1 - x0).round(), ch = (y1 - y0).round();
     if (cw < 2 || ch < 2) return ('', 0.0);
-    // 裁剪 + resize 到 48 高（宽 = ceil(48×宽高比)，双线性）
-    final imgW = math.max(1, (48.0 * cw / ch).ceil());
+    // 裁剪 + resize 到 48 高（宽 = ceil(48×宽高比)，双线性）。
+    // 宽度封顶 1600：病态扁宽误检框（如 1600×4）会按宽高比把宽度撑到
+    // 上万像素（单张张量 ~11MB）；正常整行文本（宽高比 ≤ 33）不受影响。
+    final imgW = math.min(1600, math.max(1, (48.0 * cw / ch).ceil()));
     final crop = await _cropResizeRgba(rgba, w, h, x0, y0, x1, y1, imgW, 48);
     // normalize (x/255 - 0.5)/0.5, CHW（注意与 det 的 ImageNet 归一化不同）
     final x = Float32List(3 * 48 * imgW);
@@ -249,10 +251,14 @@ class LocalOcr {
         .run({_rec!.inputNames.first: input})
         .timeout(const Duration(seconds: 30));
     final out = outputs.values.first;
-    final shape = out.shape; // [1, T, 6625]
+    final shape = out.shape; // [1, T, C]（C 应等于 charset 长度 = 18710）
     final flat = await out.asFlattenedList();
-    final t = shape.length >= 2 ? shape[1] : flat.length ~/ 6625;
-    final classes = shape.length >= 3 ? shape[2] : 6625;
+    // 类数兑底从 charset 派生（此前硬编码 6625 是 v3 残留，仅 shape
+    // 异常时才走到）；t 的兑底依赖 classes，先算 classes。
+    final classes =
+        shape.length >= 3 ? shape[2] : (_charset?.length ?? 18710);
+    final t =
+        shape.length >= 2 ? shape[1] : flat.length ~/ math.max(1, classes);
     return _ctcDecode(flat, t, classes);
   }
 

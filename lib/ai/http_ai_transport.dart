@@ -133,7 +133,11 @@ String extractContent(http.Response res) {
     final err = data['error'];
     throw FormatException('响应无 choices${err != null ? '（$err）' : ''}');
   }
-  final msg = (choices.first as Map)['message'];
+  final first = choices.first;
+  if (first is! Map) {
+    throw const FormatException('响应 choices[0] 不是 JSON 对象');
+  }
+  final msg = first['message'];
   if (msg is! Map) return '';
   final content = msg['content'];
   if (content is List) {

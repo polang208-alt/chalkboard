@@ -922,7 +922,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
             '板尺寸=${_activeDoc == _engines[_page].doc ? _engines[_page].size : _infinite.viewport}');
       }
       if (result.strokes.isEmpty) {
-        _setTrace('没能识别出轮廓，换张边缘清晰的图试试');
+        // 区分「没识别出」与「能力边界」（原生彩色图）：后者给明确指引。
+        _setTrace(result.emptyHint ?? '没能识别出轮廓，换张边缘清晰的图试试',
+            holdSeconds: result.emptyHint != null ? 10 : 4);
         return;
       }
       final doc = _activeDoc;
@@ -950,7 +952,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           doc.endStroke();
           if (drawn % 60 == 0) {
             // 阶段面包屑：闪退时用户能看到卡在哪一步
-            _setTrace('${result.modeLabel}：写入中 ${drawn ~/ 1}/$total 笔…',
+            _setTrace('${result.modeLabel}：写入中 $drawn/$total 笔…',
                 holdSeconds: 30);
           }
           await Future<void>.delayed(const Duration(milliseconds: 8));
@@ -1260,18 +1262,20 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           // web 兜底结束；原生端的离线 OCR 已在上面完成，绝不走到这里。
         }
       }
-      // 三级降级：本地 ONNX 推理（iOS/Android，无网络依赖）→ 远程端点
-      //（web/未配置本地）→ 降分辨率 Otsu 兜底。
-      // v0.7.6/7 的致命 bug：本地推理成功后结果被丢弃，永远掉进主图
-      //（≤1600）分辨率纯 Dart Otsu 骨架化——数十亿内层循环 + 每轮 MB 级
-      // 临时数组，UI 冻结数分钟，iOS 上被系统杀进程（用户实测"导入即闪退、
-      // 偶尔正常"=本地推理恰好失败走远程的时候）。
+      // 降级链（纯离线红线）：
+      // - 原生（iOS/Android）：本地 ONNX 推理 → 降分辨率 Otsu 兜底，零网络。
+      //   此前本地推理失败会静默退远程（照片外发 demo 端点），违反离线
+      //   承诺——已改死：原生端绝不外发，失败直接落本地兜底。
+      // - web：无原生 ONNX 插件，远程端点是唯一保留远程的例外 → Otsu 兜底。
+      // v0.7.6/7 的致命 bug（历史教训保留）：本地推理成功后结果被丢弃，
+      // 永远掉进主图（≤1600）分辨率纯 Dart Otsu 骨架化——数十亿内层循环 +
+      // 每轮 MB 级临时数组，UI 冻结数分钟，iOS 上被系统杀进程（用户实测
+      // "导入即闪退、偶尔正常"=本地推理恰好失败走远程的时候）。
       List<AiStrokeSpec>? local;
       local = await traceLocal(srcBytes,
           anchor: _traceAnchor(), maxW: box.width, maxH: box.height);
-      final remote = local != null
-          ? null
-          : await fetchRemoteSkeleton(
+      final remote = kIsWeb
+          ? await fetchRemoteSkeleton(
               srcBytes,
               anchor: _traceAnchor(),
               maxW: box.width,
@@ -1279,20 +1283,21 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
               gScale: gScale,
               origW: w,
               origH: h,
-            );
+            )
+          : null;
       // 图上的尺寸标注/孤立字母也会被 OCR 命中，但把工程图改写成几行字
       // 属于「完全不相干」；没有足够中文就当无文字，改走临摹。
       final cjkCount = ocr.fold<int>(
           0, (n, l) => n + RegExp(r'[\u3400-\u9fff]').allMatches(l.text).length);
       final transcribeOk = wantTranscribe && cjkCount >= 4;
       debugPrint('[trace] OCR ${ocr.length} 行/中文 $cjkCount 字 | '
-          '${local != null ? "本地推理 ${local.length} 笔" : remote == null ? "远程不可用" : "远程 ${remote.strokes.length} 笔"}');
+          '${local != null ? "本地推理 ${local.length} 笔" : kIsWeb ? (remote == null ? "web 远程不可用" : "web 远程 ${remote.strokes.length} 笔") : "本地推理失败，落 Otsu 兜底"}');
       if (wantTranscribe && !transcribeOk && !ocrFailed) {
         _setTrace(
             ocr.isEmpty ? '未检测到文字行，已按临摹处理' : '未检测到足够文字，已按临摹处理',
             holdSeconds: 5);
       }
-      // 整图骨架（世界坐标）：本地优先，其次远程；誊写的框外涂鸦与
+      // 整图骨架（世界坐标）：原生=本地推理，web=远程；誊写的框外涂鸦与
       // 临摹输出都从这里拿。
       final skeletonStrokes = local ?? remote?.strokes;
       if (transcribeOk) {
@@ -1311,6 +1316,14 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           anchor: _traceAnchor(), maxW: box.width, maxH: box.height);
       return SvgTraceResult(strokes, ui.Rect.zero, strokes.length,
           modeLabel: '临摹·本地');
+    }
+    // 彩色图（VTracer WASM 色块描边）是 web 专属能力。原生端没有实现，
+    // 不让 stub 的 UnsupportedError 裸抛给用户——返回带人话提示的空结果，
+    // 引导用手写/线稿照片（骨架化路径原生可用）。
+    if (!kIsWeb) {
+      return SvgTraceResult(const [], ui.Rect.zero, 0,
+          modeLabel: '彩色图片',
+          emptyHint: '彩色图片描摹暂仅支持 web 版；手写、线稿照片可正常导入');
     }
     final (srgba, sw, sh) = _downsample(rgba, w, h, 512);
     final svg = await traceSvg(srgba, sw, sh,

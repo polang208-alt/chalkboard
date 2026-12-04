@@ -572,7 +572,7 @@ class _TrashPageState extends State<TrashPage> {
                         fontSize: 15,
                         fontWeight: FontWeight.w600)),
                 const SizedBox(height: 4),
-                Text('${daysLeft} 天后自动移除',
+                Text('$daysLeft 天后自动移除',
                     style:
                         const TextStyle(color: Color(0x61FFFFFF), fontSize: 12)),
               ],
