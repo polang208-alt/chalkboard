@@ -21,6 +21,7 @@ import '../infinite/infinite_engine.dart';
 import '../trace/hanzi_strokes.dart';
 import '../trace/image_source.dart';
 import '../trace/local_ocr.dart';
+import '../trace/transcribe_geometry.dart';
 import '../trace/local_skeleton.dart';
 import '../trace/ocr_boxes.dart';
 import '../trace/trace_mode.dart';
@@ -685,51 +686,19 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final rw = (contentW * renderScale).round();
     final rh = (contentH * renderScale).round();
 
-    // 行中心按相对位置排布，并强制最小间距 1.15×行高（防上下行重叠）
-    final sorted = [...lines]..sort((a, b) => a.rect.center.dy.compareTo(b.rect.center.dy));
-    final centersY = <double>[];
-    var prevY = -1e9;
-    for (final l in sorted) {
-      final rel = (l.rect.center.dy / h).clamp(0.0, 1.0);
-      // 世界坐标纵向留 70 上边距，避免首行被画布顶边裁掉。
-      var cy = 70 + rel * math.max(0.0, contentH - 170);
-      if (cy - prevY < 115) cy = prevY + 115;
-      centersY.add(cy);
-      prevY = cy;
-    }
-    // 统一字号：基准取各行目标行高的中位数（黑板最小 100 世界单位），
-    // 再用最挤的一行算一次全局缩放。逐行缩字号会让短行暴涨、长行缩水，
-    // 誊写结果看起来像"逐行临摹"而不是重写。
-    final active = [for (final l in lines) if (l.text.trim().isNotEmpty) l];
-    var fontWorld = 100.0;
-    if (active.isNotEmpty) {
-      final hs = [for (final l in active) math.max(100.0, l.rect.height * gScale)]..sort();
-      fontWorld = hs[hs.length ~/ 2];
-    }
-    var fontSize = fontWorld * renderScale * 0.85;
-
-    // 等宽网格排版：全宽 1em / 半宽 0.5em；最宽行超可用宽度 → 全局缩字号。
-    // 替代原 TextPainter 字体测量——字形本身来自 medians/自绘库，无需字体。
+    // 布局几何（字号/行距/行中心）抽到纯函数 TranscribeLayout，单一真源，
+    // 便于单测与渲染验证。
+    final geo = TranscribeLayout.compute(
+      lines: [for (final l in lines) (l.rect, l.text)],
+      w: w,
+      h: h,
+      contentW: contentW,
+      contentH: contentH,
+      renderScale: renderScale,
+    );
+    final fontSize = geo.fontSize;
+    final laid = [for (final g in geo.laid) (g.text, g.cx, g.cy)];
     double advanceOf(int cp) => cp >= 0x2E80 ? 1.0 : 0.5;
-    final laid = <(String, double, double)>[];
-    var need = 1.0;
-    for (final line in active) {
-      final text = line.text.trim();
-      final cx = ((line.rect.left - w / 2) * gScale + contentW / 2) * renderScale;
-      final sortIdx = sorted.indexOf(line);
-      // centersY 已是画布世界坐标 [0, contentH]，直接换算成位图像素即可；
-      // 再减 contentH/2 会把行推到画布顶边之外（曾导致中间行整行消失）。
-      final cy = centersY[sortIdx] * renderScale;
-      var natural = 0.0;
-      for (final cp in text.runes) {
-        natural += advanceOf(cp);
-      }
-      need = math.max(need, natural * fontSize / math.max(120.0, rw - cx - 16));
-      laid.add((text, cx, cy));
-    }
-    if (need > 1.0) {
-      fontSize = math.max(16.0 * renderScale, fontSize / need);
-    }
     // 逐字符生成粉笔笔画：汉字查 medians（板书笔顺），标点/数字查自绘库；
     // 都没有的字符（字母/生僻字）跳过并计数——不再引入字体位图兜底。
     final hanziOk = await HanziStrokes.ensureLoaded();
