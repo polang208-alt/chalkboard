@@ -10,11 +10,11 @@ import '../ai/stroke_library.dart' show AiStrokeSpec;
 import 'endpoints.dart';
 import 'skeleton.dart' as skel;
 
-/// 模型输入侧长边上限。iOS 真机实测教训：1024 单次推理 ORT arena
-/// 峰值可达 ~364MB（服务器标度），叠加引擎/图片内存会触发 jetsam 闪退。
-/// 768 峰值降 ~44%，且掩码召回实测无损（细笔画字形完整检出，仅边缘
-/// 1px 差异——格线丢失反而是好事，下游去线会清理）。
-const int kLocalModelSide = 768;
+/// 模型输入侧长边上限。768 是闪退误诊期的产物（当时以为推理内存是根因，
+/// 实为返回链 bug 掉进 1600 Otsu 骨架化）；真实根因修复后 1024 完全安全，
+/// 且细笔画召回显著更好（真实照片实测：@1024 召回 0.98 / @768 仅 0.83，
+/// 细字掩码碎裂）。ORT arena 峰值 ~364MB，6GB 设备无压力。
+const int kLocalModelSide = 1024;
 
 /// 本地墨迹分割（flutter_onnxruntime，全平台原生推理）：
 /// 原图 bytes → [kLocalModelSide] 内解码 → RGBA 预处理为 CHW float

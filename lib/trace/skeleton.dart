@@ -162,10 +162,9 @@ class SkeletonTrace {
       sw.stop();
       debugPrint('[trace-time] 掩码直用 ${sw.elapsedMilliseconds}ms');
       final sw2 = Stopwatch()..start();
-      final (clean, skew) = _removeLines(bin, w, h);
+      bin = _removeRulesGated(bin, w, h);
       sw2.stop();
-      bin = clean;
-      debugPrint('[trace-time] 去横线 ${sw2.elapsedMilliseconds}ms 倾角 ${skew.toStringAsFixed(1)}°');
+      debugPrint('[trace-time] 掩码去线(门控) ${sw2.elapsedMilliseconds}ms');
     } else if (!invert) {
       // 浅底深线（纸/白板）：自适应阈值（抗光照不均）+ 彩墨判定 + 去小噪
       // forceOtsu：合成图（字体渲染/纯色图）双峰干净，Otsu 优于自适应
@@ -208,7 +207,6 @@ class SkeletonTrace {
 
     // 追踪
     final strokes = _traceStrokes(skel, dist, w, h, noMerge: noMerge);
-
     // 内容包围盒（原始前景）
     var minX = 1 << 30, minY = 1 << 30, maxX = -1, maxY = -1;
     for (var y = 0; y < h; y++) {
@@ -295,23 +293,32 @@ class SkeletonTrace {
         cur = sm;
       }
       final sm = cur;
+      // 抽稀（保转折）→ 重采样：在图像空间做（eps/步长与分辨率挂钩，
+      // 不受 fit 缩放影响——此前在世界坐标做，整页照片压到 0.35 比例后
+      // 单字笔画仅 2~7 世界单位，被 RDP eps 0.9 直接折叠成 2 点直线段，
+      // 真实照片实测质量崩坏的直接原因）；最后一步才映射到世界坐标。
+      final imgPts = <ui.Offset>[
+        for (final p in sm) ui.Offset(p.$1.toDouble(), p.$2.toDouble()),
+      ];
+      final thinImg = _catmullRomResample(_rdp(imgPts, 1.0), 7.0);
       final pts = <ui.Offset>[
-        for (final p in sm)
+        for (final p in thinImg)
           ui.Offset(
-            anchor.dx + (p.$1 - cx) * scale,
-            anchor.dy + (p.$2 - cy) * scale,
+            anchor.dx + (p.dx - cx) * scale,
+            anchor.dy + (p.dy - cy) * scale,
           )
       ];
-      // 抽稀（保转折）→ Catmull-Rom 样条重采样（线条平滑如手写）
-      final thin = _catmullRomResample(_rdp(pts, 0.9), 7.0);
-      // 宽度：平均骨架距离×2×scale → 世界单位粉笔粗细，clamp
+      // 宽度：与远程管线同公式同口径（dist×2+1）×scale×1.12/0.962，
+      // clamp 2.5~9.0。此前本地用 clamp(4.0, 8.0)：整页导入时比例粗细
+      // 仅 ~1-2 世界单位，全部被顶到 4.0——比掩码笔画粗 4~8 倍，
+      // 14 单位高的字直接糊成色块（真实照片实测质量崩坏的主因）。
       var d = 0.0;
       for (final p in s) {
         d += dist[p.$2 * w + p.$1];
       }
       d /= s.length;
-      final size = (d * 2 * scale).clamp(4.0, 8.0);
-      out.add(AiStrokeSpec(color: chalkColor, size: size, points: thin));
+      final size = ((d * 2 + 1.0) * scale * 1.12 / 0.962).clamp(2.5, 9.0);
+      out.add(AiStrokeSpec(color: chalkColor, size: size, points: pts));
     }
     if (droppedText > 0 || droppedLine > 0) {
       debugPrint('[trace] 誊写兜底: 剔除框内笔画 $droppedText 条 / 背景直线 $droppedLine 条');
@@ -679,6 +686,109 @@ class SkeletonTrace {
     return (closed2, ang);
   }
 
+  /// 模型掩码的贯穿线删除（与远程管线同语义）：仅当存在整行/整列
+  /// 长墨线（覆盖 ≥ 70% 边长，真格线/页边）时才启动；用行/列游程扫描
+  /// 实现（等价于长程开运算，但不重蹈 Otsu 兜底路径大核腐蚀的性能坑）。
+  ///
+  /// 此前误用 Otsu 路径的 [_removeLines]（55% 宽核 + 膨胀桥接）：真实照片
+  /// 实测会把整行文字当横线删掉——掩码被大面积吃掉只剩碎笔。
+  static List<bool> _removeRulesGated(List<bool> bin, int w, int h) {
+    final rowCount = List<int>.filled(h, 0);
+    final colCount = List<int>.filled(w, 0);
+    for (var y = 0; y < h; y++) {
+      final base = y * w;
+      for (var x = 0; x < w; x++) {
+        if (bin[base + x]) {
+          rowCount[y]++;
+          colCount[x]++;
+        }
+      }
+    }
+    var rowMax = 0, colMax = 0;
+    for (var y = 0; y < h; y++) {
+      if (rowCount[y] > rowMax) rowMax = rowCount[y];
+    }
+    for (var x = 0; x < w; x++) {
+      if (colCount[x] > colMax) colMax = colCount[x];
+    }
+    final hasH = rowMax > w * 0.70;
+    final hasV = colMax > h * 0.70;
+    if (!hasH && !hasV) return bin; // 无贯穿长线：零损耗
+    var cur = bin;
+    if (hasH) {
+      // 竖 3 膨胀桥接 → 横 5 闭运算 → 行游程 ≥ k 判线 → 3×3 膨胀护边 → 扣除
+      var t = _dilate(cur, w, h, 0, 1);
+      t = _closeRect(t, w, h, 2, 0);
+      final k = math.max(60, (w * 0.30).toInt());
+      final line = List<bool>.filled(w * h, false);
+      for (var y = 0; y < h; y++) {
+        final base = y * w;
+        var x = 0;
+        while (x < w) {
+          if (t[base + x]) {
+            var x2 = x;
+            while (x2 < w && t[base + x2]) {
+              x2++;
+            }
+            if (x2 - x >= k) {
+              for (var i = x; i < x2; i++) {
+                line[base + i] = true;
+              }
+            }
+            x = x2;
+          } else {
+            x++;
+          }
+        }
+      }
+      final lineD = _dilate(line, w, h, 1, 1);
+      final out = List<bool>.filled(w * h, false);
+      for (var i = 0; i < w * h; i++) {
+        out[i] = cur[i] && !lineD[i];
+      }
+      cur = out;
+    }
+    if (hasV) {
+      // 横 3 膨胀桥接 → 竖 5 闭运算 → 列游程 ≥ k 判线 → 3×3 膨胀护边 → 扣除
+      var t = _dilate(cur, w, h, 1, 0);
+      t = _closeRect(t, w, h, 0, 2);
+      final k = math.max(60, (h * 0.30).toInt());
+      final line = List<bool>.filled(w * h, false);
+      for (var x = 0; x < w; x++) {
+        var y = 0;
+        while (y < h) {
+          if (t[y * w + x]) {
+            var y2 = y;
+            while (y2 < h && t[y2 * w + x]) {
+              y2++;
+            }
+            if (y2 - y >= k) {
+              for (var i = y; i < y2; i++) {
+                line[i * w + x] = true;
+              }
+            }
+            y = y2;
+          } else {
+            y++;
+          }
+        }
+      }
+      final lineD = _dilate(line, w, h, 1, 1);
+      final out = List<bool>.filled(w * h, false);
+      for (var i = 0; i < w * h; i++) {
+        out[i] = cur[i] && !lineD[i];
+      }
+      cur = out;
+    }
+    return cur;
+  }
+
+  /// 矩形闭运算（膨胀→腐蚀，十字/矩形核 rx×ry）。
+  static List<bool> _closeRect(List<bool> bin, int w, int h, int rx, int ry) {
+    final dil = _dilate(bin, w, h, rx, ry);
+    return _erode(dil, w, h, rx, ry);
+  }
+
   /// 孤立扁平残段清除：宽 >0.06W、高 ≤8、长宽比 >10 的连通域。
   static void _removeFlatFragments(List<bool> bin, int w, int h) {
     final lab = List<int>.filled(w * h, -1);
@@ -979,93 +1089,295 @@ class SkeletonTrace {
 
     if (noMerge) return strokes;
 
-    // 合并：节点切断的段，端点相接且方向连续则拼接
-    (double, double) dirOf(List<(int, int)> s, bool head) {
-      final p = head ? s[0] : s[s.length - 1];
-      final q = head ? s[1] : s[s.length - 2];
-      final vx = (q.$1 - p.$1).toDouble(), vy = (q.$2 - p.$2).toDouble();
-      final l = math.sqrt(vx * vx + vy * vy);
-      return l < 0.001 ? (0.0, 0.0) : (vx / l, vy / l);
-    }
-
-    var merged = true;
-    while (merged) {
-      merged = false;
-      outer:
-      for (var i = 0; i < strokes.length; i++) {
-        if (strokes[i].length < 3) continue;
-        final tailDir = dirOf(strokes[i], false);
-        for (var j = 0; j < strokes.length; j++) {
-          if (i == j || strokes[j].length < 3) continue;
-          final pa = strokes[i].last;
-          for (final flip in [false, true]) {
-            final pb = flip ? strokes[j].last : strokes[j].first;
-            final d = math.sqrt(math
-                .pow((pa.$1 - pb.$1).toDouble(), 2)
-                .toDouble() +
-                math.pow((pa.$2 - pb.$2).toDouble(), 2));
-            if (d > 3.5) continue;
-            final headDir = dirOf(strokes[j], !flip);
-            final cos = tailDir.$1 * headDir.$1 + tailDir.$2 * headDir.$2;
-            if (cos < 0.2) continue;
-            final tail = flip
-                ? strokes[j].reversed.toList()
-                : List<(int, int)>.from(strokes[j]);
-            strokes[i] = [...strokes[i], ...tail.skip(1)];
-            strokes.removeAt(j);
-            merged = true;
-            break outer;
-          }
-        }
-      }
-    }
-
-    // 短段吸附：交叉产生的小刺段（<10 点）就近并入长段
-    for (var i = strokes.length - 1; i >= 0; i--) {
-      final s = strokes[i];
-      if (s.length >= 10 || s.length < 3) continue;
-      var bestJ = -1, bestD = 1e9;
-      var sHead = false, oHead = false;
-      for (var j = 0; j < strokes.length; j++) {
-        if (j == i || strokes[j].length < 6) continue;
-        for (final mine in [true, false]) {
-          final mp = mine ? s.first : s.last;
-          for (final theirs in [true, false]) {
-            final tp = theirs ? strokes[j].first : strokes[j].last;
-            final d = math.sqrt(math
-                .pow((mp.$1 - tp.$1).toDouble(), 2)
-                .toDouble() +
-                math.pow((mp.$2 - tp.$2).toDouble(), 2));
-            if (d < bestD) {
-              bestD = d;
-              bestJ = j;
-              sHead = mine;
-              oHead = theirs;
-            }
-          }
-        }
-      }
-      if (bestJ >= 0 && bestD < 3.5) {
-        final other = strokes[bestJ];
-        final List<(int, int)> mergedList;
-        if (!sHead && oHead) {
-          mergedList = [...s, ...other];
-        } else if (!sHead && !oHead) {
-          mergedList = [...other, ...s.reversed];
-        } else if (sHead && oHead) {
-          mergedList = [...s.reversed, ...other];
-        } else {
-          mergedList = [...other, ...s];
-        }
-        strokes[bestJ] = mergedList;
-        strokes.removeAt(i);
-      }
-    }
-
-    return strokes;
+    // 服务端同款两级合并（junction v4b + gap）：骨架在交叉点被切碎
+    //（真实照片实测：~767 个交叉点把字切成 ~1800 段平均 5.6px 的碎段），
+    // 端点聚簇配对 + BFS 链式拼回完整笔画。旧的单遍贪心合并（3.5px+
+    // cos0.2）拼不回交叉密集的手写体——本地路径质量远差于远程的直接原因。
+    var merged = junctionMerge(strokes);
+    merged = gapMerge(merged);
+    return merged;
   }
 
   // ---------- 工具 ----------
+
+  // ---------- 服务端合并算法移植（scripts/junction_merge.py v4b +
+  // skeleton_pipeline.py gap_merge；语义逐行对齐，性能按 Dart 调整） ----------
+
+  /// 交叉点邻域聚类合并 v4b：端点聚簇（r ≤ clusterR）→ 簇内方向延续配对
+  /// （度数守恒）→ BFS 链式合并。把交叉点切碎的骨架段拼回完整笔画。
+  static List<List<(int, int)>> junctionMerge(
+    List<List<(int, int)>> strokes, {
+    double clusterR = 3.0,
+    double mergeCos = -0.5,
+  }) {
+    final n = strokes.length;
+    if (n < 2) return strokes;
+    final ne = n * 2;
+    (int, int) endPt(int e) {
+      final i = e ~/ 2;
+      return e % 2 == 0 ? strokes[i][0] : strokes[i][strokes[i].length - 1];
+    }
+
+    int other(int e) => e % 2 == 0 ? e + 1 : e - 1;
+
+    final parent = List<int>.generate(ne, (i) => i);
+    int find(int x) {
+      while (parent[x] != x) {
+        parent[x] = parent[parent[x]];
+        x = parent[x];
+      }
+      return x;
+    }
+
+    void union(int a, int b) {
+      final ra = find(a), rb = find(b);
+      if (ra != rb) parent[rb] = ra;
+    }
+
+    for (var a = 0; a < ne; a++) {
+      for (var b = a + 1; b < ne; b++) {
+        if (a ~/ 2 == b ~/ 2) continue;
+        final pa = endPt(a), pb = endPt(b);
+        final dx = (pa.$1 - pb.$1).toDouble(), dy = (pa.$2 - pb.$2).toDouble();
+        if (math.sqrt(dx * dx + dy * dy) <= clusterR) union(a, b);
+      }
+    }
+
+    (double, double)? enterDir(int e) {
+      final i = e ~/ 2;
+      final s = strokes[i];
+      if (s.length < 2) return null;
+      final p = endPt(e);
+      final inner = e % 2 == 0 ? s[1] : s[s.length - 2];
+      final vx = (p.$1 - inner.$1).toDouble();
+      final vy = (p.$2 - inner.$2).toDouble();
+      final l = math.sqrt(vx * vx + vy * vy);
+      if (l < 1e-9) return null;
+      return (vx / l, vy / l);
+    }
+
+    final byCluster = <int, List<int>>{};
+    for (var e = 0; e < ne; e++) {
+      byCluster.putIfAbsent(find(e), () => []).add(e);
+    }
+
+    final link = <int, int>{};
+    final usedEnd = <int>{};
+    for (final members in byCluster.values) {
+      final cand = <(double, int, int)>[];
+      for (var ai = 0; ai < members.length; ai++) {
+        for (var bi = ai + 1; bi < members.length; bi++) {
+          final a = members[ai], b = members[bi];
+          if (a ~/ 2 == b ~/ 2) continue;
+          final da = enterDir(a);
+          if (da == null) continue;
+          final jb = b ~/ 2;
+          final sb = strokes[jb];
+          if (sb.length < 2) continue;
+          final innerB = b % 2 == 0 ? sb[1] : sb[sb.length - 2];
+          final pb = endPt(b);
+          final dx = (innerB.$1 - pb.$1).toDouble();
+          final dy = (innerB.$2 - pb.$2).toDouble();
+          final dl = math.sqrt(dx * dx + dy * dy);
+          if (dl < 1e-9) continue;
+          final cos = da.$1 * (dx / dl) + da.$2 * (dy / dl);
+          if (cos >= mergeCos) cand.add((cos, a, b));
+        }
+      }
+      cand.sort((x, y) => y.$1.compareTo(x.$1));
+      for (final (_, a, b) in cand) {
+        if (usedEnd.contains(a) || usedEnd.contains(b)) continue;
+        link[a] = b;
+        link[b] = a;
+        usedEnd.add(a);
+        usedEnd.add(b);
+      }
+    }
+
+    final usedSeg = List<bool>.filled(n, false);
+    final result = <List<(int, int)>>[];
+
+    List<(int, int)> assemble(List<(int, bool)> chain) {
+      final pts = <(int, int)>[];
+      for (final (si, enterHead) in chain) {
+        final seg = strokes[si];
+        if (pts.isEmpty) {
+          pts.addAll(enterHead ? seg.reversed.toList() : seg);
+        } else {
+          final dHead = _dist(seg[0], pts[pts.length - 1]);
+          final dTail = _dist(seg[seg.length - 1], pts[pts.length - 1]);
+          if (dHead <= dTail) {
+            pts.addAll(seg.skip(1));
+          } else {
+            pts.addAll(seg.reversed.skip(1));
+          }
+        }
+      }
+      return pts;
+    }
+
+    List<int> bfsDir(int startEnd) {
+      final order = <int>[];
+      final q = <int>[startEnd];
+      final seen = <int>{startEnd};
+      var head = 0;
+      while (head < q.length) {
+        final e = q[head++];
+        if (!link.containsKey(e)) break;
+        final nxt = link[e]!;
+        final j = nxt ~/ 2;
+        if (usedSeg[j]) break;
+        usedSeg[j] = true;
+        order.add(j);
+        final o = other(nxt);
+        if (!seen.contains(o)) {
+          seen.add(o);
+          q.add(o);
+        }
+      }
+      return order;
+    }
+
+    for (var startI = 0; startI < n; startI++) {
+      if (usedSeg[startI]) continue;
+      usedSeg[startI] = true;
+      final tail = bfsDir(startI * 2 + 1);
+      final head = bfsDir(startI * 2);
+      final chain = <(int, bool)>[
+        for (final e in head.reversed) (e, e % 2 == 0),
+        (startI, false),
+        for (final e in tail) (e, e % 2 == 0),
+      ];
+      result.add(assemble(chain));
+    }
+    return result;
+  }
+
+  static double _dist((int, int) a, (int, int) b) {
+    final dx = (a.$1 - b.$1).toDouble(), dy = (a.$2 - b.$2).toDouble();
+    return math.sqrt(dx * dx + dy * dy);
+  }
+
+  /// 断笔拼接（gap_merge）：断开 ≤ maxGap 且出笔方向对齐的笔画贪心配对
+  /// （分数 = min(cos 入, cos 出) - 0.02×距离），多轮直到无合并。
+  static List<List<(int, int)>> gapMerge(
+    List<List<(int, int)>> strokes, {
+    double maxGap = 10.0,
+    double cosMin = 0.3,
+    int rounds = 3,
+  }) {
+    var cur = strokes;
+    for (var r = 0; r < rounds; r++) {
+      if (cur.length < 2) break;
+      final link = _gapLinks(cur, maxGap, cosMin);
+      if (link.isEmpty) break;
+      final seen = <int>{};
+      final out = <List<(int, int)>>[];
+      for (var i = 0; i < cur.length; i++) {
+        if (seen.contains(i)) continue;
+        final (pts, used) = _assembleChain(cur, link, i);
+        seen.addAll(used);
+        out.add(pts);
+      }
+      cur = out;
+    }
+    return cur;
+  }
+
+  static Map<int, int> _gapLinks(
+      List<List<(int, int)>> cur, double maxGap, double cosMin) {
+    final keys = <int>[];
+    final coord = <int, (int, int)>{};
+    final dirs = <int, (double, double)?>{};
+    for (var i = 0; i < cur.length; i++) {
+      final s = cur[i];
+      if (s.length < 2) continue;
+      for (final e in [0, 1]) {
+        final k = i * 2 + e;
+        keys.add(k);
+        coord[k] = e == 0 ? s[0] : s[s.length - 1];
+        dirs[k] = _outDir(s, e);
+      }
+    }
+    final cand = <(double, int, int)>[];
+    for (var ai = 0; ai < keys.length; ai++) {
+      final ka = keys[ai];
+      final pa = coord[ka]!;
+      final da = dirs[ka];
+      if (da == null) continue;
+      for (var bi = ai + 1; bi < keys.length; bi++) {
+        final kb = keys[bi];
+        if (ka ~/ 2 == kb ~/ 2) continue;
+        final pb = coord[kb]!;
+        final db = dirs[kb];
+        if (db == null) continue;
+        final dx = (pb.$1 - pa.$1).toDouble();
+        final dy = (pb.$2 - pa.$2).toDouble();
+        final d = math.sqrt(dx * dx + dy * dy);
+        if (d > maxGap || d < 0.01) continue;
+        final gx = dx / d, gy = dy / d;
+        final c1 = da.$1 * gx + da.$2 * gy;
+        final c2 = -(db.$1 * gx + db.$2 * gy);
+        final score = math.min(c1, c2);
+        if (score >= cosMin) cand.add((score - 0.02 * d, ka, kb));
+      }
+    }
+    cand.sort((x, y) => y.$1.compareTo(x.$1));
+    final link = <int, int>{};
+    final used = <int>{};
+    for (final (_, ka, kb) in cand) {
+      if (used.contains(ka) || used.contains(kb)) continue;
+      link[ka] = kb;
+      link[kb] = ka;
+      used.add(ka);
+      used.add(kb);
+    }
+    return link;
+  }
+
+  static (double, double)? _outDir(List<(int, int)> s, int e) {
+    if (s.length < 2) return null;
+    final p = e == 0 ? s[0] : s[s.length - 1];
+    final q = e == 0 ? s[1] : s[s.length - 2];
+    final vx = (q.$1 - p.$1).toDouble(), vy = (q.$2 - p.$2).toDouble();
+    final l = math.sqrt(vx * vx + vy * vy);
+    return l < 0.001 ? null : (vx / l, vy / l);
+  }
+
+  static (List<(int, int)>, Set<int>) _assembleChain(
+      List<List<(int, int)>> cur, Map<int, int> link, int start) {
+    var pts = List<(int, int)>.from(cur[start]);
+    final used = <int>{start};
+    // 尾向延伸：link[(cs,1)] = (ns, ne) → 段 ns 的 ne 端接上
+    var k = _key(start, 1);
+    while (link.containsKey(k)) {
+      final nk = link[k]!;
+      final ns = nk ~/ 2, ne = nk % 2;
+      if (used.contains(ns)) break;
+      final seg = cur[ns];
+      // ne==0：link 指向 ns 头 → 顺序接（跳过重复端点）
+      final seq = ne == 0 ? seg : seg.reversed.toList();
+      pts.addAll(seq.skip(1));
+      used.add(ns);
+      k = _key(ns, 1 - ne);
+    }
+    // 头向延伸
+    k = _key(start, 0);
+    while (link.containsKey(k)) {
+      final nk = link[k]!;
+      final ns = nk ~/ 2, ne = nk % 2;
+      if (used.contains(ns)) break;
+      final seg = cur[ns];
+      // ne==1：link 指向 ns 尾 → 顺序放到 pts 前
+      final seq = ne == 1 ? seg : seg.reversed.toList();
+      pts.insertAll(0, seq.take(seq.length - 1));
+      used.add(ns);
+      k = _key(ns, 1 - ne);
+    }
+    return (pts, used);
+  }
+
+  static int _key(int seg, int end) => seg * 2 + end;
 
   /// 背景线判定（格线/装订线）：直线度 ≥0.97、长度 ≥ 图宽 30%、
   /// 且角度接近水平/垂直（±3°）——手写字迹不会产生完美的横平竖直长直线。
@@ -1167,20 +1479,24 @@ class SkeletonTrace {
       next.add(cur.last);
       cur = next;
     }
-    // 弧长重采样到 step 间距
+    // 弧长重采样到 step 间距。
+    // v0.7.9 修复致命 bug：旧 carry 逻辑在段长 < step（Chaikin 输出必然
+    // 如此）时发射点永不触发且 carry 被错误清零——整条路径只剩首尾 2 点，
+    // 所有弯曲笔画被压成直线弦。真实照片实测：弧线 157px → 2pt。
     final out = <ui.Offset>[cur.first];
-    var carry = 0.0;
+    var acc = 0.0; // 距上一发射点的累计距离
     for (var i = 1; i < cur.length; i++) {
       final segStart = cur[i - 1];
       final seg = cur[i] - segStart;
       final segLen = seg.distance;
       if (segLen < 1e-6) continue;
-      var pos = carry;
-      while (pos + step <= segLen) {
-        pos += step;
-        out.add(segStart + seg * (pos / segLen));
+      var t = 0.0; // 本段内已走距离
+      while (t + (step - acc) <= segLen) {
+        t += step - acc;
+        out.add(segStart + seg * (t / segLen));
+        acc = 0.0;
       }
-      carry = segLen - pos;
+      acc += segLen - t;
     }
     if ((out.last - cur.last).distance > 1.0) out.add(cur.last);
     return out;

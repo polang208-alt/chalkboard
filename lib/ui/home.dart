@@ -837,11 +837,26 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       var ocr = <OcrLine>[];
       if (wantTranscribe) {
         _setTrace('识别文字行…', holdSeconds: 20);
+        // 双尺度 OCR：先放大 2x（对部分小字有效），检出行不足时用原尺寸
+        // 重试——放大对低对比手写反而模糊（用户照片实测：2x 检出 0 行、
+        // 1x 检出 2 行；誊写与临摹一模一样的直接原因）。
         final prep = await _ocrPrep(workRgba, w, h);
-        final res = await fetchOcrBoxes(prep.$1, w).timeout(
+        var res = await fetchOcrBoxes(prep.$1, w).timeout(
             const Duration(seconds: 7), onTimeout: () => null);
+        var prepW = prep.$2;
+        var prepH = prep.$3;
+        if (_cjkCount(res) < 4) {
+          final png1x = await _encodePng(workRgba, w, h);
+          final alt = await fetchOcrBoxes(png1x, w).timeout(
+              const Duration(seconds: 7), onTimeout: () => null);
+          if (_cjkCount(alt) > _cjkCount(res)) {
+            res = alt;
+            prepW = w;
+            debugPrint('[trace] OCR 1x 重试更优: ${_cjkCount(alt)} 字');
+          }
+        }
         if (res != null) {
-          final sx = w / prep.$2, sy = h / prep.$3;
+          final sx = w / prepW, sy = h / prepH;
           ocr = _mergeOcrLines(res
               .where((l) => l.text.trim().isNotEmpty)
               .map((l) => OcrLine(
@@ -975,6 +990,13 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final im = await rec.endRecording().toImage(nw, nh);
     final png = await im.toByteData(format: ui.ImageByteFormat.png);
     return (png!.buffer.asUint8List(), nw, nh);
+  }
+
+  /// OCR 结果中的中文字符数（双尺度择优的判据）。
+  static int _cjkCount(List<OcrLine>? lines) {
+    if (lines == null) return 0;
+    return lines.fold<int>(0,
+        (n, l) => n + RegExp(r'[\u3400-\u9fff]').allMatches(l.text).length);
   }
 
   /// 合并同一基线上被 OCR 拆开的相邻框（放大后常见「却写下」+「了你」）。
