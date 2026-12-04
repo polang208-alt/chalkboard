@@ -6,10 +6,12 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart'
     show CupertinoIcons, CupertinoPageRoute, showCupertinoDialog,
-        CupertinoAlertDialog, CupertinoDialogAction;
+        CupertinoAlertDialog, CupertinoDialogAction, showCupertinoModalPopup,
+        CupertinoActionSheet, CupertinoActionSheetAction;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:http/http.dart' as http;
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show kIsWeb, kDebugMode, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -37,6 +39,7 @@ import '../trace/vtracer_bridge.dart';
 import '../session/project_session.dart';
 import '../storage/project_record.dart';
 import '../storage/repo_factory.dart' show openDefaultRepo, ProjectRepo;
+import '../export/board_export.dart';
 import 'board_thumb.dart';
 import 'bench.dart';
 import 'board_page.dart';
@@ -361,6 +364,120 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       debugPrint('[session] 彻底删除失败: $e');
       return false;
     }
+  }
+
+  // ---- 导出分享（M4） ----
+
+  /// 平台能力：存相册仅 iOS/Android（Gal 插件域）。
+  bool get _canSavePhotos =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.android);
+
+  Future<void> _shareAction() async {
+    final singleLabel =
+        _mode == StudioMode.paged ? '分享这块板' : '分享画布内容';
+    final hasMoreBoards =
+        _mode == StudioMode.paged && _engines.length > 1;
+    final action = await showCupertinoModalPopup<String>(
+      context: context,
+      builder: (ctx) => CupertinoActionSheet(
+        actions: [
+          CupertinoActionSheetAction(
+              onPressed: () => Navigator.pop(ctx, 'single'),
+              child: Text(singleLabel)),
+          if (hasMoreBoards)
+            CupertinoActionSheetAction(
+                onPressed: () => Navigator.pop(ctx, 'all'),
+                child: Text('分享全部板（${_engines.length} 张）')),
+          if (_canSavePhotos)
+            CupertinoActionSheetAction(
+                onPressed: () => Navigator.pop(ctx, 'save'),
+                child: Text(_mode == StudioMode.paged ? '存入「照片」（当前板）' : '存入「照片」')),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          isDefaultAction: true,
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('取消'),
+        ),
+      ),
+    );
+    if (action == null || !mounted) return;
+    switch (action) {
+      case 'single':
+        await _exportSingle();
+      case 'all':
+        await _exportAllBoards();
+      case 'save':
+        await _exportSavePhotos();
+    }
+  }
+
+  Future<void> _exportSingle() async {
+    _setTrace('正在导出…', holdSeconds: 8);
+    final png = await BoardExport.renderDoc(_activeDoc);
+    if (png == null) {
+      _toast('这块板还没有内容');
+      return;
+    }
+    final name = _mode == StudioMode.paged
+        ? '粉笔黑板-板${_page + 1}.png'
+        : '粉笔黑板-画布.png';
+    final ok = await BoardExport.shareImages([png], [name]);
+    if (!mounted) return;
+    if (!ok) _toast('分享未能完成（检查系统分享是否可用）');
+  }
+
+  Future<void> _exportAllBoards() async {
+    final nonEmpty = <int>[
+      for (var i = 0; i < _engines.length; i++)
+        if (_engines[i].doc.strokes.isNotEmpty) i
+    ];
+    if (nonEmpty.isEmpty) {
+      _toast('所有板都是空的');
+      return;
+    }
+    _setTrace('正在导出 ${nonEmpty.length} 块板…', holdSeconds: 12);
+    final pngs = await BoardExport.renderBoards(
+        [for (final i in nonEmpty) _engines[i].doc]);
+    if (pngs.length != nonEmpty.length) return; // 防御
+    final names = [for (final i in nonEmpty) '粉笔黑板-板${i + 1}.png'];
+    final ok = await BoardExport.shareImages(pngs, names);
+    if (!mounted) return;
+    if (!ok) _toast('分享未能完成（检查系统分享是否可用）');
+  }
+
+  Future<void> _exportSavePhotos() async {
+    _setTrace('正在导出…', holdSeconds: 8);
+    final png = await BoardExport.renderDoc(_activeDoc);
+    if (png == null) {
+      _toast('这块板还没有内容');
+      return;
+    }
+    final ok = await BoardExport.saveToPhotos(png);
+    if (!mounted) return;
+    if (ok) {
+      HapticFeedback.selectionClick();
+      _toast('已存入「照片」');
+    } else {
+      _toast('存入照片失败（可能没有相册权限）');
+    }
+  }
+
+  void _toast(String msg) {
+    if (!mounted) return;
+    showCupertinoDialog(
+      context: context,
+      builder: (ctx) => CupertinoAlertDialog(
+        content: Text(msg),
+        actions: [
+          CupertinoDialogAction(
+              isDefaultAction: true,
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('好')),
+        ],
+      ),
+    );
   }
 
   // ================= 模式1手势机 =================
@@ -1613,7 +1730,10 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                             onProjects: _openProjects,
                             onUndo: _undo,
                             onClear: _confirmClear,
-                            onBench: _runBench,
+                            onShare: _shareAction,
+                            // 基准仅 web/调试构建可见（发布版收起来让位分享）
+                            onBench:
+                                kIsWeb || kDebugMode ? _runBench : null,
                             onSettings: _openSettings,
                           ),
                         ),

@@ -14,6 +14,10 @@ dependencies:
   image_picker: ^1.1.2
   # 项目仓库根目录（Documents/ChalkboardProjects）；仅原生端使用。
   path_provider: ^2.1.6
+  # 系统分享面板（iOS UIActivityViewController / Android intent）。
+  share_plus: ^13.3.1
+  # 存入照片图库（iOS add-only 权限；Android 无需权限）。
+  gal: ^3.0.1
   shared_preferences: ^2.3.2
   # 全平台 ONNX 推理（Android/iOS/桌面/web）：本地墨迹分割。
   # 原生库在安装期从官方仓库拉取，无需手动维护 pod/gradle 依赖。

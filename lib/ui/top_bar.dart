@@ -4,14 +4,16 @@ import 'package:flutter/material.dart';
 import 'studio_mode.dart';
 
 /// 顶部菜单栏（初始不可见，双指轻点呼出）：
-/// 项目列表 · 模式切换 · 撤销 · 清板 · 基准 · 设置。
+/// 项目列表 · 模式切换 · 撤销 · 清板 · 分享 · 基准 · 设置。
+/// 基准（onBench）仅 web/调试构建传入——发布版收起来，位置让给分享。
 class TopBar extends StatelessWidget {
   final StudioMode mode;
   final ValueChanged<StudioMode> onModeChanged;
   final VoidCallback onProjects;
   final VoidCallback onUndo;
   final VoidCallback onClear;
-  final VoidCallback onBench;
+  final VoidCallback? onShare;
+  final VoidCallback? onBench;
   final VoidCallback onSettings;
 
   const TopBar({
@@ -21,7 +23,8 @@ class TopBar extends StatelessWidget {
     required this.onProjects,
     required this.onUndo,
     required this.onClear,
-    required this.onBench,
+    this.onShare,
+    this.onBench,
     required this.onSettings,
   });
 
@@ -46,7 +49,8 @@ class TopBar extends StatelessWidget {
           const Spacer(),
           _iconBtn(CupertinoIcons.arrow_uturn_left, onUndo),
           _iconBtn(CupertinoIcons.delete, onClear),
-          _iconBtn(CupertinoIcons.bolt_fill, onBench),
+          if (onShare != null) _iconBtn(CupertinoIcons.share, onShare!),
+          if (onBench != null) _iconBtn(CupertinoIcons.bolt_fill, onBench!),
           _iconBtn(CupertinoIcons.gear_solid, onSettings),
         ],
       ),

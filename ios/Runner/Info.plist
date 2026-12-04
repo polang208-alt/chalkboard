@@ -4,6 +4,8 @@
 <dict>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>导入照片到黑板进行描摹临摹</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>将黑板导出的图片保存到你的照片图库</string>
 	<key>NSCameraUsageDescription</key>
 	<string>拍摄照片导入到黑板进行描摹临摹</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>

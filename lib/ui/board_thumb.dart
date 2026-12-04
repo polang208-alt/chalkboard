@@ -8,8 +8,8 @@ import '../engine/stroke_renderer.dart';
 /// 项目列表缩略图：文档 → 小尺寸 PNG。
 ///
 /// 与 [BoardCapture]（AI 的"眼睛"，仅人类笔画、1568 长边）的分工：
-/// 缩略图反映板上**全部内容**（含 AI 笔画——誊写结果也该出现在列表里），
-/// 尺寸仅 ~480px 长边（列表 44pt 视图足够，写入与解析都便宜）。
+/// 缩略图反映板上**全部内容**（含 AI 笔画——誊写结果也该出现在列表里）。
+/// 导出（分享/存相册）复用本渲染器，仅参数不同（见 BoardExport）。
 class BoardThumb {
   BoardThumb._();
 
@@ -22,10 +22,12 @@ class BoardThumb {
 
   /// 渲染文档内容包围盒 → PNG。空文档返回 null（列表用占位图）。
   static Future<Uint8List?> render(BoardDocument doc,
-      {int maxSidePx = maxSide}) async {
+      {int maxSidePx = maxSide,
+      double padPx = pad,
+      ui.Color bgPx = bg}) async {
     final region = doc.contentBounds;
     if (region == null || region.isEmpty) return null;
-    final r = region.inflate(pad);
+    final r = region.inflate(padPx);
     final longSide = math.max(r.width, r.height);
     final s = longSide > maxSidePx ? maxSidePx / longSide : 1.0;
     final w = math.max(1, (r.width * s).round());
@@ -35,7 +37,7 @@ class BoardThumb {
     final c = ui.Canvas(rec);
     // 铺背景（同时规避 CanvasKit 空 picture 坑，同 BoardCapture）
     c.drawRect(ui.Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()),
-        ui.Paint()..color = bg);
+        ui.Paint()..color = bgPx);
     c.clipRect(ui.Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()));
     c.scale(w / r.width, h / r.height);
     c.translate(-r.left, -r.top);
