@@ -55,7 +55,7 @@ Future<List<OcrLine>?> fetchOcrBoxes(
         .post(Uri.parse(ocrEndpoint()),
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({'image': b64}))
-        .timeout(const Duration(seconds: 4));
+        .timeout(const Duration(seconds: 12));
     if (resp.statusCode != 200) return null;
     final obj = jsonDecode(resp.body);
     if (obj is! Map<String, dynamic>) return null;

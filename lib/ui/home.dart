@@ -835,25 +835,34 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       final wantTranscribe =
           (_urlTraceMode ?? loadTraceMode()) == TraceMode.transcribe;
       var ocr = <OcrLine>[];
+      var ocrFailed = false;
       if (wantTranscribe) {
         _setTrace('识别文字行…', holdSeconds: 20);
-        // 双尺度 OCR：先放大 2x（对部分小字有效），检出行不足时用原尺寸
-        // 重试——放大对低对比手写反而模糊（用户照片实测：2x 检出 0 行、
-        // 1x 检出 2 行；誊写与临摹一模一样的直接原因）。
-        final prep = await _ocrPrep(workRgba, w, h);
-        var res = await fetchOcrBoxes(prep.$1, w).timeout(
-            const Duration(seconds: 7), onTimeout: () => null);
-        var prepW = prep.$2;
-        var prepH = prep.$3;
+        // OCR 双尺度（体积优先）：第一次直接发原图 bytes（JPEG ~几百 KB，
+        // 上传快——此前发 2000px PNG ~2-3MB，手机网络 4s 超时必挂，
+        // 真机实测誊写永远降级临摹）；行不足时再发放大版重试
+        //（放大对部分小字有效，但对低对比手写反而模糊，按 CJK 字数择优）。
+        // 反相图无原图 bytes 可用，用重编码 PNG。
+        var res = await fetchOcrBoxes(
+                (originalBytes != null && identical(workRgba, rgba))
+                    ? originalBytes
+                    : await _encodePng(workRgba, w, h),
+                w)
+            .timeout(const Duration(seconds: 15), onTimeout: () => null);
+        var prepW = w;
+        var prepH = h;
+        ocrFailed = res == null;
         if (_cjkCount(res) < 4) {
-          final png1x = await _encodePng(workRgba, w, h);
-          final alt = await fetchOcrBoxes(png1x, w).timeout(
-              const Duration(seconds: 7), onTimeout: () => null);
+          final prep = await _ocrPrep(workRgba, w, h);
+          final alt = await fetchOcrBoxes(prep.$1, w).timeout(
+              const Duration(seconds: 15), onTimeout: () => null);
           if (_cjkCount(alt) > _cjkCount(res)) {
             res = alt;
-            prepW = w;
-            debugPrint('[trace] OCR 1x 重试更优: ${_cjkCount(alt)} 字');
+            prepW = prep.$2;
+            prepH = prep.$3;
+            debugPrint('[trace] OCR 放大重试更优: ${_cjkCount(alt)} 字');
           }
+          ocrFailed = ocrFailed && alt == null;
         }
         if (res != null) {
           final sx = w / prepW, sy = h / prepH;
@@ -868,6 +877,12 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                   l.text,
                   l.score))
               .toList());
+        } else {
+          ocrFailed = true;
+        }
+        if (wantTranscribe && ocrFailed) {
+          _setTrace('OCR 服务不可达，已按临摹处理（检查网络/服务地址）',
+              holdSeconds: 6);
         }
       }
       // 三级降级：本地 ONNX 推理（iOS/Android，无网络依赖）→ 远程端点
@@ -897,7 +912,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       final transcribeOk = wantTranscribe && cjkCount >= 4;
       debugPrint('[trace] OCR ${ocr.length} 行/中文 $cjkCount 字 | '
           '${local != null ? "本地推理 ${local.length} 笔" : remote == null ? "远程不可用" : "远程 ${remote.strokes.length} 笔"}');
-      if (wantTranscribe && !transcribeOk) {
+      if (wantTranscribe && !transcribeOk && !ocrFailed) {
         _setTrace(
             ocr.isEmpty ? '未检测到文字行，已按临摹处理' : '未检测到足够文字，已按临摹处理',
             holdSeconds: 5);
