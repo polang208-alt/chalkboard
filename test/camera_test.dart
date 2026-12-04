@@ -45,5 +45,22 @@ void main() {
       expect(vw.topLeft, c.toWorld(const Offset(0, 0)));
       expect(vw.bottomRight, c.toWorld(const Offset(393, 852)));
     });
+
+    test('restore：恢复持久化相机（scale 钓制，pan 不动）', () {
+      final c = CanvasCamera();
+      c.restore(const Offset(-1234.5, 678.9), 0.375);
+      expect(c.pan, const Offset(-1234.5, 678.9));
+      expect(c.scale, 0.375);
+
+      // 超域 scale 钓到边界
+      c.restore(Offset.zero, 99);
+      expect(c.scale, CanvasCamera.maxScale);
+      c.restore(Offset.zero, 0.001);
+      expect(c.scale, CanvasCamera.minScale);
+
+      // 恢复后往返映射仍成立
+      final w = c.toWorld(const Offset(196.5, 426));
+      expect(c.toScreen(w), const Offset(196.5, 426));
+    });
   });
 }

@@ -65,4 +65,12 @@ class CanvasCamera extends ChangeNotifier {
     _scale = 1.0;
     notifyListeners();
   }
+
+  /// 恢复持久化的相机状态（项目加载）。scale 针制在合法域内；
+  /// pan 不钳制（无限画布任意位置都合法）。
+  void restore(ui.Offset newPan, double newScale) {
+    _pan = newPan;
+    _scale = newScale.clamp(minScale, maxScale).toDouble();
+    notifyListeners();
+  }
 }

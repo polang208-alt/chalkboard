@@ -189,6 +189,29 @@ class BoardDocument extends ChangeNotifier {
     return old;
   }
 
+  /// 批量恢复笔画（持久化加载 / 项目切换用）：清空现内容后按序注入并重建空间网格。
+  ///
+  /// 语义：
+  /// - 撤销栈是会话态，不随持久化恢复（恢复后 undo 无历史，与笔记类应用一致）；
+  /// - 通知走 onCleared + onStrokesRestored 一次批量——两种引擎对 restored
+  ///   都是全量重放缓存，避免逐笔烘焙；
+  /// - 输入 list 不拷贝、直接持有（调用方应传入自建列表，不与活动笔画共享引用）。
+  void restoreStrokes(List<Stroke> list) {
+    strokes.clear();
+    active = null;
+    eraserCursor = null;
+    _grid.clear();
+    _cellsOf.clear();
+    _ops.clear();
+    for (final s in list) {
+      strokes.add(s);
+      _register(s);
+    }
+    onCleared?.call();
+    if (list.isNotEmpty) onStrokesRestored?.call(List.of(list));
+    notifyListeners();
+  }
+
   // ---------------- AI 整板编辑（v0.5：批量变换 + 装饰管理） ----------------
 
   /// 批量平移笔画（AI 粗稿整理）。重新注册空间网格并触发缓存失效。

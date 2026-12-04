@@ -266,5 +266,66 @@ void main() {
       expect((list.first as Map)['points'], isA<List>());
       expect(snap['bounds'], isNotNull);
     });
+
+    test('restoreStrokes：清空旧内容 + 网格可查 + 钩子一次性批量', () {
+      var cleared = 0;
+      var restored = 0;
+      List<Stroke>? restoredList;
+      final d = BoardDocument()
+        ..onCleared = () {
+          cleared++;
+        }
+        ..onStrokesRestored = (list) {
+          restored++;
+          restoredList = list;
+        };
+
+      // 先有旧内容 + 撤销历史
+      d.beginStroke(const Offset(10, 10), .5, const StrokeStyle(color: Color(0xFFFFFFFF), size: 6), simulatedPressure: true);
+      d.extendStroke(const Offset(30, 25), .5);
+      d.endStroke();
+
+      // 恢复三笔（直接构造，模拟持久化加载）
+      final strokes = [
+        Stroke(const StrokeStyle(color: Color(0xFFF6F1E4), size: 7),
+            [const StrokePoint(Offset(100, 100), .5), const StrokePoint(Offset(200, 120), .6)], true),
+        Stroke(const StrokeStyle(color: Color(0xFFEBD65A), size: 5),
+            [const StrokePoint(Offset(300, 400), .4)], false, author: StrokeAuthor.ai),
+        Stroke(const StrokeStyle(color: Color(0xFFA7C6E9), size: 9),
+            [const StrokePoint(Offset(0, 0), .5), const StrokePoint(Offset(500, 500), .5)], true),
+      ];
+      d.restoreStrokes(strokes);
+
+      expect(d.strokes.length, 3);
+      expect(d.strokes[1].author, StrokeAuthor.ai);
+      expect(d.active, isNull);
+      expect(cleared, 1); // 先 onCleared
+      expect(restored, 1); // 再一次批量 onStrokesRestored
+      expect(restoredList, hasLength(3));
+      // 撤销栈被清空（历史是会话态）
+      expect(d.removeLast(), isNull);
+      // 空间网格已重建：查询能命中
+      final hit = d.strokesIn(const Rect.fromLTWH(90, 90, 30, 30));
+      expect(hit.contains(d.strokes[0]), isTrue);
+      // 跨 chunk 长笔（0,0 → 500,500）两个 chunk 都命中
+      final hit2 = d.strokesIn(const Rect.fromLTWH(480, 480, 40, 40));
+      expect(hit2.contains(d.strokes[2]), isTrue);
+    });
+
+    test('restoreStrokes：空列表 → 只触发 onCleared', () {
+      var cleared = 0;
+      var restored = 0;
+      final d = BoardDocument()
+        ..onCleared = () {
+          cleared++;
+        }
+        ..onStrokesRestored = (_) {
+          restored++;
+        };
+      d.restoreStrokes([]);
+      expect(d.strokes, isEmpty);
+      expect(cleared, 1);
+      expect(restored, 0);
+    });
   });
 }
