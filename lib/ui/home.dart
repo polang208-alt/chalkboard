@@ -477,12 +477,15 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       }
       final doc = _activeDoc;
       final swWrite = Stopwatch()..start();
+      final strokeScale = loadStrokeScale();
       // 自动验收通道：同步批量写入（headless 后台页 timer 节流会拖慢逐笔动画）
       if (_mode == StudioMode.paged) _engines[_page].beginImport();
       try {
         for (final spec in result.strokes) {
-          final style =
-              StrokeStyle(color: spec.color, size: spec.size, streamline: 0.25);
+          final style = StrokeStyle(
+              color: spec.color,
+              size: spec.size * strokeScale,
+              streamline: 0.25);
           final pres = spec.pressures;
           doc.beginStroke(spec.points.first,
               pres != null ? pres.first : 0.5, style,
@@ -552,11 +555,14 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       final doc = _activeDoc;
       var drawn = 0;
       final total = result.strokes.length;
+      final strokeScale = loadStrokeScale();
       if (_mode == StudioMode.paged) _engines[_page].beginImport();
       try {
         for (final spec in result.strokes) {
-          final style =
-              StrokeStyle(color: spec.color, size: spec.size, streamline: 0.25);
+          final style = StrokeStyle(
+              color: spec.color,
+              size: spec.size * strokeScale,
+              streamline: 0.25);
           final pres = spec.pressures;
           doc.beginStroke(spec.points.first,
               pres != null ? pres.first : 0.5, style,
@@ -731,10 +737,20 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     var lineCount = 0;
     final skipped = <String>{};
     final cellScale = fontSize / 1024.0;
-    // 笔宽与字号解钩的旧值 0.075/clamp9 让誊写普遍顶到 7-9 世界单位，
-    // 是临摹（距离变换 2.5-4）的 2-3 倍，真机看就是一坨粗色块。
-    // 降到 0.045/clamp5：随字号缩放但收口，与临摹同档。
-    final strokeWorld = (fontSize / renderScale * 0.045).clamp(2.5, 5.0);
+    // 笔宽：以「原图检测到的笔画粗细」为基准（full skeleton 每笔 size 即
+    // 距离变换宽度，与临摹同源），但**必须压缩**——誊写用的是标准稠密字形，
+    // 同样绝对笔宽在密排笔画上会比稀疏连笔原稿更容易粘连，故 ×0.62 并封顶
+    // 字格 3.2%；无骨架时按字格 2.4% 估算。最终再乘设置页的粗细倍率。
+    final cellWorld = fontSize / renderScale;
+    double detectedStrokeW = 0;
+    if (remoteStrokes != null && remoteStrokes.isNotEmpty) {
+      final sizes = [for (final s in remoteStrokes) s.size]..sort();
+      detectedStrokeW = sizes[sizes.length ~/ 2];
+    }
+    final baseW = detectedStrokeW > 0
+        ? math.min(detectedStrokeW * 0.62, cellWorld * 0.032)
+        : cellWorld * 0.024;
+    final strokeWorld = baseW.clamp(1.0, 5.0);
     for (final (text, cx, cy) in laid) {
       lineCount++;
       var cursor = cx;

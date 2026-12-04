@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../ai/ai_config.dart';
 import '../../app_version.dart';
 import '../../trace/trace_mode.dart';
+import 'stroke_preview.dart';
 import '../../trace/endpoints.dart';
 import '../../ai/http_ai_transport.dart';
 
@@ -22,6 +23,7 @@ class _SettingsPageState extends State<SettingsPage> {
   late final TextEditingController _model;
   AiConfig? _saved;
   TraceMode _traceMode = TraceMode.lineArt;
+  double _strokeScale = 1.0;
   bool _obscure = true;
   bool _testing = false;
   String? _testResult;
@@ -33,6 +35,7 @@ class _SettingsPageState extends State<SettingsPage> {
     super.initState();
     _saved = AiConfig.load();
     _traceMode = loadTraceMode();
+    _strokeScale = loadStrokeScale();
     _endpoint = TextEditingController(text: _saved?.endpoint ?? '');
     _apiKey = TextEditingController(text: _saved?.apiKey ?? '');
     _model = TextEditingController(text: _saved?.model ?? '');
@@ -146,6 +149,41 @@ class _SettingsPageState extends State<SettingsPage> {
                           style: TextStyle(color: Color(0x889FD8E8))),
                     ),
                   ),
+                  const SizedBox(height: 18),
+                  _section('笔触粗细'),
+                  _info(
+                    '临摹与誊写共用的粉笔笔画粗细。默认 1.0× 匹配原图检测到的'
+                    '笔画粗细（临摹用距离变换、誊写复用同一来源）；若字迹细、笔画'
+                    '粘连，往「细」调。下方为当前设置的真实笔触预览。',
+                  ),
+                  StrokePreview(scale: _strokeScale),
+                  Row(children: [
+                    const Text('细',
+                        style: TextStyle(color: Colors.white38, fontSize: 12)),
+                    Expanded(
+                      child: Slider(
+                        value: _strokeScale,
+                        min: 0.5,
+                        max: 1.6,
+                        divisions: 22,
+                        activeColor: const Color(0x889FD8E8),
+                        label: '${_strokeScale.toStringAsFixed(2)}×',
+                        onChanged: (v) {
+                          setState(() => _strokeScale = v);
+                          saveStrokeScale(v);
+                        },
+                      ),
+                    ),
+                    const Text('粗',
+                        style: TextStyle(color: Colors.white38, fontSize: 12)),
+                    SizedBox(
+                      width: 48,
+                      child: Text('${_strokeScale.toStringAsFixed(2)}×',
+                          textAlign: TextAlign.right,
+                          style: const TextStyle(
+                              color: Colors.white70, fontSize: 13)),
+                    ),
+                  ]),
                   const SizedBox(height: 18),
                   _section('描摹服务（可选自定义）'),
                   _info(

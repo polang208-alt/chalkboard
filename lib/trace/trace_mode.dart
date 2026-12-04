@@ -17,3 +17,15 @@ void saveTraceMode(TraceMode m) => store.write(_key, m.name);
 
 String labelOf(TraceMode m) =>
     m == TraceMode.transcribe ? '誊写重写' : '手写临摹';
+
+// ---- 笔触粗细（临摹/誊写共用倍率）----
+// 默认 1.0 = 「匹配原图检测到的笔画粗细」；用户可在设置页 0.5–1.6 微调。
+const _strokeKey = 'trace.stroke_scale';
+
+double loadStrokeScale() {
+  final v = double.tryParse(store.read(_strokeKey) ?? '');
+  return (v ?? 1.0).clamp(0.5, 1.6);
+}
+
+void saveStrokeScale(double s) =>
+    store.write(_strokeKey, s.clamp(0.5, 1.6).toStringAsFixed(2));
