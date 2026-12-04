@@ -4,7 +4,10 @@ import 'dart:math' as math;
 import 'dart:typed_data' show Uint8List;
 import 'dart:ui' as ui;
 
-import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import 'package:flutter/cupertino.dart'
+    show CupertinoIcons, CupertinoPageRoute, showCupertinoDialog,
+        CupertinoAlertDialog, CupertinoDialogAction;
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
@@ -34,6 +37,7 @@ import '../trace/vtracer_bridge.dart';
 import '../session/project_session.dart';
 import '../storage/project_record.dart';
 import '../storage/repo_factory.dart' show openDefaultRepo, ProjectRepo;
+import 'board_thumb.dart';
 import 'bench.dart';
 import 'board_page.dart';
 import 'chalk_tray.dart';
@@ -112,6 +116,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   // ---- 会话持久化（M2）：自动保存 + 杀 App 重启恢复 ----
   ProjectSession? _session;
+  DateTime _lastThumbAt = DateTime.fromMillisecondsSinceEpoch(0);
   late final AppLifecycleListener _lifecycle = AppLifecycleListener(
     onStateChange: (s) {
       // 后台/锁屏/来电都是丢失窗口：立即 flush（仅脏时写盘）。
@@ -233,23 +238,129 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   void _switchMode(StudioMode m) {
     if (m == _mode) return;
     saveStudioMode(m); // 重启回到上次模式
+    HapticFeedback.selectionClick();
     setState(() => _mode = m);
     // 持久化时代不再种子演示涂鸦（原行为：空无限画布切换即播种）；
     // 演示内容仅保留给 ?mode=infinite 自动化入口。
   }
 
   void _openProjects() {
-    Navigator.of(context).push(MaterialPageRoute(
+    final s = _session;
+    Navigator.of(context).push(CupertinoPageRoute(
       builder: (_) => ProjectsPage(
-        boardCount: _engines.length,
-        pagedStrokes: _engines.fold<int>(0, (a, e) => a + e.doc.strokes.length),
-        infiniteStrokes: _infinite.doc.strokes.length,
+        multiProject: !kIsWeb,
+        currentId: s?.currentId,
+        loadList: () async => s?.repo.listAll() ?? const <ProjectMeta>[],
+        loadTrash: () async => s?.repo.listTrashed() ?? const <TrashedProject>[],
+        readThumb: (id) async => s?.repo.readThumb(id),
+        onOpen: _openProjectById,
+        onCreate: _createProject,
+        onRename: _renameProject,
+        onDuplicate: _duplicateProject,
+        onTrash: _trashProject,
+        onRestore: _restoreTrashedProject,
+        onDestroy: _destroyProject,
       ),
     ));
   }
 
   void _openSettings() {
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsPage()));
+    Navigator.of(context)
+        .push(CupertinoPageRoute(builder: (_) => const SettingsPage()));
+  }
+
+  // ---- 项目管理（M3，供项目列表页回调） ----
+
+  Future<bool> _openProjectById(String id) async {
+    final s = _session;
+    if (s == null) return false;
+    if (id == s.currentId) return true;
+    final rec = await s.switchTo(id);
+    if (rec == null) return false;
+    _restoreProject(rec);
+    if (mounted) setState(() {});
+    return true;
+  }
+
+  Future<ProjectMeta?> _createProject(String name) async {
+    final s = _session;
+    if (s == null) return null;
+    final rec = await s.createProject(name);
+    if (rec == null) return null;
+    _restoreProject(rec);
+    if (mounted) setState(() {});
+    return rec.meta;
+  }
+
+  Future<ProjectMeta?> _renameProject(String id, String name) async {
+    final s = _session;
+    if (s == null) return null;
+    try {
+      return await s.repo.rename(id, name);
+    } catch (e) {
+      debugPrint('[session] 重命名失败: $e');
+      return null;
+    }
+  }
+
+  Future<ProjectMeta?> _duplicateProject(String id) async {
+    final s = _session;
+    if (s == null) return null;
+    try {
+      final src = await s.repo.load(id);
+      final name = '${src.meta.name} 副本';
+      final m = await s.repo.create(name);
+      await s.repo.save(ProjectRecord(
+          meta: m, boards: src.boards, infinite: src.infinite, page: src.page));
+      return m;
+    } catch (e) {
+      debugPrint('[session] 复制失败: $e');
+      return null;
+    }
+  }
+
+  Future<bool> _trashProject(String id) async {
+    final s = _session;
+    if (s == null) return false;
+    try {
+      await s.repo.trash(id);
+      if (s.currentId == id) {
+        // 删的是当前项目：切到最近的其他项目，没有则新建空项目
+        final all = await s.repo.listAll();
+        final next = all.isNotEmpty ? all.first.id : null;
+        final rec = next != null
+            ? await s.switchTo(next)
+            : await s.createProject('我的黑板');
+        if (rec != null) {
+          _restoreProject(rec);
+          if (mounted) setState(() {});
+        }
+      }
+      return true;
+    } catch (e) {
+      debugPrint('[session] 删除失败: $e');
+      return false;
+    }
+  }
+
+  Future<bool> _restoreTrashedProject(String id) async {
+    try {
+      await _session!.repo.restore(id);
+      return true;
+    } catch (e) {
+      debugPrint('[session] 恢复失败: $e');
+      return false;
+    }
+  }
+
+  Future<bool> _destroyProject(String id) async {
+    try {
+      await _session!.repo.destroy(id);
+      return true;
+    } catch (e) {
+      debugPrint('[session] 彻底删除失败: $e');
+      return false;
+    }
   }
 
   // ================= 模式1手势机 =================
@@ -441,10 +552,37 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   // ================= 跨模式动作 =================
 
   void _undo() {
+    HapticFeedback.lightImpact();
     if (_mode == StudioMode.paged) {
       _engines[_page].removeLastStroke();
     } else {
       _infinite.undo();
+    }
+  }
+
+  /// 清板是破坏性操作（撤销栈随 clear 一起清空）：HIG 要求确认。
+  Future<void> _confirmClear() async {
+    final doc = _activeDoc;
+    if (doc.isEmpty) return; // 空板无可清，免弹窗
+    final ok = await showCupertinoDialog<bool>(
+      context: context,
+      builder: (ctx) => CupertinoAlertDialog(
+        title: Text(_mode == StudioMode.paged ? '清空这块黑板？' : '清空无限画布？'),
+        content: const Text('板上的全部字迹将被移除，且不可撤销。'),
+        actions: [
+          CupertinoDialogAction(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消')),
+          CupertinoDialogAction(
+              isDestructiveAction: true,
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('清空')),
+        ],
+      ),
+    );
+    if (ok == true) {
+      HapticFeedback.mediumImpact();
+      _clear();
     }
   }
 
@@ -457,6 +595,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   }
 
   void _addBoard() {
+    HapticFeedback.lightImpact();
     setState(() => _engines.add(BoardEngine(id: _engines.length)));
     _rewatchSession();
   }
@@ -474,6 +613,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       return;
     }
     final session = ProjectSession(repo);
+    session.onSaved = _onSessionSaved;
     final rec = await session.bootstrap(newBoardCount: 5);
     if (rec == null) return;
     _session = session;
@@ -520,6 +660,30 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       camera: _infinite.camera,
       page: _page,
     );
+  }
+
+  /// 保存成功回调：节流 5s 重生成缩略图（首块非空板，否则无限画布）。
+  /// 渲染走真实 StrokeRenderer 管线，与画布所见一致（含 AI 笔画）。
+  Future<void> _onSessionSaved(ProjectRecord rec) async {
+    final now = DateTime.now();
+    if (now.difference(_lastThumbAt).inMilliseconds < 5000) return;
+    _lastThumbAt = now;
+    try {
+      final doc = _firstNonEmptyDoc();
+      if (doc == null) return;
+      final png = await BoardThumb.render(doc);
+      if (png != null) await _session?.repo.writeThumb(rec.meta.id, png);
+    } catch (e) {
+      debugPrint('[session] 缩略图更新失败: $e');
+    }
+  }
+
+  BoardDocument? _firstNonEmptyDoc() {
+    for (final e in _engines) {
+      if (!e.doc.isEmpty) return e.doc;
+    }
+    if (!_infinite.doc.isEmpty) return _infinite.doc;
+    return null;
   }
 
   // ---- 图片描摹（VTracer WASM：即时、本地、免服务器） ----
@@ -1154,6 +1318,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   void _jumpBoard(int i) {
     if (!_pages.hasClients) return;
+    HapticFeedback.selectionClick();
     final t = i.clamp(0, _engines.length - 1).toInt();
     _pages.animateToPage(
       t,
@@ -1411,9 +1576,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
             onAssistConsumed: () => _assistConsumed = true,
           );
 
-    return Scaffold(
-      backgroundColor: const Color(0xFF1B2620),
-      body: Listener(
+    return Container(
+      color: const Color(0xFF1B2620),
+      child: Listener(
         // 外层监听：任何指针活动（书写 / 点工具按钮）都推迟工具淡出。
         // surface 手势机在它内部、工具浮层也在它内部——按钮点击不会进书写状态机
         //（surface 的 Listener 只包 surface 自身），poke 则全树生效。
@@ -1447,7 +1612,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                             onModeChanged: _switchMode,
                             onProjects: _openProjects,
                             onUndo: _undo,
-                            onClear: _clear,
+                            onClear: _confirmClear,
                             onBench: _runBench,
                             onSettings: _openSettings,
                           ),
@@ -1477,14 +1642,18 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                                 currentPage: _page,
                                 zoomPercent: _infinite.zoomPercent,
                                 onZoomFit: _infinite.zoomToFit,
-                                onPickChalk: (i) => setState(() {
-                                  _chalk = i;
-                                  _tool = Tool.chalk;
-                                }),
-                                onToggleEraser: () => setState(
-                                  () => _tool =
-                                      _tool == Tool.eraser ? Tool.chalk : Tool.eraser,
-                                ),
+                                onPickChalk: (i) {
+                                  HapticFeedback.selectionClick();
+                                  setState(() {
+                                    _chalk = i;
+                                    _tool = Tool.chalk;
+                                  });
+                                },
+                                onToggleEraser: () {
+                                  HapticFeedback.selectionClick();
+                                  setState(() => _tool =
+                                      _tool == Tool.eraser ? Tool.chalk : Tool.eraser);
+                                },
                                 onAddBoard: _addBoard,
                                 onJumpBoard: _jumpBoard,
                                 onImportImage: _importImage,

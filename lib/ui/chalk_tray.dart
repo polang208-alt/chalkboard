@@ -96,14 +96,19 @@ class ChalkTray extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => onJumpBoard(i),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        margin: const EdgeInsets.symmetric(horizontal: 3),
-        width: active ? 20 : 7,
-        height: 7,
-        decoration: BoxDecoration(
-          color: active ? Colors.white : const Color(0x52FFFFFF),
-          borderRadius: BorderRadius.circular(4),
+      child: Container(
+        // 板点视觉仅 7×7，触控区 24×28（页码点为次级入口：主路径是双指滑动/数字提示）
+        width: 24,
+        height: 28,
+        alignment: Alignment.center,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          width: active ? 20 : 7,
+          height: 7,
+          decoration: BoxDecoration(
+            color: active ? Colors.white : const Color(0x52FFFFFF),
+            borderRadius: BorderRadius.circular(4),
+          ),
         ),
       ),
     );
@@ -117,9 +122,9 @@ class ChalkTray extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: () => onPickChalk(i),
       child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 2),
-        width: 28,
-        height: 28,
+        // 40×40 触控目标（密集工具行的务实值，HIG 建议 44；视觉仅内圆）
+        width: 40,
+        height: 40,
         alignment: Alignment.center,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
@@ -149,11 +154,11 @@ class ChalkTray extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: onToggleEraser,
       child: Container(
-        width: 38,
-        height: 34,
+        width: 44,
+        height: 44,
         margin: const EdgeInsets.symmetric(horizontal: 2),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(11),
           color: active ? const Color(0x38FFFFFF) : const Color(0x14FFFFFF),
           border: Border.all(
             color: active ? Colors.white : const Color(0x00FFFFFF),
@@ -183,15 +188,15 @@ class ChalkTray extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: cb,
       child: Container(
-        width: 34,
-        height: 32,
-        margin: const EdgeInsets.symmetric(horizontal: 2),
+        // 44×44 触控目标（HIG 最小值）
+        width: 44,
+        height: 44,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(11),
           color: const Color(0x14FFFFFF),
         ),
         alignment: Alignment.center,
-        child: Icon(icon, size: 17, color: Colors.white70),
+        child: Icon(icon, size: 18, color: Colors.white70),
       ),
     );
   }

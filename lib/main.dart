@@ -1,6 +1,10 @@
+import 'package:flutter/cupertino.dart'
+    show CupertinoApp, CupertinoThemeData, DefaultCupertinoLocalizations;
 import 'package:flutter/foundation.dart' show LicenseRegistry, LicenseEntryWithLineBreaks;
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' show DefaultMaterialLocalizations;
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/widgets.dart' show runApp, Widget, BuildContext, StatelessWidget;
+import 'dart:ui' show Brightness, Color, Locale;
 
 import 'ai/ai_storage.dart';
 import 'ui/home.dart';
@@ -22,16 +26,36 @@ Future<void> main() async {
   runApp(const ChalkboardApp());
 }
 
+/// iOS 风格壳：CupertinoApp + 粉笔调色板暗色主题。
+/// （M3 起全面 Cupertino 化：大标题导航、右滑返回、系统动作表/对话框。）
 class ChalkboardApp extends StatelessWidget {
   const ChalkboardApp({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    return const CupertinoApp(
       title: '粉笔黑板',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(brightness: Brightness.dark, useMaterial3: true),
-      home: const ChalkboardHome(),
+      theme: CupertinoThemeData(
+        brightness: Brightness.dark,
+        // 粉笔黄：按钮 / 开关 / 滑条等交互强调色
+        primaryColor: Color(0xFFEBD65A),
+        // 黑板绿黑（与画布同色）
+        scaffoldBackgroundColor: Color(0xFF1B2620),
+        // 导航栏半透明深绿
+        barBackgroundColor: Color(0xF01B2620),
+      ),
+      // 混入 Material localizations 兜底：个别遗留 Material 组件
+      // （如文本选择菜单）在完全 Cupertino 化完成前仍可能查询它。
+      localizationsDelegates: [
+        DefaultCupertinoLocalizations.delegate,
+        DefaultMaterialLocalizations.delegate,
+      ],
+      supportedLocales: [
+        Locale('zh', 'CN'),
+        Locale('en', 'US'),
+      ],
+      home: ChalkboardHome(),
     );
   }
 }

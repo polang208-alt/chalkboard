@@ -1,3 +1,5 @@
+import 'dart:typed_data' show Uint8List;
+
 import 'project_record.dart';
 
 /// 存储层异常：项目缺失 / 损坏 / 非法状态。上层据此出提示，不裸抛 IO。
@@ -48,4 +50,7 @@ abstract interface class ProjectRepo {
 
   /// 写列表缩略图（web 为 no-op）。
   Future<void> writeThumb(String id, List<int> pngBytes);
+
+  /// 读缩略图字节（不存在返回 null；列表页 Image.memory 直渲）。
+  Future<Uint8List?> readThumb(String id);
 }

@@ -81,20 +81,21 @@ class TopBar extends StatelessWidget {
     );
   }
 
+  /// 44×44pt 触控目标（HIG 最小值）；视觉内部 36×36。
   Widget _iconBtn(IconData icon, VoidCallback cb) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: cb,
       child: Container(
-        width: 36,
-        height: 36,
-        margin: const EdgeInsets.symmetric(horizontal: 2),
+        width: 44,
+        height: 44,
+        margin: const EdgeInsets.symmetric(horizontal: 0),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(11),
           color: const Color(0x14FFFFFF),
         ),
         alignment: Alignment.center,
-        child: Icon(icon, size: 18, color: Colors.white70),
+        child: Icon(icon, size: 20, color: Colors.white70),
       ),
     );
   }

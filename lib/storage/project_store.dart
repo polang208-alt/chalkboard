@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data' show Uint8List;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show compute, debugPrint;
@@ -123,6 +124,17 @@ class ProjectStore implements ProjectRepo {
   Future<void> writeThumb(String id, List<int> pngBytes) async {
     if (!exists(id)) return;
     await _atomicWrite(File('${_dirOf(id)}/$_thumbName'), pngBytes);
+  }
+
+  @override
+  Future<Uint8List?> readThumb(String id) async {
+    final f = File('${_dirOf(id)}/$_thumbName');
+    if (!f.existsSync()) return null;
+    try {
+      return await f.readAsBytes();
+    } catch (_) {
+      return null;
+    }
   }
 
   // ---------------- 回收站 ----------------

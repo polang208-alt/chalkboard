@@ -33,6 +33,9 @@ class ProjectSession {
   String? currentId;
   ProjectMeta? meta;
 
+  /// 保存成功回调（home 用它做缩略图节流刷新）。
+  void Function(ProjectRecord rec)? onSaved;
+
   Timer? _timer;
   DateTime? _firstDirty;
   bool _dirty = false;
@@ -126,20 +129,46 @@ class ProjectSession {
       }
     }
     if (rec == null) {
-      try {
-        final m = await repo.create(newName);
-        rec = (await repo.load(m.id)).copyWith(
-            boards: [for (var i = 0; i < newBoardCount; i++) const BoardData([])]);
-        await repo.save(rec);
-      } catch (e) {
-        debugPrint('[session] 创建项目失败: $e');
-        return null;
-      }
+      rec = await createProject(newName, boardCount: newBoardCount);
+      if (rec == null) return null;
     }
     currentId = rec.meta.id;
     meta = rec.meta;
     kv.write(_lastIdKey, currentId!);
     return rec;
+  }
+
+  /// 新建项目（boardCount 块空板）并落盘；不切换——调用方拿到记录后
+  /// 自行恢复（与 bootstrap 首建共用一条路径）。
+  Future<ProjectRecord?> createProject(String name, {int boardCount = 5}) async {
+    try {
+      final m = await repo.create(name);
+      final rec = (await repo.load(m.id)).copyWith(
+          boards: [for (var i = 0; i < boardCount; i++) const BoardData([])]);
+      await repo.save(rec);
+      return rec;
+    } catch (e) {
+      debugPrint('[session] 创建项目失败: $e');
+      return null;
+    }
+  }
+
+  /// 切换项目：flush 当前 → 载入目标。失败（不存在/损坏）返回 null 且
+  /// 当前项目不变。成功后调用方应把记录恢复到引擎并重调 [watch]。
+  Future<ProjectRecord?> switchTo(String id) async {
+    await flush();
+    try {
+      final rec = await repo.load(id);
+      currentId = rec.meta.id;
+      meta = rec.meta;
+      _dirty = false;
+      _firstDirty = null;
+      kv.write(_lastIdKey, currentId!);
+      return rec;
+    } catch (e) {
+      debugPrint('[session] 切换失败: $e');
+      return null;
+    }
   }
 
   // ---------------- 捕获 / 落盘 ----------------
@@ -186,6 +215,7 @@ class ProjectSession {
     try {
       await repo.save(rec);
       meta = rec.meta;
+      onSaved?.call(rec);
     } catch (e) {
       _dirty = true; // 失败保留脏标记，下次变化再试
       _firstDirty ??= DateTime.now();

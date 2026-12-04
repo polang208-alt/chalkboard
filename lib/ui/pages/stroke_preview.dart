@@ -1,6 +1,6 @@
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 import '../../engine/stroke.dart';
 import '../../engine/stroke_renderer.dart';
@@ -40,7 +40,7 @@ class _StrokePreviewState extends State<StrokePreview> {
           end: Alignment.bottomRight,
           colors: [Color(0xFF27382C), Color(0xFF18231C)],
         ),
-        border: Border.all(color: Colors.white12),
+        border: Border.all(color: const Color(0x1FFFFFFF)),
       ),
       child: _ready
           ? CustomPaint(
@@ -49,7 +49,7 @@ class _StrokePreviewState extends State<StrokePreview> {
             )
           : const Center(
               child: Text('预览加载中…',
-                  style: TextStyle(color: Colors.white38, fontSize: 12)),
+                  style: TextStyle(color: const Color(0x61FFFFFF), fontSize: 12)),
             ),
     );
   }

@@ -1,3 +1,4 @@
+import 'dart:typed_data' show Uint8List;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show compute, debugPrint;
@@ -110,4 +111,7 @@ class WebProjectStore implements ProjectRepo {
 
   @override
   Future<void> writeThumb(String id, List<int> pngBytes) async {}
+
+  @override
+  Future<Uint8List?> readThumb(String id) async => null;
 }

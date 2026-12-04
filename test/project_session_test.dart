@@ -1,3 +1,4 @@
+import 'dart:typed_data' show Uint8List;
 import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -83,6 +84,9 @@ class FakeRepo implements ProjectRepo {
 
   @override
   Future<void> writeThumb(String id, List<int> pngBytes) async {}
+
+  @override
+  Future<Uint8List?> readThumb(String id) async => null;
 }
 
 Stroke chalkStroke(double x0, double y0) => Stroke(
@@ -214,6 +218,54 @@ void main() {
     expect(rec2!.meta.id, b.id); // listAll 取最新
     s.dispose();
     s2.dispose();
+  });
+
+  test('createProject：boardCount 块空板且不切换', () async {
+    final repo = FakeRepo();
+    final seed = await repo.create('seed');
+    final s = ProjectSession(repo);
+    await s.bootstrap(lastId: seed.id);
+    final rec = await s.createProject('新项目', boardCount: 7);
+    expect(rec!.boards.length, 7);
+    expect(rec.boards.every((b) => b.strokes.isEmpty), isTrue);
+    expect(s.currentId, seed.id); // 未切换
+    s.dispose();
+  });
+
+  test('switchTo：flush 旧项目 → 载入新；失败不变', () async {
+    final repo = FakeRepo();
+    final a = await repo.create('a');
+    final b = await repo.create('b');
+    final s = ProjectSession(repo);
+    await s.bootstrap(lastId: a.id);
+    final d = BoardDocument();
+    s.watch(boards: [d], infinite: d);
+    _strokeAt(d, 5); // 在 a 上留一笔（脏）
+    final rec = await s.switchTo(b.id);
+    expect(rec!.meta.id, b.id);
+    expect(s.currentId, b.id);
+    // 切换前已 flush：a 的落盘包含那笔
+    final savedA = await repo.load(a.id);
+    expect(savedA.boards.first.strokes.length, 1);
+    // 不存在 → null 且当前不变
+    final bad = await s.switchTo('ghost');
+    expect(bad, isNull);
+    expect(s.currentId, b.id);
+    s.dispose();
+  });
+
+  test('onSaved：自动保存成功后回调', () async {
+    final repo = FakeRepo();
+    final s = ProjectSession(repo, autosaveDelay: const Duration(milliseconds: 40));
+    final saved = <String>[];
+    s.onSaved = (rec) => saved.add(rec.meta.id);
+    final d = BoardDocument();
+    await s.bootstrap();
+    s.watch(boards: [d], infinite: d);
+    _strokeAt(d, 5);
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    expect(saved, [s.currentId]);
+    s.dispose();
   });
 }
 
