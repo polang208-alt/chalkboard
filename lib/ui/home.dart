@@ -20,6 +20,7 @@ import '../engine/stroke.dart';
 import '../infinite/infinite_engine.dart';
 import '../trace/hanzi_strokes.dart';
 import '../trace/image_source.dart';
+import '../trace/local_ocr.dart';
 import '../trace/local_skeleton.dart';
 import '../trace/ocr_boxes.dart';
 import '../trace/trace_mode.dart';
@@ -838,51 +839,65 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       var ocrFailed = false;
       if (wantTranscribe) {
         _setTrace('识别文字行…', holdSeconds: 20);
-        // OCR 双尺度（体积优先）：第一次直接发原图 bytes（JPEG ~几百 KB，
-        // 上传快——此前发 2000px PNG ~2-3MB，手机网络 4s 超时必挂，
-        // 真机实测誊写永远降级临摹）；行不足时再发放大版重试
-        //（放大对部分小字有效，但对低对比手写反而模糊，按 CJK 字数择优）。
-        // 反相图无原图 bytes 可用，用重编码 PNG。
-        var res = await fetchOcrBoxes(
-                (originalBytes != null && identical(workRgba, rgba))
-                    ? originalBytes
-                    : await _encodePng(workRgba, w, h),
-                w)
-            .timeout(const Duration(seconds: 15), onTimeout: () => null);
-        var prepW = w;
-        var prepH = h;
-        ocrFailed = res == null;
-        if (_cjkCount(res) < 4) {
-          final prep = await _ocrPrep(workRgba, w, h);
-          final alt = await fetchOcrBoxes(prep.$1, w).timeout(
-              const Duration(seconds: 15), onTimeout: () => null);
-          if (_cjkCount(alt) > _cjkCount(res)) {
-            res = alt;
-            prepW = prep.$2;
-            prepH = prep.$3;
-            debugPrint('[trace] OCR 放大重试更优: ${_cjkCount(alt)} 字');
+        // 纯离线：原生端（iOS/Android）只跑随包 PP-OCRv3 det+rec，
+        // 绝不调用远程 OCR 服务——功能承诺是本地运行。本地不可用或
+        // 检不出文字行 → 明确提示并降级临摹，不静默上传照片。
+        // web 无原生 ONNX 插件，才走远程（双尺度：原图优先、放大重试）。
+        if (!kIsWeb) {
+          final localLines = await LocalOcr.instance.recognize(workRgba, w, h);
+          if (localLines == null) {
+            ocrFailed = true;
+            _setTrace('本地 OCR 不可用，已按临摹处理', holdSeconds: 6);
+          } else {
+            ocr = _mergeOcrLines(localLines
+                .where((l) => l.text.trim().isNotEmpty)
+                .toList());
+            debugPrint('[trace] OCR 本地: ${ocr.length} 行');
           }
-          ocrFailed = ocrFailed && alt == null;
         }
-        if (res != null) {
-          final sx = w / prepW, sy = h / prepH;
-          ocr = _mergeOcrLines(res
-              .where((l) => l.text.trim().isNotEmpty)
-              .map((l) => OcrLine(
-                  ui.Rect.fromLTRB(
-                      l.rect.left * sx,
-                      l.rect.top * sy,
-                      l.rect.right * sx,
-                      l.rect.bottom * sy),
-                  l.text,
-                  l.score))
-              .toList());
-        } else {
-          ocrFailed = true;
-        }
-        if (wantTranscribe && ocrFailed) {
-          _setTrace('OCR 服务不可达，已按临摹处理（检查网络/服务地址）',
-              holdSeconds: 6);
+        if (kIsWeb) {
+          var res = await fetchOcrBoxes(
+                  (originalBytes != null && identical(workRgba, rgba))
+                      ? originalBytes
+                      : await _encodePng(workRgba, w, h),
+                  w)
+              .timeout(const Duration(seconds: 15), onTimeout: () => null);
+          var prepW = w;
+          var prepH = h;
+          ocrFailed = res == null;
+          if (_cjkCount(res) < 4) {
+            final prep = await _ocrPrep(workRgba, w, h);
+            final alt = await fetchOcrBoxes(prep.$1, w).timeout(
+                const Duration(seconds: 15), onTimeout: () => null);
+            if (_cjkCount(alt) > _cjkCount(res)) {
+              res = alt;
+              prepW = prep.$2;
+              prepH = prep.$3;
+              debugPrint('[trace] OCR 放大重试更优: ${_cjkCount(alt)} 字');
+            }
+            ocrFailed = ocrFailed && alt == null;
+          }
+          if (res != null) {
+            final sx = w / prepW, sy = h / prepH;
+            ocr = _mergeOcrLines(res
+                .where((l) => l.text.trim().isNotEmpty)
+                .map((l) => OcrLine(
+                    ui.Rect.fromLTRB(
+                        l.rect.left * sx,
+                        l.rect.top * sy,
+                        l.rect.right * sx,
+                        l.rect.bottom * sy),
+                    l.text,
+                    l.score))
+                .toList());
+          } else {
+            ocrFailed = true;
+          }
+          if (ocrFailed && ocr.isEmpty) {
+            _setTrace('OCR 服务不可达，已按临摹处理（检查网络/服务地址）',
+                holdSeconds: 6);
+          }
+          // web 兜底结束；原生端的离线 OCR 已在上面完成，绝不走到这里。
         }
       }
       // 三级降级：本地 ONNX 推理（iOS/Android，无网络依赖）→ 远程端点
