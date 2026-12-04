@@ -71,7 +71,7 @@ void main() {
       final pred = Float32List(rw * rh);
       for (var y = 11; y < 21; y++) {
         for (var x = 10; x < 50; x++) {
-          pred[y * rw + x] = 0.4; // 高于 0.3 二值化但均值 < 0.5 box_thresh
+          pred[y * rw + x] = 0.4; // 高于 0.2 二值化但均值 < 0.45 box_thresh
         }
       }
       final boxes = LocalOcr.debugDetectBoxes(pred, rw, rh, 128, 64);

@@ -731,7 +731,10 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     var lineCount = 0;
     final skipped = <String>{};
     final cellScale = fontSize / 1024.0;
-    final strokeWorld = (fontSize / renderScale * 0.075).clamp(2.5, 9.0);
+    // 笔宽与字号解钩的旧值 0.075/clamp9 让誊写普遍顶到 7-9 世界单位，
+    // 是临摹（距离变换 2.5-4）的 2-3 倍，真机看就是一坨粗色块。
+    // 降到 0.045/clamp5：随字号缩放但收口，与临摹同档。
+    final strokeWorld = (fontSize / renderScale * 0.045).clamp(2.5, 5.0);
     for (final (text, cx, cy) in laid) {
       lineCount++;
       var cursor = cx;

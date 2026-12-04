@@ -1,7 +1,7 @@
 name: chalkboard_mvp
 description: AI 黑板 - 模式1 MVP（黑板 / 粉笔盒 / 板擦 / 多板快滑）
 publish_to: 'none'
-version: 0.7.11
+version: 0.7.12
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -35,6 +35,6 @@ flutter:
     # web 构建虽包含但不下载（仅 iOS 端 rootBundle 加载）。
     - assets/models/lshdib_int8.onnx
     # 本地 OCR（PP-OCRv3 det+rec，誊写识别纯离线）
-    - assets/ocr/ppocr_det.onnx
-    - assets/ocr/ppocr_rec.onnx
-    - assets/ocr/ppocr_keys.txt
+    - assets/ocr/ppocr_v6_det.onnx
+    - assets/ocr/ppocr_v6_rec.onnx
+    - assets/ocr/ppocr_v6_keys.txt

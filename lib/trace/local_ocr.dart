@@ -10,9 +10,11 @@ import 'package:flutter_onnxruntime/flutter_onnxruntime.dart' as ort;
 
 import 'ocr_boxes.dart';
 
-/// 本地 OCR（PP-OCRv3 det + rec，flutter_onnxruntime 原生推理）：
+/// 本地 OCR（PP-OCRv6 small det + rec，flutter_onnxruntime 原生推理）：
 /// 照片 → 行检测（DBNet）→ 逐行裁剪 → 识别（CTC）→ [OcrLine]。
 /// 纯离线，无网络依赖；web 返回 null（走远程兜底）。
+/// 资产名带 v6 版本号：flutter_onnxruntime 按文件名缓存解压模型，
+/// 换模型必须换文件名，否则老用户升级后仍加载旧 v3（实测踩坑）。
 ///
 /// 算法与 RapidOCR 对齐（Python 原型验证：真实照片行检出与识别质量
 /// 与原版相当）；后处理有意简化：连通域 + 轴对齐框 + 矩形 unclip
@@ -22,14 +24,14 @@ class LocalOcr {
   LocalOcr._();
   static final LocalOcr instance = LocalOcr._();
 
-  static const _detAsset = 'assets/ocr/ppocr_det.onnx';
-  static const _recAsset = 'assets/ocr/ppocr_rec.onnx';
-  static const _keysAsset = 'assets/ocr/ppocr_keys.txt';
+  static const _detAsset = 'assets/ocr/ppocr_v6_det.onnx';
+  static const _recAsset = 'assets/ocr/ppocr_v6_rec.onnx';
+  static const _keysAsset = 'assets/ocr/ppocr_v6_keys.txt';
 
   final _ort = ort.OnnxRuntime();
   ort.OrtSession? _det;
   ort.OrtSession? _rec;
-  List<String>? _charset; // [blank, ...6624 字符（含尾随空格）]
+  List<String>? _charset; // [blank, ...18709 字符] = 18710 类（模型输出维度）
   bool? _failed;
   bool _busy = false;
 
@@ -76,7 +78,10 @@ class LocalOcr {
     _rec ??= await _ort.createSessionFromAsset(_recAsset, options: opts);
     if (_charset == null) {
       final s = await rootBundle.loadString(_keysAsset);
-      _charset = ['<blank>', ...s.split('\n')];
+      final parts = s.split('\n').map((e) => e.endsWith('\r') ? e.substring(0, e.length - 1) : e).toList();
+      // 字典文件末尾有换行 → split 多出一个空串；类数须恰好 18709+blank
+      if (parts.isNotEmpty && parts.last.isEmpty) parts.removeLast();
+      _charset = ['<blank>', ...parts];
     }
   }
 
@@ -96,9 +101,10 @@ class LocalOcr {
       for (var xx = 0; xx < rw; xx++) {
         final i = (y * rw + xx) * 4;
         final p = y * rw + xx;
-        x[p] = (resized[i] / 255.0 - 0.485) / 0.229;
+        // PaddleOCR 口径 BGR：RGBA 的 B=i, G=i+1, R=i+2 → CHW 的 B/G/R
+        x[p] = (resized[i + 2] / 255.0 - 0.485) / 0.229;
         x[rw * rh + p] = (resized[i + 1] / 255.0 - 0.456) / 0.224;
-        x[2 * rw * rh + p] = (resized[i + 2] / 255.0 - 0.406) / 0.225;
+        x[2 * rw * rh + p] = (resized[i] / 255.0 - 0.406) / 0.225;
       }
     }
     final input = await ort.OrtValue.fromList(x, [1, 3, rh, rw]);
@@ -113,15 +119,15 @@ class LocalOcr {
     }
 
     // DB 后处理（简版，语义对齐 RapidOCR）：
-    // 阈值 0.3 → 2×2 膨胀 → 连通域 bbox → 分数(域内均值) ≥0.5 →
-    // unclip(area×1.6/perimeter) → 映射回原图
+    // v6 口径：阈值 0.2 → 2×2 膨胀 → 连通域 bbox → 掩码均值 ≥0.45 →
+    // unclip(area×1.4/perimeter) → 映射回原图
     final bitmap = _thresholdDilate(pred, rw, rh);
     final components = _connectedComponents(bitmap, rw, rh);
     final boxes = <(double, double, double, double)>[];
     for (final c in components) {
       final score = _boxScore(pred, bitmap, c, rw);
-      if (score < 0.5) continue;
-      final d = c.area * 1.6 / (2.0 * (c.w + c.h));
+      if (score < 0.45) continue;
+      final d = c.area * 1.4 / (2.0 * (c.w + c.h));
       final x0 = math.max(0.0, (c.x - d) / (rw / w));
       final y0 = math.max(0.0, (c.y - d) / (rh / h));
       final x1 = math.min(w.toDouble(), (c.x + c.w + d) / (rw / w));
@@ -136,11 +142,11 @@ class LocalOcr {
     return boxes;
   }
 
-  /// 阈值 0.3 + 2×2 膨胀（返回 bool 图）。
+  /// 阈值 0.2 + 2×2 膨胀（返回 bool 图）。
   static Uint8List _thresholdDilate(Float32List pred, int w, int h) {
     final bin = Uint8List(w * h);
     for (var i = 0; i < bin.length; i++) {
-      bin[i] = pred[i] > 0.3 ? 1 : 0;
+      bin[i] = pred[i] > 0.2 ? 1 : 0;
     }
     // 2x2 膨胀：任一邻域(含自身, 2x2 窗)为 1 则 1
     final out = Uint8List(w * h);
@@ -199,7 +205,7 @@ class LocalOcr {
   /// 组件 bbox 内、二值掩码像素上的 pred 均值（对齐 RapidOCR
   /// box_score_fast 的"多边形内均值"语义）。
   /// 不能用整个 bbox 矩形均值：文字只占 bbox 一小部分，矩形均值实测
-  /// 仅 0.30–0.35，会全部低于 box_thresh 0.5 被丢弃（真机 0 行的元凶）。
+  /// 仅 0.30–0.35，会全部低于 box_thresh 0.45 被丢弃（真机 0 行的元凶）。
   static double _boxScore(
       Float32List pred, Uint8List bin, _Comp c, int w) {
     var sum = 0.0;
@@ -232,9 +238,10 @@ class LocalOcr {
       for (var xx = 0; xx < imgW; xx++) {
         final i = (y * imgW + xx) * 4;
         final p = y * imgW + xx;
-        x[p] = (crop[i] / 255.0 - 0.5) / 0.5;
+        // 同 det：BGR 输入
+        x[p] = (crop[i + 2] / 255.0 - 0.5) / 0.5;
         x[48 * imgW + p] = (crop[i + 1] / 255.0 - 0.5) / 0.5;
-        x[2 * 48 * imgW + p] = (crop[i + 2] / 255.0 - 0.5) / 0.5;
+        x[2 * 48 * imgW + p] = (crop[i] / 255.0 - 0.5) / 0.5;
       }
     }
     final input = await ort.OrtValue.fromList(x, [1, 3, 48, imgW]);
@@ -296,8 +303,8 @@ class LocalOcr {
     final boxes = <(double, double, double, double)>[];
     for (final c in components) {
       final score = _boxScore(pred, bitmap, c, rw);
-      if (score < 0.5) continue;
-      final d = c.area * 1.6 / (2.0 * (c.w + c.h));
+      if (score < 0.45) continue;
+      final d = c.area * 1.4 / (2.0 * (c.w + c.h));
       final x0 = math.max(0.0, (c.x - d) / (rw / srcW));
       final y0 = math.max(0.0, (c.y - d) / (rh / srcH));
       final x1 = math.min(srcW.toDouble(), (c.x + c.w + d) / (rw / srcW));
