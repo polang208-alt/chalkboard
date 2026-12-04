@@ -14,11 +14,17 @@ dependencies:
   image_picker: ^1.1.2
   # 项目仓库根目录（Documents/ChalkboardProjects）；仅原生端使用。
   path_provider: ^2.1.6
+  # 钉 2.4.1（自带 Package.swift，纯 SPM）：2.6.0 起改走 objective_c
+  # (native assets)，与无 Podfile 工程的构建链路未验证，先避开。
+  path_provider_foundation: 2.4.1
   # 系统分享面板（iOS UIActivityViewController / Android intent）。
   share_plus: ^13.3.1
   # 存入照片图库（iOS add-only 权限；Android 无需权限）。
   gal: ^3.0.1
   shared_preferences: ^2.3.2
+  # 同上（钉 2.5.0：podspec + Package.swift 双通道，无 objective_c）：
+  # shared_preferences_foundation 2.6+ 改走 objective_c(native assets)。
+  shared_preferences_foundation: 2.5.0
   # 全平台 ONNX 推理（Android/iOS/桌面/web）：本地墨迹分割。
   # 原生库在安装期从官方仓库拉取，无需手动维护 pod/gradle 依赖。
   flutter_onnxruntime: ^1.10.0
