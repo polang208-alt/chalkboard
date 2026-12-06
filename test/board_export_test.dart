@@ -67,4 +67,48 @@ void main() {
   test('shareImages：空列表直接 false（不触插件）', () async {
     expect(await BoardExport.shareImages(const [], const []), isFalse);
   });
+
+  test('renderDoc(transparent: true)：角落像素 alpha=0', () async {
+    final png = await BoardExport.renderDoc(docWithStroke(10, 10),
+        transparent: true);
+    expect(png, isNotNull);
+    final codec = await ui.instantiateImageCodec(png!);
+    final frame = await codec.getNextFrame();
+    final raw = await frame.image.toByteData(
+        format: ui.ImageByteFormat.rawRgba);
+    frame.image.dispose();
+    codec.dispose();
+    expect(raw, isNotNull);
+    // 左上角属于 40pt 留白，透明导出时不应有底色。
+    expect(raw!.getUint8(3), 0);
+  });
+
+  test('renderDoc：默认导出仍是黑板底色（不透明）', () async {
+    final png = await BoardExport.renderDoc(docWithStroke(10, 10));
+    final codec = await ui.instantiateImageCodec(png!);
+    final frame = await codec.getNextFrame();
+    final raw = await frame.image.toByteData(
+        format: ui.ImageByteFormat.rawRgba);
+    frame.image.dispose();
+    codec.dispose();
+    expect(raw!.getUint8(3), 255);
+  });
+
+  test('buildPdf：多图合成，页数随图数', () async {
+    final a = await BoardExport.renderDoc(docWithStroke(0, 0));
+    final b = await BoardExport.renderDoc(docWithStroke(100, 100));
+    final pdf = await BoardExport.buildPdf([a!, b!]);
+    expect(String.fromCharCodes(pdf.take(5)), '%PDF-');
+    expect(pdf.length, greaterThan(1000));
+    final text = String.fromCharCodes(pdf);
+    expect(text, contains('/Count 2')); // Pages 节点页数
+  });
+
+  test('buildPdf：空输入是调用错误，不生成 0 页 PDF', () async {
+    expect(() => BoardExport.buildPdf(const []), throwsArgumentError);
+  });
+
+  test('renderPdf：全空板 → null', () async {
+    expect(await BoardExport.renderPdf([BoardDocument()]), isNull);
+  });
 }

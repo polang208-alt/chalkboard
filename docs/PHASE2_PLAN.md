@@ -104,6 +104,8 @@ lib/
 - **PDF（低优先级）**：多板合成、每板一页，`pdf` 纯 Dart 包 + BoardCapture PNG 拼装，排 M4 主验收之后，不阻塞里程碑。
 - 渲染：`BoardCapture` 现有"仅人类笔画"过滤参数化——导出时**含 AI 笔画**；背景走黑板纹理底色，2x/3x DPR。
 - PDF（多板合成）与透明背景导出为**后续版本**，本期不做。
+  > 已在 v0.9 补上：`BoardExport.buildPdf` / `renderDoc(transparent: true)`，
+  > 入口在「更多 → 分享」。
 
 ---
 

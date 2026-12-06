@@ -12,11 +12,11 @@ import 'board_capture.dart';
 ///    再被本地静默挪回来。
 /// 2. **附结构摘要**：把笔画聚类成簇（包围盒 + 笔数 + 出现顺序）。
 ///    模型不必只靠视觉猜「这段」是哪几笔。
-///    摘要与截图口径一致：**都只含用户笔迹**（排除橡皮与 AI 自己的笔迹）。
+///    内容簇与截图口径一致：**都只含用户笔迹**（排除橡皮与 AI 自己的笔迹）；
+///    擦除轨迹另列为「已擦除区域」，防止 AI 把用户擦掉的内容又复原。
 ///
-/// 已知限制：**擦除痕迹无法标注**——`BoardDocument.endStroke` 对橡皮直接
-/// `_applyErase` 后返回 null，文档里不保留橡皮笔画，也就没有擦除历史可查。
-/// 要支持得改文档（新增擦除记录）并动持久化编解码，不在本次范围内。
+/// 已知限制：擦除轨迹只保留**本次会话最近 32 次**，不写入项目文件；
+/// 重启后板面就是最终的干净状态，不会声称"这里曾被擦过"。
 class BoardObservation {
   /// 截图（可能为 null：离屏渲染失败/超时）。
   final CapturedBoard? image;
@@ -50,8 +50,49 @@ class BoardObservation {
     return BoardObservation(
       image: image,
       area: area,
-      summary: _summary(clusters, image, maxClusters),
+      summary:
+          _summary(clusters, image, maxClusters, _erasedRects(doc, area)),
     );
+  }
+
+  /// 擦除区域：把最近的手势轨迹合并成若干块（重叠即并），最多 8 块。
+  static List<ui.Rect> _erasedRects(BoardDocument doc, ui.Rect area,
+      {int max = 8}) {
+    final rects = <ui.Rect>[];
+    for (final t in doc.eraseTrails.reversed) {
+      if (t.points.isEmpty) continue;
+      // 笔直擦除的包围盒可能是零宽/零高：按橡皮半径外扩后才算"擦到的区域"。
+      final b =
+          BoardDocument.strokeBounds(t).inflate(t.style.size / 2 + 1);
+      if (!b.overlaps(area)) continue;
+      var hit = false;
+      for (var i = 0; i < rects.length; i++) {
+        if (rects[i].inflate(t.style.size).overlaps(b)) {
+          rects[i] = rects[i].expandToInclude(b);
+          hit = true;
+          break;
+        }
+      }
+      if (!hit) rects.add(b);
+      if (rects.length >= max) break;
+    }
+    // 合并后可能产生新的重叠，再跑一轮收敛。
+    var merged = true;
+    while (merged) {
+      merged = false;
+      for (var i = 0; i < rects.length; i++) {
+        for (var j = i + 1; j < rects.length; j++) {
+          if (rects[i].overlaps(rects[j])) {
+            rects[i] = rects[i].expandToInclude(rects[j]);
+            rects.removeAt(j);
+            merged = true;
+            break;
+          }
+        }
+        if (merged) break;
+      }
+    }
+    return rects;
   }
 
   static List<_Cluster> _cluster(BoardDocument doc, ui.Rect area) {
@@ -107,10 +148,8 @@ class BoardObservation {
     List<_Cluster> clusters,
     CapturedBoard? img,
     int maxClusters,
+    List<ui.Rect> erased,
   ) {
-    if (clusters.isEmpty) {
-      return '板面结构：这块区域是空的（没有已有笔迹）。';
-    }
     // 夹到截图范围内：笔画包围盒可能略超出区域，模型拿到负坐标没有意义。
     final imgBounds = img == null
         ? null
@@ -134,26 +173,37 @@ class BoardObservation {
           '${p.width.round()},${p.height.round()}]';
     }
 
-    final shown = clusters.length <= maxClusters
-        ? clusters
-        : ([...clusters]..sort((a, b) {
-                final aa = a.rect.width * a.rect.height;
-                final bb = b.rect.width * b.rect.height;
-                return bb.compareTo(aa);
-              }))
-            .take(maxClusters)
-            .toList();
-    final b = StringBuffer()
-      ..writeln('板面结构（坐标为${img == null ? '世界' : '截图像素'}坐标，'
-          '[x,y,宽,高]；按书写先后排序）：');
-    var i = 1;
-    for (final c in shown) {
-      final who = c.authors.contains(StrokeAuthor.ai) ? 'AI' : '用户';
-      b.writeln('- 内容簇 $i：${fmt(c.rect)}，${c.count} 笔（$who）');
-      i++;
+    final b = StringBuffer();
+    if (clusters.isEmpty) {
+      b.write('板面结构：这块区域是空的（没有已有笔迹）。');
+    } else {
+      final shown = clusters.length <= maxClusters
+          ? clusters
+          : ([...clusters]..sort((a, b) {
+                  final aa = a.rect.width * a.rect.height;
+                  final bb = b.rect.width * b.rect.height;
+                  return bb.compareTo(aa);
+                }))
+              .take(maxClusters)
+              .toList();
+      b
+        ..writeln('板面结构（坐标为${img == null ? '世界' : '截图像素'}坐标，'
+            '[x,y,宽,高]；按书写先后排序）：');
+      var i = 1;
+      for (final c in shown) {
+        final who = c.authors.contains(StrokeAuthor.ai) ? 'AI' : '用户';
+        b.writeln('- 内容簇 $i：${fmt(c.rect)}，${c.count} 笔（$who）');
+        i++;
+      }
+      if (clusters.length > maxClusters) {
+        b.writeln('- …另有 ${clusters.length - maxClusters} 个较小的簇未列出');
+      }
     }
-    if (clusters.length > maxClusters) {
-      b.writeln('- …另有 ${clusters.length - maxClusters} 个较小的簇未列出');
+    if (erased.isNotEmpty) {
+      b.writeln('用户已擦除的区域（不要主动复原这里的内容，除非用户明确要求重写）：');
+      for (final r in erased) {
+        b.writeln('- ${fmt(r)}');
+      }
     }
     return b.toString().trimRight();
   }

@@ -1,7 +1,7 @@
 name: chalkboard_mvp
 description: AI 黑板 - 模式1 MVP（黑板 / 粉笔盒 / 板擦 / 多板快滑）
 publish_to: 'none'
-version: 0.8.0+1
+version: 0.9.0+2
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -21,6 +21,8 @@ dependencies:
   share_plus: ^13.3.1
   # 存入照片图库（iOS add-only 权限；Android 无需权限）。
   gal: ^3.0.1
+  # 多板合成 PDF（纯 Dart，无原生依赖；只在导出层用，不碰渲染/存储）。
+  pdf: ^3.13.1
   shared_preferences: ^2.3.2
   # 同上（钉 2.5.0：podspec + Package.swift 双通道，无 objective_c）：
   # shared_preferences_foundation 2.6+ 改走 objective_c(native assets)。

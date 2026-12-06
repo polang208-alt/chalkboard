@@ -53,6 +53,24 @@ void main() {
     expect(obs.summary.contains('空的'), isTrue);
   });
 
+  test('擦除轨迹单列为「已擦除区域」，并提醒不要复原', () {
+    final doc = docWith([
+      [const ui.Offset(10, 10), const ui.Offset(60, 10)],
+    ]);
+    doc.beginStroke(const ui.Offset(35, -40), 0.5,
+        const StrokeStyle(color: ui.Color(0x00000000), size: 20, eraser: true),
+        simulatedPressure: false);
+    doc.extendStroke(const ui.Offset(35, 60), 0.5);
+    doc.endStroke();
+
+    final obs = BoardObservation.build(doc: doc, area: area);
+    expect(obs.summary.contains('已擦除'), isTrue);
+    expect(obs.summary.contains('不要主动复原'), isTrue);
+    // 擦掉后内容簇为空，但摘要仍然不能只说"空"
+    expect(obs.summary.contains('空的'), isTrue);
+    expect(obs.summary.contains('已擦除'), isTrue);
+  });
+
   test('有截图时摘要坐标换成截图像素坐标', () {
     final doc = docWith([
       [const ui.Offset(0, 0), const ui.Offset(200, 100)],

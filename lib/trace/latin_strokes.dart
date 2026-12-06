@@ -184,6 +184,19 @@ class LatinStrokes {
 
   static final RegExp _token = RegExp(r'^([ML]?)(-?\d+),(-?\d+)$');
 
+  /// 手写笔顺修正：只处理"字形定义顺序与手写习惯不同"的多元笔画字形。
+  ///
+  /// 值是按手写先后排列的 polyline 下标；未列出的字形保持字形定义顺序
+  /// （单线字形的起笔方向无法在不拆段的情况下改变，见 README）。
+  static const Map<int, List<int>> _handOrder = {
+    0x69: [1, 0], // i：先竖后点
+    0x6A: [1, 0], // j：先竖钩后点
+    0x37: [1, 0], // 7：先横后斜
+    0x54: [1, 0], // T：先横后竖
+    0x61: [1, 0], // a：先圈后竖
+    0x64: [1, 0], // d：先圈后竖
+  };
+
   static LatinGlyph _parse(int cp) {
     final entry = _raw[cp - _first];
     final sep = entry.indexOf('|');
@@ -205,12 +218,14 @@ class LatinStrokes {
       final y = (22 - int.parse(m.group(3)!)) * _coordinateToEm;
       current.add(ui.Offset(x, y));
     }
-    return LatinGlyph(
-      advance,
-      [
-        for (final line in polylines)
-          if (line.length >= 2) line,
-      ],
-    );
+    final lines = [
+      for (final line in polylines)
+        if (line.length >= 2) line,
+    ];
+    final order = _handOrder[cp];
+    if (order != null && order.length == lines.length) {
+      return LatinGlyph(advance, [for (final i in order) lines[i]]);
+    }
+    return LatinGlyph(advance, lines);
   }
 }

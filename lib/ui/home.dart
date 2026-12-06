@@ -18,7 +18,7 @@ import 'package:flutter/cupertino.dart'
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart'
-    show kIsWeb, kDebugMode, defaultTargetPlatform, TargetPlatform;
+    show kIsWeb, kDebugMode, defaultTargetPlatform, TargetPlatform, debugPrint;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -647,6 +647,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   Future<void> _shareAction() async {
     final singleLabel = _mode == StudioMode.paged ? '分享这块板' : '分享画布内容';
     final hasMoreBoards = _mode == StudioMode.paged && _engines.length > 1;
+    final filledBoards =
+        _engines.where((e) => e.doc.strokes.isNotEmpty).length;
     final action = await showCupertinoModalPopup<String>(
       context: context,
       builder: (ctx) => _creamSheet(
@@ -656,10 +658,19 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
             CupertinoActionSheetAction(
                 onPressed: () => Navigator.pop(ctx, 'single'),
                 child: Text(singleLabel)),
+            CupertinoActionSheetAction(
+                onPressed: () => Navigator.pop(ctx, 'transparent'),
+                child: Text(_mode == StudioMode.paged
+                    ? '分享透明背景 PNG（当前板）'
+                    : '分享透明背景 PNG（画布）')),
             if (hasMoreBoards)
               CupertinoActionSheetAction(
                   onPressed: () => Navigator.pop(ctx, 'all'),
                   child: Text('分享全部板（${_engines.length} 张）')),
+            if (_mode == StudioMode.paged && filledBoards > 0)
+              CupertinoActionSheetAction(
+                  onPressed: () => Navigator.pop(ctx, 'pdf'),
+                  child: Text('导出 PDF（全部板 · $filledBoards 页）')),
             if (_canSavePhotos)
               CupertinoActionSheetAction(
                   onPressed: () => Navigator.pop(ctx, 'save'),
@@ -678,8 +689,12 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     switch (action) {
       case 'single':
         await _exportSingle();
+      case 'transparent':
+        await _exportTransparent();
       case 'all':
         await _exportAllBoards();
+      case 'pdf':
+        await _exportPdf();
       case 'save':
         await _exportSavePhotos();
     }
@@ -695,6 +710,49 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final name =
         _mode == StudioMode.paged ? '粉笔黑板-板${_page + 1}.png' : '粉笔黑板-画布.png';
     final ok = await BoardExport.shareImages([png], [name]);
+    if (!mounted) return;
+    if (!ok) _toast('分享未能完成（检查系统分享是否可用）');
+  }
+
+  Future<void> _exportTransparent() async {
+    _setTrace('正在导出…', holdSeconds: 8);
+    final png = await BoardExport.renderDoc(_activeDoc, transparent: true);
+    if (png == null) {
+      _toast('这块板还没有内容');
+      return;
+    }
+    final name = _mode == StudioMode.paged
+        ? '粉笔黑板-板${_page + 1}-透明.png'
+        : '粉笔黑板-画布-透明.png';
+    final ok = await BoardExport.shareImages([png], [name]);
+    if (!mounted) return;
+    if (!ok) _toast('分享未能完成（检查系统分享是否可用）');
+  }
+
+  /// 全部非空板合成一份 PDF：一板一页，页尺寸随内容比例。
+  Future<void> _exportPdf() async {
+    final docs = <BoardDocument>[
+      for (final e in _engines)
+        if (e.doc.strokes.isNotEmpty) e.doc
+    ];
+    if (docs.isEmpty) {
+      _toast('所有板都是空的');
+      return;
+    }
+    _setTrace('正在合成 PDF（${docs.length} 页）…', holdSeconds: 20);
+    final sw = Stopwatch()..start();
+    final pngs = await BoardExport.renderBoards(docs);
+    debugPrint('[export] render ${pngs.length} 页 ${sw.elapsedMilliseconds}ms');
+    if (pngs.isEmpty) {
+      _toast('导出失败：没有可用的页面');
+      return;
+    }
+    sw.reset();
+    final bytes = await BoardExport.buildPdf(pngs);
+    debugPrint('[export] pdf ${bytes.length}B ${sw.elapsedMilliseconds}ms');
+    sw.reset();
+    final ok = await BoardExport.sharePdf(bytes, '粉笔黑板.pdf');
+    debugPrint('[export] share ok=$ok ${sw.elapsedMilliseconds}ms');
     if (!mounted) return;
     if (!ok) _toast('分享未能完成（检查系统分享是否可用）');
   }

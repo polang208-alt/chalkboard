@@ -16,19 +16,23 @@ class _UndoOp {
   final Stroke? committed;
   final List<Stroke>? batch;
   final List<_EraseUnit> units;
+  final Stroke? trail;
   _UndoOp.commit(Stroke s)
       : committed = s,
         batch = null,
-        units = const [];
+        units = const [],
+        trail = null;
 
   /// 一次性导入（涂鸦 / 描摹）：整组笔画作为一个撤销单元。
   _UndoOp.batch(List<Stroke> s)
       : committed = null,
         batch = s,
-        units = const [];
+        units = const [],
+        trail = null;
 
   /// 局部擦除：碰到的原笔 → 拆成保留段（parts 为空 = 整条被擦）。
-  _UndoOp.erase2(this.units)
+  /// [trail] 为这次擦除手势的轨迹，撤销时一并撤掉。
+  _UndoOp.erase2(this.units, this.trail)
       : committed = null,
         batch = null;
 }
@@ -56,6 +60,14 @@ class BoardDocument extends ChangeNotifier {
   Stroke? active;
   double activeLen = 0; // 活跃笔画累计长度（双指手势"误触放弃"判据）
   ui.Offset? eraserCursor;
+
+  /// 本次会话的擦除轨迹（session-only，不写入磁盘）。
+  ///
+  /// 板擦笔画本身不入 [strokes]（几何擦除后即丢弃），但 AI 观察层需要知道
+  /// "这里刚被用户擦掉过"，否则会把擦除误当成空白、甚至主动复原内容。
+  /// 只保留最近 [maxEraseTrails] 次手势，撤销擦除时同步移除对应轨迹。
+  final List<Stroke> eraseTrails = <Stroke>[];
+  static const int maxEraseTrails = 32;
 
   // 引擎层订阅的变更钩子（在 notifyListeners 之前调用，保证重绘时缓存已更新）
   void Function(Stroke stroke)? onStrokeCommitted;
@@ -219,6 +231,7 @@ class BoardDocument extends ChangeNotifier {
       }
       onStrokesRemoved?.call(removedParts);
       onStrokesRestored?.call(restored);
+      if (op.trail != null) eraseTrails.remove(op.trail);
       notifyListeners();
       return null;
     }
@@ -232,6 +245,7 @@ class BoardDocument extends ChangeNotifier {
     strokes.clear();
     active = null;
     eraserCursor = null;
+    eraseTrails.clear();
     _grid.clear();
     _cellsOf.clear();
     _ops.clear();
@@ -252,6 +266,7 @@ class BoardDocument extends ChangeNotifier {
     strokes.clear();
     active = null;
     eraserCursor = null;
+    eraseTrails.clear();
     _grid.clear();
     _cellsOf.clear();
     _ops.clear();
@@ -456,7 +471,11 @@ class BoardDocument extends ChangeNotifier {
       }
       units.add(_EraseUnit(s, idx, parts));
     }
-    _ops.add(_UndoOp.erase2(units));
+    _ops.add(_UndoOp.erase2(units, eraser));
+    eraseTrails.add(eraser);
+    if (eraseTrails.length > maxEraseTrails) {
+      eraseTrails.removeAt(0);
+    }
     onStrokesRemoved?.call(List.of(units.map((u) => u.orig)));
     if (restoredParts.isNotEmpty) onStrokesRestored?.call(restoredParts);
   }
