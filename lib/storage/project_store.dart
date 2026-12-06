@@ -6,7 +6,9 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show compute, debugPrint;
 
+import '../document/board_event.dart';
 import 'board_codec.dart' show BoardCodec, decodeRecordJson, encodeRecordJson;
+import 'journal_codec.dart';
 import 'project_record.dart';
 import 'project_repo.dart';
 
@@ -28,12 +30,15 @@ export 'project_repo.dart' show ProjectRepo, ProjectStoreException;
 ///
 /// web 平台不 import 本文件（repo_factory 条件导入切 WebProjectStore）。
 class ProjectStore implements ProjectRepo {
+  @override
+  bool get supportsJournal => true;
   final Directory root;
   ProjectStore._(this.root);
 
   static const String _indexName = 'index.json';
   static const String _trashDirName = '.trash';
   static const String _projectName = 'project.json';
+  static const String _journalName = 'journal.jsonl';
   static const String _thumbName = 'thumb.png';
 
   /// 打开（或初始化）仓库并完成一次对账。
@@ -50,7 +55,7 @@ class ProjectStore implements ProjectRepo {
   /// 活跃项目列表（updatedAt 倒序）。只读 index.json，不触正文。
   @override
   Future<List<ProjectMeta>> listAll() async {
-    final idx = await _readIndex();
+    final idx = List<ProjectMeta>.of(await _readIndex());
     idx.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     return idx;
   }
@@ -58,7 +63,7 @@ class ProjectStore implements ProjectRepo {
   /// 回收站列表（入站时间倒序）。
   @override
   Future<List<TrashedProject>> listTrashed() async {
-    final idx = await _readTrashIndex();
+    final idx = List<TrashedProject>.of(await _readTrashIndex());
     idx.sort((a, b) => b.trashedAt.compareTo(a.trashedAt));
     return idx;
   }
@@ -102,7 +107,8 @@ class ProjectStore implements ProjectRepo {
       if (rec.meta.id != id) {
         throw ProjectStoreException('项目 id 不匹配: 目录 $id / 正文 ${rec.meta.id}');
       }
-      return rec;
+      final journal = await readJournal(id);
+      return applyJournal(rec, journal);
     } on ProjectStoreException {
       rethrow;
     } catch (e) {
@@ -305,6 +311,7 @@ class ProjectStore implements ProjectRepo {
     final json = await compute(encodeRecordJson, rec);
     await _atomicWrite(File('${dir.path}/$_projectName'),
         utf8.encode(json));
+    await clearJournal(rec.meta.id);
     // 索引计数从正文派生（单一真源）：调用方构造的 meta 可能携带
     // 陈旧计数字段，不信任它（recordFromJson 解码时同样派生）。
     final meta = rec.meta.copyWith(
@@ -318,6 +325,59 @@ class ProjectStore implements ProjectRepo {
     ];
     await _atomicWrite(
         File('${root.path}/$_indexName'), utf8.encode(jsonEncode(_indexToJson(replaced))));
+  }
+
+  File _journalOf(String id) =>
+      File('${_dirOf(id)}/$_journalName');
+
+  @override
+  Future<void> appendJournal(
+      String id, List<JournalEntry> entries, ProjectMeta meta) async {
+    if (entries.isEmpty) return;
+    final dir = Directory(_dirOf(id));
+    await dir.create(recursive: true);
+    final buf = StringBuffer();
+    for (final e in entries) {
+      buf.writeln(jsonEncode(JournalCodec.encode(e)));
+    }
+    await _journalOf(id).writeAsString(buf.toString(),
+        mode: FileMode.append, flush: true);
+    final idx = await _readIndex();
+    final replaced = <ProjectMeta>[
+      for (final m in idx)
+        if (m.id == meta.id) meta else m,
+      if (!idx.any((m) => m.id == meta.id)) meta,
+    ];
+    await _writeIndex(replaced);
+  }
+
+  @override
+  Future<List<JournalEntry>> readJournal(String id) async {
+    final f = _journalOf(id);
+    if (!f.existsSync()) return const [];
+    final out = <JournalEntry>[];
+    for (final line in await f.readAsLines()) {
+      if (line.trim().isEmpty) continue;
+      try {
+        out.add(JournalCodec.decode(
+            (jsonDecode(line) as Map).cast<String, dynamic>()));
+      } catch (e) {
+        debugPrint('[store] 跳过损坏 journal 行: $e');
+      }
+    }
+    return out;
+  }
+
+  @override
+  Future<void> clearJournal(String id) async {
+    final f = _journalOf(id);
+    if (f.existsSync()) {
+      try {
+        await f.delete();
+      } catch (e) {
+        debugPrint('[store] 清理 journal 失败: $e');
+      }
+    }
   }
 
   Future<ProjectMeta?> _metaOfActive(String id) async {

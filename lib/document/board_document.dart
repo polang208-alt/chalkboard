@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 
 import '../engine/stroke.dart';
+import 'board_event.dart';
 
 /// 被撤销的笔画及其影响的空间格子（引擎层据此失效栅格缓存）。
 class RemovedStroke {
@@ -57,6 +58,9 @@ class BoardDocument extends ChangeNotifier {
   final double cellSize;
 
   final List<Stroke> strokes = [];
+
+  /// 本次 flush 之后尚未落盘的编辑事件（journal 用）。
+  final List<BoardEvent> _pendingEvents = [];
 
   /// 文档修订号：任何影响内容/撤销栈的变更都单调 +1。
   /// 语义缓存、AI 快照、journal 都以它为失效/排序依据。
@@ -137,8 +141,15 @@ class BoardDocument extends ChangeNotifier {
     eraserCursor = null;
 
     if (a.style.eraser) {
-      _applyErase(a);
+      final old = _applyErase(a);
       revision++;
+      if (old.isNotEmpty) {
+        _pendingEvents.add(StrokesReplaced(revision, [
+          for (final u in old)
+            ReplaceUnit(u.index, [u.orig.id],
+                [for (final p in u.parts) p]),
+        ]));
+      }
       notifyListeners();
       return null;
     }
@@ -153,6 +164,7 @@ class BoardDocument extends ChangeNotifier {
     }
     onStrokeCommitted?.call(a);
     revision++;
+    _pendingEvents.add(StrokesAdded(revision, a));
     notifyListeners();
     return a;
   }
@@ -202,6 +214,8 @@ class BoardDocument extends ChangeNotifier {
       if (removed.isEmpty) return null;
       onStrokesRemoved?.call(removed);
       revision++;
+      _pendingEvents
+          .add(StrokesRemoved(revision, [for (final s in removed) s.id]));
       notifyListeners();
       return RemovedStroke(removed.first, cells);
     }
@@ -212,6 +226,7 @@ class BoardDocument extends ChangeNotifier {
       final cells = _unregister(committed);
       onStrokesRemoved?.call([committed]);
       revision++;
+      _pendingEvents.add(StrokesRemoved(revision, [committed.id]));
       notifyListeners();
       return RemovedStroke(committed, cells);
     }
@@ -245,6 +260,10 @@ class BoardDocument extends ChangeNotifier {
       onStrokesRestored?.call(restored);
       if (op.trail != null) eraseTrails.remove(op.trail);
       revision++;
+      _pendingEvents.add(StrokesReplaced(revision, [
+        for (final u in op.units.reversed)
+          ReplaceUnit(u.index, [for (final p in u.parts) p.id], [u.orig]),
+      ]));
       notifyListeners();
       return null;
     }
@@ -265,6 +284,7 @@ class BoardDocument extends ChangeNotifier {
     _batchStrokes = null;
     onCleared?.call();
     revision++;
+    _pendingEvents.add(BoardCleared(revision));
     notifyListeners();
     return old;
   }
@@ -278,6 +298,7 @@ class BoardDocument extends ChangeNotifier {
   /// - 输入 list 不拷贝、直接持有（调用方应传入自建列表，不与活动笔画共享引用）。
   void restoreStrokes(List<Stroke> list, {int revision = 0}) {
     this.revision = revision;
+    _pendingEvents.clear();
     strokes.clear();
     active = null;
     eraserCursor = null;
@@ -320,6 +341,9 @@ class BoardDocument extends ChangeNotifier {
     if (moved.isEmpty) return;
     onStrokesTransformed?.call(moved, oldBounds);
     revision++;
+    _pendingEvents.add(StrokesTransformed(revision, {
+      for (final s in moved) s.id: copyPoints(s.points),
+    }));
     notifyListeners();
   }
 
@@ -341,6 +365,9 @@ class BoardDocument extends ChangeNotifier {
     if (moved.isEmpty) return;
     onStrokesTransformed?.call(moved, oldBounds);
     revision++;
+    _pendingEvents.add(StrokesTransformed(revision, {
+      for (final s in moved) s.id: copyPoints(s.points),
+    }));
     notifyListeners();
   }
 
@@ -357,6 +384,40 @@ class BoardDocument extends ChangeNotifier {
     if (removed.isEmpty) return;
     onStrokesRemoved?.call(removed);
     revision++;
+    _pendingEvents
+        .add(StrokesRemoved(revision, [for (final s in removed) s.id]));
+    notifyListeners();
+  }
+
+  /// 取走尚未落盘的事件（调用方保存成功后丢弃；失败应重新排队）。
+  List<BoardEvent> drainEvents() {
+    final out = List<BoardEvent>.of(_pendingEvents);
+    _pendingEvents.clear();
+    return out;
+  }
+
+  /// 把事件放回待落盘队列（保存失败时调用，保持顺序）。
+  void requeueEvents(List<BoardEvent> events) {
+    if (events.isEmpty) return;
+    _pendingEvents.insertAll(0, events);
+  }
+
+  /// 启动回放：按事件恢复内容，不产生 undo/事件。
+  void applyEvents(Iterable<BoardEvent> events) {
+    final merged = replayStrokes(strokes, events, revision: revision);
+    var maxRev = revision;
+    for (final e in events) {
+      if (e.revision > maxRev) maxRev = e.revision;
+    }
+    strokes
+      ..clear()
+      ..addAll(merged);
+    _grid.clear();
+    _cellsOf.clear();
+    for (final s in strokes) {
+      _register(s);
+    }
+    revision = maxRev;
     notifyListeners();
   }
 
@@ -459,7 +520,7 @@ class BoardDocument extends ChangeNotifier {
 
   /// 应用一次板擦抬笔：碰到的粉笔按几何拆段（擦中间 → 断成两截），
   /// 整条被盖住才整条删。一次手势的所有命中合并为一个撤销操作。
-  void _applyErase(Stroke eraser) {
+  List<_EraseUnit> _applyErase(Stroke eraser) {
     final candidates = strokesIn(strokeBounds(eraser));
     final plans = <Stroke, List<Stroke>>{}; // 空列表 = 整条删；null = 未命中
     for (final s in candidates) {
@@ -468,7 +529,7 @@ class BoardDocument extends ChangeNotifier {
       if (plan == null) continue;
       plans[s] = plan;
     }
-    if (plans.isEmpty) return;
+    if (plans.isEmpty) return const [];
 
     // 按文档序应用；每单元的下标在应用时刻现查（前面的插入会位移后面的）。
     final order = plans.keys.toList()
@@ -496,6 +557,7 @@ class BoardDocument extends ChangeNotifier {
     }
     onStrokesRemoved?.call(List.of(units.map((u) => u.orig)));
     if (restoredParts.isNotEmpty) onStrokesRestored?.call(restoredParts);
+    return units;
   }
 
   /// 拆段计划：null = 未碰到；空列表 = 整条被擦；否则为保留段（同风格/作者/z 语义）。

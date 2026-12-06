@@ -6,11 +6,24 @@ import 'package:chalkboard_mvp/document/board_document.dart';
 import 'package:chalkboard_mvp/document/camera.dart';
 import 'package:chalkboard_mvp/engine/stroke.dart';
 import 'package:chalkboard_mvp/session/project_session.dart';
+import 'package:chalkboard_mvp/document/board_event.dart';
 import 'package:chalkboard_mvp/storage/project_record.dart';
 import 'package:chalkboard_mvp/storage/project_repo.dart';
 
 /// 内存仓库：可注入失败（第 N 次 save 抛异常）供重试路径测试。
 class FakeRepo implements ProjectRepo {
+  @override
+  bool get supportsJournal => false;
+
+  @override
+  Future<void> appendJournal(String id, List<JournalEntry> entries, ProjectMeta meta) async {}
+
+  @override
+  Future<List<JournalEntry>> readJournal(String id) async => const [];
+
+  @override
+  Future<void> clearJournal(String id) async {}
+
   final Map<String, ProjectRecord> store = {};
   final List<String> order = [];
   int saveCount = 0;

@@ -46,14 +46,18 @@ v2 的目标不是再修一个 bug，而是让**下一个能力不需要改核�
 - BoardRegion / BoardSnapshot；摘要带 region id；区域 id 稳定性测试。
 - IntentRequest 带 BoardSnapshot，prompt 写明修订号/区域数。
 - 启动恢复合并 + 重试；失败可见提示。
-- 365+ 测试通过。
+- **Document 事件日志**：add/remove/replace/transform/clear，内存回放。
+- **journal.jsonl**：增量追加 + 启动回放 + 按快照 rev 过滤 + 完整保存时清理；
+  web 端同协议（localStorage 信封）。
+- **首启真根因修复**：空仓库 `listAll()` 对 `const []` 排序会抛异常，
+  导致 bootstrap 失败、整场不保存；已加空仓库回归测试。
+- 377 个测试通过。
 
 ## 下一批（同一里程碑，不插新功能）
 
-1. Document 事件日志 + 内存回放测试。
-2. ProjectStore journal.jsonl：追加/回放/压缩 + v1 迁移端到端测试。
-3. Home 拆 3 个 controller（先会话与导出，再 AI）。
-4. 数学区域裁剪 + 读板一致性检查。
+1. Home 拆 3 个 controller（先会话与导出，再 AI）。
+2. 数学区域裁剪 + 读板一致性检查。
+3. 语义区域上的 OCR/公式标注缓存。
 
 ## 明确不做（本阶段）
 

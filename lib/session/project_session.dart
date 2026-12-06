@@ -7,6 +7,7 @@ import '../ai/ai_storage.dart' as kv;
 import '../document/board_document.dart';
 import '../document/camera.dart';
 import '../engine/stroke.dart';
+import '../document/board_event.dart';
 import '../storage/project_record.dart';
 import '../storage/project_repo.dart';
 
@@ -42,6 +43,8 @@ class ProjectSession {
   bool _disposed = false;
   bool _infiniteMode = false;
   Future<void> _flushChain = Future<void>.value();
+  final List<JournalEntry> _pendingJournal = [];
+  int _journalSaves = 0;
 
   List<BoardDocument> _boards = const [];
   BoardDocument? _infiniteDoc;
@@ -67,6 +70,8 @@ class ProjectSession {
     _camera = camera;
     _page = page;
     _infiniteMode = infiniteMode;
+    _pendingJournal.clear();
+    _journalSaves = 0;
     for (final d in _followed()) {
       d.addListener(_onDocChange);
     }
@@ -231,23 +236,54 @@ class ProjectSession {
   }
 
   /// 立即落盘（生命周期 pause / 切项目 / dispose 用）。串行化防重入。
-  Future<void> flush() {
-    _flushChain = _flushChain.then((_) => _doFlush());
+  Future<void> flush({bool full = false}) {
+    _flushChain = _flushChain.then((_) => _doFlush(full: full));
     return _flushChain;
   }
 
-  Future<void> _doFlush() async {
+  List<JournalEntry> _drainAll() {
+    final out = <JournalEntry>[];
+    for (var i = 0; i < _boards.length; i++) {
+      for (final e in _boards[i].drainEvents()) {
+        out.add(JournalEntry(i, e));
+      }
+    }
+    if (_infiniteDoc != null) {
+      for (final e in _infiniteDoc!.drainEvents()) {
+        out.add(JournalEntry(-1, e));
+      }
+    }
+    return out;
+  }
+
+  Future<void> _doFlush({bool full = false}) async {
     _timer?.cancel();
-    if (!_dirty || _disposed || currentId == null) return;
-    _dirty = false;
-    _firstDirty = null;
+    if (_disposed || currentId == null) return;
+    if (!_dirty && _pendingJournal.isEmpty) return;
     final rec = capture();
+    _pendingJournal.addAll(_drainAll());
+    final compact = full ||
+        !repo.supportsJournal ||
+        _pendingJournal.isEmpty ||
+        _journalSaves >= 8 ||
+        _pendingJournal.length > 300;
     try {
-      await repo.save(rec);
+      if (compact) {
+        await repo.save(rec);
+        _pendingJournal.clear();
+        _journalSaves = 0;
+      } else {
+        await repo.appendJournal(
+            currentId!, List<JournalEntry>.of(_pendingJournal), rec.meta);
+        _journalSaves++;
+      }
+      _dirty = false;
+      _firstDirty = null;
       meta = rec.meta;
       onSaved?.call(rec);
     } catch (e) {
-      _dirty = true; // 失败保留脏标记，下次变化再试
+      // 事件已从文档取走：留在 session 里等下次重试，不能丢。
+      _dirty = true;
       _firstDirty ??= DateTime.now();
       debugPrint('[session] 自动保存失败(将重试): $e');
     }

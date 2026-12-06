@@ -5,6 +5,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show debugPrint;
 
 import '../ai/ai_storage.dart' as kv;
+import '../document/board_event.dart';
+import 'journal_codec.dart';
 import 'board_codec.dart';
 import 'project_record.dart';
 import 'project_repo.dart';
@@ -16,6 +18,8 @@ import 'project_repo.dart';
 /// 预算按 localStorage 的保守值（2.8M 字符）；超限时先丢缩略图，
 /// 再放弃本次写入——不写入截断/空数据。
 class WebProjectStore implements ProjectRepo {
+  @override
+  bool get supportsJournal => true;
   WebProjectStore();
 
   static const String _key = 'chalkboard.webstore.v2';
@@ -26,7 +30,12 @@ class WebProjectStore implements ProjectRepo {
   // ---------------- 信封读写 ----------------
 
   Map<String, dynamic> _emptyEnvelope() =>
-      <String, dynamic>{'projects': <dynamic>[], 'trash': <dynamic>[], 'thumbs': <String, dynamic>{}};
+      <String, dynamic>{
+        'projects': <dynamic>[],
+        'trash': <dynamic>[],
+        'thumbs': <String, dynamic>{},
+        'journal': <String, dynamic>{},
+      };
 
   Map<String, dynamic> _readEnvelope() {
     final raw = kv.read(_key);
@@ -37,6 +46,8 @@ class WebProjectStore implements ProjectRepo {
           m['projects'] = (m['projects'] as List?) ?? <dynamic>[];
           m['trash'] = (m['trash'] as List?) ?? <dynamic>[];
           m['thumbs'] = (m['thumbs'] as Map?)?.cast<String, dynamic>() ??
+              <String, dynamic>{};
+          m['journal'] = (m['journal'] as Map?)?.cast<String, dynamic>() ??
               <String, dynamic>{};
           return m;
         }
@@ -176,7 +187,53 @@ class WebProjectStore implements ProjectRepo {
       }
     }
     if (!replaced) projects.add(j);
+    (env['journal'] as Map).remove(rec.meta.id);
     env['current'] = rec.meta.id;
+    _writeEnvelope(env);
+  }
+
+  @override
+  Future<void> appendJournal(
+      String id, List<JournalEntry> entries, ProjectMeta meta) async {
+    if (entries.isEmpty) return;
+    final env = _readEnvelope();
+    final journal = env['journal'] as Map<String, dynamic>;
+    final list = (journal[id] as List?) ?? <dynamic>[];
+    list.addAll([for (final e in entries) JournalCodec.encode(e)]);
+    journal[id] = list;
+    // 索引计数/更新时间：web 直接把 meta 写回项目 JSON（体量小）。
+    final projects = env['projects'] as List;
+    for (var i = 0; i < projects.length; i++) {
+      final m = _recordJson(projects[i]);
+      if (m != null && m['id'] == id) {
+        final rec = BoardCodec.recordFromJson(m).copyWith(
+            name: meta.name, updatedAt: meta.updatedAt);
+        projects[i] = jsonDecode(encodeRecordJson(rec));
+        break;
+      }
+    }
+    _writeEnvelope(env);
+  }
+
+  @override
+  Future<List<JournalEntry>> readJournal(String id) async {
+    final env = _readEnvelope();
+    final list = (env['journal'] as Map)[id] as List? ?? const [];
+    final out = <JournalEntry>[];
+    for (final j in list) {
+      try {
+        out.add(JournalCodec.decode((j as Map).cast<String, dynamic>()));
+      } catch (e) {
+        debugPrint('[webstore] 跳过损坏 journal: $e');
+      }
+    }
+    return out;
+  }
+
+  @override
+  Future<void> clearJournal(String id) async {
+    final env = _readEnvelope();
+    (env['journal'] as Map).remove(id);
     _writeEnvelope(env);
   }
 
@@ -184,7 +241,10 @@ class WebProjectStore implements ProjectRepo {
   Future<ProjectRecord> load(String id) async {
     final env = _readEnvelope();
     for (final j in _projectMaps(env)) {
-      if (j['id'] == id) return BoardCodec.recordFromJson(j);
+      if (j['id'] == id) {
+        final rec = BoardCodec.recordFromJson(j);
+        return applyJournal(rec, await readJournal(id));
+      }
     }
     throw const ProjectStoreException('web 项目不存在');
   }

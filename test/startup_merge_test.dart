@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:chalkboard_mvp/document/board_event.dart';
 import 'package:chalkboard_mvp/storage/project_record.dart';
 import 'package:chalkboard_mvp/storage/project_repo.dart';
 import 'package:chalkboard_mvp/ui/home.dart';
@@ -10,6 +11,18 @@ import 'package:chalkboard_mvp/ui/studio_mode.dart';
 
 /// 内存仓库：只实现启动/自动保存路径，避免 widget test 里碰真实磁盘/isolate。
 class _FakeRepo implements ProjectRepo {
+  @override
+  bool get supportsJournal => false;
+
+  @override
+  Future<void> appendJournal(String id, List<JournalEntry> entries, ProjectMeta meta) async {}
+
+  @override
+  Future<List<JournalEntry>> readJournal(String id) async => const [];
+
+  @override
+  Future<void> clearJournal(String id) async {}
+
   final Map<String, ProjectRecord> records = {};
   int _seq = 0;
 

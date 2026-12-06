@@ -1,5 +1,6 @@
 import 'dart:typed_data' show Uint8List;
 
+import '../document/board_event.dart';
 import 'project_record.dart';
 
 /// 存储层异常：项目缺失 / 损坏 / 非法状态。上层据此出提示，不裸抛 IO。
@@ -18,6 +19,9 @@ class ProjectStoreException implements Exception {
 ///
 /// 会话层（ProjectSession）与未来的项目列表 UI 只依赖本接口。
 abstract interface class ProjectRepo {
+  /// 是否支持增量 journal；false 时会话层退回整份快照。
+  bool get supportsJournal;
+
   /// 活跃项目（按 updatedAt 倒序）。
   Future<List<ProjectMeta>> listAll();
 
@@ -27,8 +31,18 @@ abstract interface class ProjectRepo {
   /// 新建空项目（1 块空板）。
   Future<ProjectMeta> create(String name);
 
-  /// 保存正文并同步索引。
+  /// 保存完整快照并同步索引（会清理该项目的 journal）。
   Future<void> save(ProjectRecord rec);
+
+  /// 追加增量事件（不重写正文），并同步索引计数。
+  Future<void> appendJournal(
+      String id, List<JournalEntry> entries, ProjectMeta meta);
+
+  /// 读取待回放事件（无则空）。
+  Future<List<JournalEntry>> readJournal(String id);
+
+  /// 清理 journal（完整快照落盘后调用）。
+  Future<void> clearJournal(String id);
 
   /// 读取完整项目；缺失/损坏抛 [ProjectStoreException]。
   Future<ProjectRecord> load(String id);
