@@ -91,13 +91,17 @@ class FakeRepo implements ProjectRepo {
 
 Stroke chalkStroke(double x0, double y0) => Stroke(
     const StrokeStyle(color: ui.Color(0xFFF6F1E4), size: 7),
-    [StrokePoint(ui.Offset(x0, y0), .5), StrokePoint(ui.Offset(x0 + 40, y0), .6)],
+    [
+      StrokePoint(ui.Offset(x0, y0), .5),
+      StrokePoint(ui.Offset(x0 + 40, y0), .6)
+    ],
     true);
 
 void main() {
   test('文档变化 → 去抖后自动落盘（含提交笔，不含进行中 active）', () async {
     final repo = FakeRepo();
-    final s = ProjectSession(repo, autosaveDelay: const Duration(milliseconds: 40));
+    final s =
+        ProjectSession(repo, autosaveDelay: const Duration(milliseconds: 40));
     final d = BoardDocument();
     final cam = CanvasCamera();
     final rec = await s.bootstrap(newBoardCount: 1);
@@ -181,7 +185,8 @@ void main() {
     // failSaveAt=2：#1 是 bootstrap 的建库保存（须成功），
     // #2 是首次自动保存（注入失败），#3 重试成功。
     final repo = FakeRepo()..failSaveAt = 2;
-    final s = ProjectSession(repo, autosaveDelay: const Duration(milliseconds: 30));
+    final s =
+        ProjectSession(repo, autosaveDelay: const Duration(milliseconds: 30));
     final d = BoardDocument();
     await s.bootstrap();
     s.watch(boards: [d], infinite: d);
@@ -254,9 +259,21 @@ void main() {
     s.dispose();
   });
 
+  test('模式是项目数据：capture 带 infiniteMode，切换后跟着变', () {
+    final s = ProjectSession(FakeRepo());
+    final d = BoardDocument();
+    s.watch(
+        boards: [d], infinite: d, camera: CanvasCamera(), infiniteMode: true);
+    expect(s.capture().infiniteMode, isTrue);
+    s.onModeChanged(false);
+    expect(s.capture().infiniteMode, isFalse);
+    s.dispose();
+  });
+
   test('onSaved：自动保存成功后回调', () async {
     final repo = FakeRepo();
-    final s = ProjectSession(repo, autosaveDelay: const Duration(milliseconds: 40));
+    final s =
+        ProjectSession(repo, autosaveDelay: const Duration(milliseconds: 40));
     final saved = <String>[];
     s.onSaved = (rec) => saved.add(rec.meta.id);
     final d = BoardDocument();
@@ -273,7 +290,10 @@ void main() {
 Stroke _strokeAt(BoardDocument d, double x) {
   final st = Stroke(
       const StrokeStyle(color: ui.Color(0xFFF6F1E4), size: 7),
-      [StrokePoint(ui.Offset(x, 10), .5), StrokePoint(ui.Offset(x + 20, 10), .5)],
+      [
+        StrokePoint(ui.Offset(x, 10), .5),
+        StrokePoint(ui.Offset(x + 20, 10), .5)
+      ],
       true);
   d.beginStroke(st.points.first.pos, .5, st.style, simulatedPressure: true);
   d.extendStroke(st.points.last.pos, .5);

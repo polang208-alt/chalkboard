@@ -65,11 +65,16 @@ class ProjectRecord {
   /// 板组模式当前停在第几块（视图态；重启回到上次位置）。
   final int page;
 
+  /// 这块黑板偏好的模式：null = 旧记录（沿用全局偏好），
+  /// true = 无限画布，false = 板组。模式是文档语义，不是全局开关。
+  final bool? infiniteMode;
+
   const ProjectRecord({
     required this.meta,
     required this.boards,
     this.infinite,
     this.page = 0,
+    this.infiniteMode,
   });
 
   int get totalStrokes =>
@@ -83,12 +88,14 @@ class ProjectRecord {
     InfiniteData? infinite,
     bool dropInfinite = false,
     int? page,
+    bool? infiniteMode,
   }) =>
       ProjectRecord(
         meta: meta.copyWith(name: name, updatedAt: updatedAt),
         boards: boards ?? this.boards,
         infinite: dropInfinite ? null : (infinite ?? this.infinite),
         page: page ?? this.page,
+        infiniteMode: infiniteMode ?? this.infiniteMode,
       );
 }
 

@@ -5,9 +5,16 @@ import 'dart:typed_data' show Uint8List;
 import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart'
-    show CupertinoIcons, CupertinoPageRoute, showCupertinoDialog,
-        CupertinoAlertDialog, CupertinoDialogAction, showCupertinoModalPopup,
-        CupertinoActionSheet, CupertinoActionSheetAction;
+    show
+        CupertinoIcons,
+        CupertinoPageRoute,
+        showCupertinoDialog,
+        CupertinoAlertDialog,
+        CupertinoDialogAction,
+        showCupertinoModalPopup,
+        CupertinoActionSheet,
+        CupertinoActionSheetAction,
+        CupertinoTheme;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart'
@@ -18,22 +25,35 @@ import 'package:flutter/material.dart';
 import '../ai/ai_collaborator.dart';
 import '../ai/ai_config.dart';
 import '../ai/ai_task.dart';
+import '../ai/board_capture.dart';
+import '../ai/board_observation.dart';
+import '../ai/board_transform.dart';
 import '../ai/http_ai_transport.dart';
+import '../ai/intent_executor.dart';
+import '../ai/intent_layout.dart';
+import '../ai/intent_plan.dart';
+import '../ai/intent_transport.dart';
 import '../document/board_document.dart';
 import '../engine/board_engine.dart';
 import '../engine/stroke.dart';
 import '../infinite/infinite_engine.dart';
 import '../trace/hanzi_strokes.dart';
+import '../trace/japanese_strokes.dart';
 import '../trace/image_source.dart';
 import '../trace/local_ocr.dart';
-import '../trace/transcribe_geometry.dart';
+import '../trace/ocr_language.dart';
+import '../trace/text_strokes.dart';
+import '../trace/transcribe_gate.dart';
 import '../trace/local_skeleton.dart';
 import '../trace/ocr_boxes.dart';
 import '../trace/trace_mode.dart';
 import '../trace/remote_skeleton.dart';
 import '../ai/stroke_library.dart' show AiStrokeSpec;
+import '../draw/doodle_library.dart' show DoodleLibrary;
+import '../draw/doodle_scene.dart' show DoodleScenePlanner;
+import '../draw/doodle_player.dart' show DoodlePlayer;
+import '../draw/doodle_router.dart' show DoodleRouter, DoodleSeed;
 import '../trace/skeleton.dart' as skel;
-import '../trace/punct_strokes.dart';
 import '../trace/svg_to_strokes.dart';
 import '../trace/vtracer_bridge.dart';
 import '../session/project_session.dart';
@@ -43,17 +63,26 @@ import '../export/board_export.dart';
 import 'board_thumb.dart';
 import 'bench.dart';
 import 'board_page.dart';
+import 'chalk_theme.dart';
 import 'chalk_tray.dart';
+import 'compact_dock.dart';
 import '../infinite/infinite_view.dart';
-import 'overlay_controller.dart';
+import 'pages/board_sheet.dart';
+import 'pages/doodle_sheet.dart';
+import 'pages/intent_sheet.dart';
+import 'pages/more_sheet.dart';
 import 'pages/projects_page.dart';
 import 'pages/settings_page.dart';
+import 'pages/trace_sheet.dart';
 import 'studio_mode.dart';
 import 'top_bar.dart';
 
-/// 壳层：路由 + 工具浮层（双指轻点呼出，5 秒无操作淡出）。
+/// 壳层：安静的顶栏 + 常驻粉笔槽 + 两种画布 surface。
+///
 /// 模式1（板组）与模式2（无限画布）各自的指针状态机在各自 surface 内，
 /// 互不共享状态——解耦规则①：模式之间零感知。
+/// 工具不再自动隐藏、也不再靠双指轻点呼出：粉笔槽永远在底部，
+/// 位置可预期，创作节奏不交给计时器。
 class ChalkboardHome extends StatefulWidget {
   const ChalkboardHome({super.key});
 
@@ -65,8 +94,7 @@ class _PtrTrack {
   final PointerDeviceKind kind;
   Offset pos;
   final Offset downPos;
-  final Duration downStamp; // 事件时间戳（单调，不受挂钟回拨影响）
-  _PtrTrack(this.kind, this.pos, this.downPos, this.downStamp);
+  _PtrTrack(this.kind, this.pos, this.downPos);
 }
 
 class _ChalkboardHomeState extends State<ChalkboardHome> {
@@ -80,28 +108,27 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   // ---- 模式3：AI 协作者 ----
   final AiCollaborator _ai = AiCollaborator();
 
-  // ---- 工具浮层 ----
-  final OverlayController _overlay = OverlayController();
-  bool _hintVisible = true;
-  Timer? _hintTimer;
-
-  /// 图片描摹状态（顶部提示条临时覆盖）。
+  // ---- 顶部状态条（描摹进度 / AI note） ----
   String? _traceStatus;
   Timer? _traceTimer;
 
-  String get _hintText => _traceStatus ?? '双指轻点呼出工具（web：右键）';
-
-  // ---- 模式3（v0.5）：左下角 AI 助理 ----
+  // ---- AI 助理 ----
   bool _aiMenuOpen = false;
+
+  /// 按需粉笔盒是否展开。默认收起，选完自动关。
+  bool _trayOpen = false;
+
+  /// 显式专注：隐藏顶栏与工具坞，只留底部恢复把手。无计时器、不自动退出。
+  bool _focusMode = false;
 
   // ---- 手势助手（v0.7）：按住 AI 钮 + 画布触点 = 单指平移/双指缩放 ----
   final ValueNotifier<bool> _assistPan = ValueNotifier<bool>(false);
   bool _assistConsumed = false;
 
-  /// 粉笔盒预设：7 支（颜色 × 粗细）。
+  /// 粉笔盒预设：7 支（颜色 × 粗细），顺序与 ChalkTray 的短标签一致。
   static const List<StrokeStyle> _chalkPresets = [
-    StrokeStyle(color: Color(0xFFF6F1E4), size: 7.0), // 白·中
     StrokeStyle(color: Color(0xFFF6F1E4), size: 4.5), // 白·细
+    StrokeStyle(color: Color(0xFFF6F1E4), size: 7.0), // 白·中
     StrokeStyle(color: Color(0xFFF6F1E4), size: 11.0), // 白·粗
     StrokeStyle(color: Color(0xFFEBD65A), size: 5.0), // 黄
     StrokeStyle(color: Color(0xFFF2AEC0), size: 5.0), // 粉
@@ -111,7 +138,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   StudioMode _mode = StudioMode.paged;
   Tool _tool = Tool.chalk;
-  int _chalk = 0;
+  int _chalk = 1; // 默认白·中
   int _page = 0;
   BenchResult? _bench;
   bool _benchRunning = false;
@@ -131,22 +158,16 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     },
   );
 
-  // ---- 模式1手势机：单指/笔=书写；双指拖动=切板；双指轻点=呼出工具 ----
+  // ---- 模式1手势机：单指/笔=书写；双指拖动=切板 ----
   final Map<int, _PtrTrack> _pointers = {};
   bool _flipping = false;
   double _flipBase = 0;
   double _flipCentroid0 = 0;
+  double? _pairCentroid0; // 第二指落下时的双指质心（翻板基线）
   int? _strokePtr;
-  bool _tapPair = false;
-  Duration? _tapSecondDown;
-  final List<double> _tapMoves = [];
 
-  // 双指轻点：两指同落（间隔 ≤150ms）· 每指位移 <10pt · 第二指落到全抬 ≤300ms。
   // 导航（切板）在任一指位移 >12pt 后才武装，武装瞬间以当前位置为基线——画布零跳动。
-  static const double _tapMaxMove = 10.0;
   static const double _navArmThreshold = 12.0;
-  static const int _tapMaxGapMs = 150;
-  static const int _tapMaxDurationMs = 300;
 
   @override
   void initState() {
@@ -170,11 +191,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     // 启动窗口极短（索引+正文一次读），期间落笔的笔画会被恢复覆盖——
     // 人手速达不到（<100ms），风险接受（后续版本可改 main 里预载）。
     unawaited(_sessionInit());
-    // 首次使用提示：6 秒后自动淡出
-    _hintTimer = Timer(const Duration(seconds: 6), () {
-      if (mounted) setState(() => _hintVisible = false);
-    });
-    // web 预览自动化：?ui=1 呼出工具 / ?mode=infinite / ?bench=1|2 / ?ai=1
+    // web 预览自动化：?mode=infinite / ?bench=1|2 / ?ai=1
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await Future<void>.delayed(const Duration(milliseconds: 600));
       if (!mounted || !kIsWeb) return;
@@ -184,7 +201,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         await Future<void>.delayed(const Duration(milliseconds: 400));
         if (mounted && qp['mode'] == 'infinite') _ensureInfiniteSeeded();
       }
-      if (qp['ui'] == '1') _overlay.show();
       if (qp['bench'] == '1' || qp['bench'] == '2') {
         await Future<void>.delayed(const Duration(milliseconds: 500));
         if (mounted) _runBench();
@@ -199,6 +215,24 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         await Future<void>.delayed(const Duration(milliseconds: 1200));
         if (mounted) await _traceTestImage(qp['traceimg']!);
       }
+      if (qp['tracesheet'] != null) {
+        // 视觉验收：打开描摹任务 sheet，但不写入文档。
+        await Future<void>.delayed(const Duration(milliseconds: 1200));
+        if (!mounted) return;
+        try {
+          final resp = await http.get(Uri.parse(qp['tracesheet']!));
+          if (resp.statusCode == 200) {
+            await _openTraceSheet(resp.bodyBytes, apply: false);
+          }
+        } catch (e) {
+          debugPrint('[trace] sheet QA 失败: $e');
+        }
+      }
+      if (qp['qa_text'] != null) {
+        // 自动化验收：直接把文本走誊写字形管线落笔（不经 OCR）。
+        await Future<void>.delayed(const Duration(milliseconds: 900));
+        if (mounted) await _qaTextPreview(qp['qa_text']!);
+      }
       if (qp['settings'] == '1') {
         // v0.4 自动化验收/直达：打开设置页（AI 配置表单）。
         await Future<void>.delayed(const Duration(milliseconds: 900));
@@ -209,10 +243,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   @override
   void dispose() {
-    _hintTimer?.cancel();
     _lifecycle.dispose();
     _session?.dispose();
-    _overlay.dispose();
     _pages.dispose();
     for (final e in _engines) {
       e.dispose();
@@ -226,8 +258,11 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   StrokeStyle get _style =>
       _tool == Tool.eraser ? const StrokeStyle.eraser() : _chalkPresets[_chalk];
 
-  BoardDocument get _activeDoc =>
-      _mode == StudioMode.paged ? _engines[_page].doc : _infinite.doc;
+  BoardDocument get _activeDoc {
+    if (_mode != StudioMode.paged) return _infinite.doc;
+    final i = _page.clamp(0, _engines.length - 1);
+    return _engines[i].doc;
+  }
 
   void _ensureInfiniteSeeded() {
     if (_infiniteSeeded) return;
@@ -240,21 +275,77 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   void _switchMode(StudioMode m) {
     if (m == _mode) return;
-    saveStudioMode(m); // 重启回到上次模式
+    saveStudioMode(m); // 无持久化仓库时的兜底；有项目时同时写入项目
     HapticFeedback.selectionClick();
+    _closeFloating();
     setState(() => _mode = m);
+    _session?.onModeChanged(m == StudioMode.infinite);
     // 持久化时代不再种子演示涂鸦（原行为：空无限画布切换即播种）；
     // 演示内容仅保留给 ?mode=infinite 自动化入口。
   }
 
+  // ---- 紧凑工具坞 / 按需粉笔盒 ----
+
+  void _dismissFloating() {
+    if (!_trayOpen && !_aiMenuOpen) return;
+    setState(_closeFloating);
+  }
+
+  void _closeFloating() {
+    _trayOpen = false;
+    _aiMenuOpen = false;
+  }
+
+  void _toggleTray() {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _trayOpen = !_trayOpen;
+      if (_trayOpen) _aiMenuOpen = false;
+    });
+  }
+
+  void _pickChalk(int i) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _chalk = i;
+      _tool = Tool.chalk;
+      _trayOpen = false;
+    });
+  }
+
+  void _toggleEraser() {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _tool = _tool == Tool.eraser ? Tool.chalk : Tool.eraser;
+      _trayOpen = false;
+    });
+  }
+
+  /// 显式专注：收起所有浮层，隐藏顶栏与工具坞；退出前不自动恢复。
+  void _enterFocus() {
+    HapticFeedback.mediumImpact();
+    setState(() {
+      _focusMode = true;
+      _trayOpen = false;
+      _aiMenuOpen = false;
+    });
+  }
+
+  void _exitFocus() {
+    HapticFeedback.lightImpact();
+    setState(() => _focusMode = false);
+  }
+
   void _openProjects() {
+    _dismissFloating();
     final s = _session;
     Navigator.of(context).push(CupertinoPageRoute(
       builder: (_) => ProjectsPage(
-        multiProject: !kIsWeb,
+        multiProject: true,
         currentId: s?.currentId,
         loadList: () async => s?.repo.listAll() ?? const <ProjectMeta>[],
-        loadTrash: () async => s?.repo.listTrashed() ?? const <TrashedProject>[],
+        loadTrash: () async =>
+            s?.repo.listTrashed() ?? const <TrashedProject>[],
         readThumb: (id) async => s?.repo.readThumb(id),
         onOpen: _openProjectById,
         onCreate: _createProject,
@@ -263,13 +354,185 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         onTrash: _trashProject,
         onRestore: _restoreTrashedProject,
         onDestroy: _destroyProject,
+        onSettings: _openSettings,
       ),
     ));
   }
 
   void _openSettings() {
+    _dismissFloating();
     Navigator.of(context)
         .push(CupertinoPageRoute(builder: (_) => const SettingsPage()));
+  }
+
+  String get _projectTitle => _session?.meta?.name ?? '我的黑板';
+
+  /// 标题 / 板信息：模式与板的唯一入口。
+  Future<void> _openBoardSheet() async {
+    _dismissFloating();
+    await showCupertinoModalPopup<void>(
+      context: context,
+      builder: (ctx) => BoardSheet(
+        mode: _mode,
+        page: _page,
+        boardCount: _engines.length,
+        docs: [for (final e in _engines) e.doc],
+        zoomPercent: _infinite.zoomPercent,
+        onClose: () => Navigator.of(ctx).pop(),
+        onMode: (m) {
+          Navigator.of(ctx).pop();
+          _switchMode(m);
+        },
+        onJumpBoard: (i) {
+          Navigator.of(ctx).pop();
+          _jumpBoard(i);
+        },
+        onAddBoard: () {
+          Navigator.of(ctx).pop();
+          _addBoard();
+        },
+        onZoomFit: () {
+          Navigator.of(ctx).pop();
+          _infinite.zoomToFit();
+        },
+      ),
+    );
+  }
+
+  /// 「更多」：分享 / 描摹 / 设置 / 渲染基准 / 清空当前板。
+  /// 清空确认在同一个 sheet 内完成，不叠第二层 modal 路由。
+  Future<void> _openMoreSheet() async {
+    _dismissFloating();
+    await showCupertinoModalPopup<void>(
+      context: context,
+      builder: (ctx) => MoreSheet(
+        title: _projectTitle,
+        paged: _mode == StudioMode.paged,
+        page: _page,
+        canClear: !_activeDoc.isEmpty,
+        showBench: kIsWeb || kDebugMode,
+        onShare: () async {
+          Navigator.of(ctx).pop();
+          await Future<void>.delayed(const Duration(milliseconds: 320));
+          await _shareAction();
+        },
+        onTrace: () {
+          Navigator.of(ctx).pop();
+          _importImage();
+        },
+        onDoodle: () async {
+          Navigator.of(ctx).pop();
+          await Future<void>.delayed(const Duration(milliseconds: 320));
+          if (mounted) await _openDoodleSheet();
+        },
+        onSettings: () async {
+          Navigator.of(ctx).pop();
+          await Future<void>.delayed(const Duration(milliseconds: 320));
+          _openSettings();
+        },
+        onBench: () {
+          Navigator.of(ctx).pop();
+          _runBench();
+        },
+        onClear: () {
+          HapticFeedback.mediumImpact();
+          _clear();
+        },
+        onClose: () => Navigator.of(ctx).pop(),
+      ),
+    );
+  }
+
+  // ---- Quick Draw 涂鸦（纯离线，逐笔写进当前文档） ----
+
+  /// 最近一次涂鸦可被「换一张」替换；用户一落笔就失效，避免误撤用户笔迹。
+  bool _doodleReplaceable = false;
+
+  /// 最近一次涂鸦的查询词（「让 AI 排场景」预填用）。
+  String _doodleLastQuery = '';
+
+  /// 「画一张」输入 sheet。关闭/换一张由 sheet 自己管理，这里只负责落笔。
+  Future<void> _openDoodleSheet() async {
+    _dismissFloating();
+    _doodleReplaceable = false;
+    await showCupertinoModalPopup<void>(
+      context: context,
+      builder: (ctx) => DoodleSheet(
+        onDraw: _drawDoodle,
+        onClose: () => Navigator.of(ctx).pop(),
+        onAskAi: (AiConfig.load()?.isUsable ?? false)
+            ? () {
+                final q = '$_doodleLastQuery';
+                Navigator.of(ctx).pop();
+                unawaited(_openIntentSheet(initialText: q));
+              }
+            : null,
+      ),
+    );
+  }
+
+  /// 语义路由 → 抽样 → 生成笔画 → 复用描摹写入管线。
+  /// 不清空用户笔迹；多次「换一张」按 seed 换样本、姿态与落点。
+  Future<void> _drawDoodle(String query, int roll,
+      {bool replace = false}) async {
+    _doodleLastQuery = query;
+    if (replace && _doodleReplaceable) {
+      if (_mode == StudioMode.paged) {
+        _engines[_page].removeLastStroke();
+      } else {
+        _infinite.undo();
+      }
+    }
+    final router = await DoodleRouter.load();
+    final match = router.resolve(query);
+    if (match == null) {
+      _setTrace('没找到「$query」的画法，换个词试试', holdSeconds: 5);
+      return;
+    }
+    final lib = await DoodleLibrary.load();
+    if (!lib.has(match.name)) {
+      _setTrace('「${match.zh}」暂时没有可用的手绘样本', holdSeconds: 5);
+      return;
+    }
+    final seed = DoodleSeed(DoodleSeed.hash(query, roll: roll));
+    final count = lib.sampleCount(match.name);
+    final sample = lib.sample(match.name, seed.pickSample(count));
+    if (sample == null || sample.strokes.isEmpty) {
+      _setTrace('这张样本是空的，换一张试试', holdSeconds: 5);
+      return;
+    }
+
+    final box = _traceContentBox();
+    final side = math.min(box.width, box.height) * 0.62;
+    final anchor = _traceAnchor();
+    final center = ui.Offset(
+      anchor.dx + seed.offsetX * box.width,
+      anchor.dy + seed.offsetY * box.height,
+    );
+    final wanted =
+        ui.Rect.fromCenter(center: center, width: side, height: side);
+    // 避开已有笔迹（含上一次涂鸦），放不下才告警。
+    final placed = IntentLayout.placeAll(
+      desired: [wanted],
+      area: _placementArea(),
+      occupied: _occupiedRects(),
+    );
+    final target = placed.rects.first;
+    final strokeSize = (target.shortestSide * 0.007).clamp(1.6, 4.5);
+
+    final result = DoodlePlayer.build(
+      sample: sample,
+      target: target,
+      seed: seed,
+      strokeSize: strokeSize,
+      label: '粉笔涂鸦 · ${match.zh}',
+    );
+    HapticFeedback.selectionClick();
+    await _applyTraceResult(result, groupUndo: true);
+    _doodleReplaceable = true;
+    if (placed.hasOverlap) {
+      _setTrace('空位不足：这张可能压到已有笔迹', holdSeconds: 5);
+    }
   }
 
   // ---- 项目管理（M3，供项目列表页回调） ----
@@ -285,11 +548,12 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     return true;
   }
 
-  Future<ProjectMeta?> _createProject(String name) async {
+  Future<ProjectMeta?> _createProject(String name, bool infiniteMode) async {
     final s = _session;
     if (s == null) return null;
-    final rec = await s.createProject(name);
+    final rec = await s.createProject(name, infiniteMode: infiniteMode);
     if (rec == null) return null;
+    s.adopt(rec);
     _restoreProject(rec);
     if (mounted) setState(() {});
     return rec.meta;
@@ -299,7 +563,13 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final s = _session;
     if (s == null) return null;
     try {
-      return await s.repo.rename(id, name);
+      final m = await s.repo.rename(id, name);
+      if (s.currentId == id) {
+        // 当前项目的标题随重命名立即更新，别等下一次恢复。
+        s.meta = m;
+        if (mounted) setState(() {});
+      }
+      return m;
     } catch (e) {
       debugPrint('[session] 重命名失败: $e');
       return null;
@@ -375,30 +645,32 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           defaultTargetPlatform == TargetPlatform.android);
 
   Future<void> _shareAction() async {
-    final singleLabel =
-        _mode == StudioMode.paged ? '分享这块板' : '分享画布内容';
-    final hasMoreBoards =
-        _mode == StudioMode.paged && _engines.length > 1;
+    final singleLabel = _mode == StudioMode.paged ? '分享这块板' : '分享画布内容';
+    final hasMoreBoards = _mode == StudioMode.paged && _engines.length > 1;
     final action = await showCupertinoModalPopup<String>(
       context: context,
-      builder: (ctx) => CupertinoActionSheet(
-        actions: [
-          CupertinoActionSheetAction(
-              onPressed: () => Navigator.pop(ctx, 'single'),
-              child: Text(singleLabel)),
-          if (hasMoreBoards)
+      builder: (ctx) => _creamSheet(
+        ctx,
+        CupertinoActionSheet(
+          actions: [
             CupertinoActionSheetAction(
-                onPressed: () => Navigator.pop(ctx, 'all'),
-                child: Text('分享全部板（${_engines.length} 张）')),
-          if (_canSavePhotos)
-            CupertinoActionSheetAction(
-                onPressed: () => Navigator.pop(ctx, 'save'),
-                child: Text(_mode == StudioMode.paged ? '存入「照片」（当前板）' : '存入「照片」')),
-        ],
-        cancelButton: CupertinoActionSheetAction(
-          isDefaultAction: true,
-          onPressed: () => Navigator.pop(ctx),
-          child: const Text('取消'),
+                onPressed: () => Navigator.pop(ctx, 'single'),
+                child: Text(singleLabel)),
+            if (hasMoreBoards)
+              CupertinoActionSheetAction(
+                  onPressed: () => Navigator.pop(ctx, 'all'),
+                  child: Text('分享全部板（${_engines.length} 张）')),
+            if (_canSavePhotos)
+              CupertinoActionSheetAction(
+                  onPressed: () => Navigator.pop(ctx, 'save'),
+                  child: Text(
+                      _mode == StudioMode.paged ? '存入「照片」（当前板）' : '存入「照片」')),
+          ],
+          cancelButton: CupertinoActionSheetAction(
+            isDefaultAction: true,
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消'),
+          ),
         ),
       ),
     );
@@ -420,9 +692,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       _toast('这块板还没有内容');
       return;
     }
-    final name = _mode == StudioMode.paged
-        ? '粉笔黑板-板${_page + 1}.png'
-        : '粉笔黑板-画布.png';
+    final name =
+        _mode == StudioMode.paged ? '粉笔黑板-板${_page + 1}.png' : '粉笔黑板-画布.png';
     final ok = await BoardExport.shareImages([png], [name]);
     if (!mounted) return;
     if (!ok) _toast('分享未能完成（检查系统分享是否可用）');
@@ -480,6 +751,12 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     );
   }
 
+  /// 动作表用奶油白而不是粉笔黄：黄只留给「新建」与当前选择。
+  Widget _creamSheet(BuildContext ctx, Widget child) => CupertinoTheme(
+        data: CupertinoTheme.of(ctx).copyWith(primaryColor: ChalkColors.cream),
+        child: child,
+      );
+
   // ================= 模式1手势机 =================
 
   int get _touchCount =>
@@ -505,13 +782,12 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   }
 
   void _onDown(PointerDownEvent e) {
-    _pointers[e.pointer] = _PtrTrack(e.kind, e.position, e.position, e.timeStamp);
+    _doodleReplaceable = false; // 用户一落笔，涂鸦就不再是「最后一步」
+    _pointers[e.pointer] = _PtrTrack(e.kind, e.position, e.position);
 
     if (e.kind == PointerDeviceKind.mouse) {
-      if ((e.buttons & kSecondaryButton) != 0) {
-        _overlay.toggle(); // 桌面/web：右键呼出/隐藏工具
-        return;
-      }
+      // 右键不再承担「呼出工具」：工具常驻，右键留给系统。
+      if ((e.buttons & kSecondaryButton) != 0) return;
       if (!_flipping && _strokePtr == null) _beginStroke(e);
       return;
     }
@@ -539,24 +815,10 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         if (eng.activeLen < 16.0) {
           eng.cancelActive();
           _strokePtr = null;
-        } else {
-          return;
         }
       }
-      if (_strokePtr == null) {
-        // 双指候选：可能是轻点（呼出工具）或拖动（切板），先不动画布
-        final stamps = _pointers.values
-            .where((p) => p.kind == PointerDeviceKind.touch)
-            .map((p) => p.downStamp)
-            .toList()
-          ..sort();
-        _tapPair = stamps.length == 2 &&
-            (stamps.last - stamps.first).inMilliseconds <= _tapMaxGapMs;
-        _tapSecondDown = e.timeStamp;
-        _tapMoves.clear();
-      }
-    } else {
-      _tapPair = false; // 第三指：取消轻点判定
+      // 双指候选：只有位移超阈值才武装切板（见 _onMove），双指轻点不再有语义。
+      if (_strokePtr == null) _pairCentroid0 = _touchCentroid().dx;
     }
   }
 
@@ -618,46 +880,32 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   }
 
   void _onUp(PointerEvent e) {
-    final t = _pointers.remove(e.pointer);
+    _pointers.remove(e.pointer);
     if (e.pointer == _strokePtr) {
       _engines[_page].endStroke();
       _strokePtr = null;
     }
     if (_flipping && _touchCount < 2) _settleFlip();
-
-    // 双指轻点判定：全部抬起时核对时长与位移
-    if (_tapPair && t != null && t.kind == PointerDeviceKind.touch) {
-      _tapMoves.add((e.position - t.downPos).distance);
-      if (_touchCount == 0) {
-        final second = _tapSecondDown;
-        final durMs = second == null
-            ? _tapMaxDurationMs + 1
-            : (e.timeStamp - second).inMilliseconds;
-        if (durMs <= _tapMaxDurationMs && _tapMoves.every((d) => d < _tapMaxMove)) {
-          _onTwoFingerTapAction();
-        }
-        _tapPair = false;
-        _tapMoves.clear();
-      }
-    }
   }
 
   void _startFlip() {
-    _tapPair = false;
     _flipping = true;
     _flipBase = _pages.hasClients ? _pages.position.pixels : 0.0;
-    _flipCentroid0 = _touchCentroid().dx;
+    // 以第二指落下时的质心为基线：第一根手指的位移不会在武装瞬间丢掉。
+    _flipCentroid0 = _pairCentroid0 ?? _touchCentroid().dx;
   }
 
   void _settleFlip() {
     _flipping = false;
+    _pairCentroid0 = null;
     if (!_pages.hasClients) return;
     final pos = _pages.position;
     final pageW = pos.viewportDimension;
     final cur = _pages.page ?? _page.toDouble();
     final moved = pos.pixels - _flipBase;
     var target = cur.round();
-    if (moved.abs() > pageW * 0.2) target = (cur + (moved > 0 ? 1 : -1)).round();
+    if (moved.abs() > pageW * 0.2)
+      target = (cur + (moved > 0 ? 1 : -1)).round();
     final clamped = target.clamp(0, _engines.length - 1).toInt();
     _pages.animateToPage(
       clamped,
@@ -678,34 +926,12 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   }
 
   /// 清板是破坏性操作（撤销栈随 clear 一起清空）：HIG 要求确认。
-  Future<void> _confirmClear() async {
-    final doc = _activeDoc;
-    if (doc.isEmpty) return; // 空板无可清，免弹窗
-    final ok = await showCupertinoDialog<bool>(
-      context: context,
-      builder: (ctx) => CupertinoAlertDialog(
-        title: Text(_mode == StudioMode.paged ? '清空这块黑板？' : '清空无限画布？'),
-        content: const Text('板上的全部字迹将被移除，且不可撤销。'),
-        actions: [
-          CupertinoDialogAction(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('取消')),
-          CupertinoDialogAction(
-              isDestructiveAction: true,
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('清空')),
-        ],
-      ),
-    );
-    if (ok == true) {
-      HapticFeedback.mediumImpact();
-      _clear();
-    }
-  }
-
   void _clear() {
+    if (!mounted) return;
     if (_mode == StudioMode.paged) {
-      _engines[_page].clearBoard();
+      if (_engines.isEmpty) return;
+      final i = _page.clamp(0, _engines.length - 1);
+      _engines[i].clearBoard();
     } else {
       _infinite.clear();
     }
@@ -739,7 +965,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   }
 
   /// 把磁盘记录应用到引擎集：重建板组（数量以记录为准，≥1 块），
-  /// 恢复无限画布笔画与相机、回到上次停的板。
+  /// 恢复无限画布笔画与相机、回到上次停的板，并恢复这块黑板的模式。
   void _restoreProject(ProjectRecord rec) {
     for (final e in _engines) {
       e.dispose();
@@ -748,9 +974,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final n = math.max(1, rec.boards.length);
     for (var i = 0; i < n; i++) {
       final doc = BoardDocument()
-        ..restoreStrokes(i < rec.boards.length
-            ? rec.boards[i].strokes
-            : const <Stroke>[]);
+        ..restoreStrokes(
+            i < rec.boards.length ? rec.boards[i].strokes : const <Stroke>[]);
       _engines.add(BoardEngine(id: i, document: doc));
     }
     final inf = rec.infinite;
@@ -758,6 +983,11 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     if (inf != null) {
       _infinite.camera.restore(inf.pan, inf.scale);
     }
+    // 旧记录没有 mode：沿用全局偏好；新记录以项目自己的模式为准。
+    _mode = (rec.infiniteMode ?? (loadStudioMode() == StudioMode.infinite))
+        ? StudioMode.infinite
+        : StudioMode.paged;
+    saveStudioMode(_mode);
     _page = rec.page.clamp(0, n - 1);
     if (_pages.hasClients) {
       _pages.jumpToPage(_page);
@@ -769,13 +999,14 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     _rewatchSession();
   }
 
-  /// 结构变化（加板/恢复）后重新订阅文档集。
+  /// 结构变化（加板/恢复/模式切换）后重新订阅文档集。
   void _rewatchSession() {
     _session?.watch(
       boards: [for (final e in _engines) e.doc],
       infinite: _infinite.doc,
       camera: _infinite.camera,
       page: _page,
+      infiniteMode: _mode == StudioMode.infinite,
     );
   }
 
@@ -807,10 +1038,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   void _setTrace(String? s, {int holdSeconds = 4}) {
     if (!mounted) return;
-    setState(() {
-      _traceStatus = s;
-      _hintVisible = true;
-    });
+    setState(() => _traceStatus = s);
     _traceTimer?.cancel();
     if (s != null && s.isNotEmpty) {
       _traceTimer = Timer(Duration(seconds: holdSeconds), () {
@@ -822,8 +1050,60 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   bool _tracing = false;
   int? _assistDragX; // 板组助手：当前拖动的参考 x
   int _assistDragPage = 0;
+
   /// 仅自动化验收（?tracemode=）用的强制档位；正常导入每次从设置读最新模式。
   TraceMode? _urlTraceMode;
+
+  /// 把已生成的描摹结果写入当前文档。UI 只在用户确认后调用；
+  /// 自动化验收走 fast=true（同步批量写入，不做逐笔动画）。
+  /// [groupUndo] = true 时整组笔画算一次撤销（涂鸦用，避免一只猫要撤 8 次）。
+  Future<void> _applyTraceResult(SvgTraceResult result,
+      {bool fast = false, bool groupUndo = false}) async {
+    if (result.strokes.isEmpty) return;
+    final doc = _activeDoc;
+    final total = result.strokes.length;
+    final strokeScale = loadStrokeScale();
+    var points = 0;
+    var written = 0;
+    final sw = Stopwatch()..start();
+    if (!fast) {
+      _setTrace('${result.modeLabel}：写入中 0/$total 笔…', holdSeconds: 30);
+    }
+    if (_mode == StudioMode.paged) _engines[_page].beginImport();
+    if (groupUndo) doc.beginBatch();
+    try {
+      for (final spec in result.strokes) {
+        final style = StrokeStyle(
+            color: spec.color, size: spec.size * strokeScale, streamline: 0.25);
+        final pres = spec.pressures;
+        doc.beginStroke(
+            spec.points.first, pres != null ? pres.first : 0.5, style,
+            simulatedPressure: false, author: StrokeAuthor.ai);
+        for (var j = 1; j < spec.points.length; j++) {
+          doc.extendStroke(spec.points[j], pres != null ? pres[j] : 0.5);
+          if (!fast && ++points % 40 == 0) {
+            await Future<void>.delayed(const Duration(milliseconds: 1));
+          }
+        }
+        doc.endStroke();
+        written++;
+        if (!fast && written % 25 == 0) {
+          // 阶段面包屑：闪退时用户能看到卡在哪一步
+          _setTrace('${result.modeLabel}：写入中 $written/$total 笔…',
+              holdSeconds: 30);
+        }
+        if (!fast) {
+          await Future<void>.delayed(const Duration(milliseconds: 8));
+        }
+      }
+    } finally {
+      if (groupUndo) doc.endBatch();
+      if (_mode == StudioMode.paged) _engines[_page].endImport();
+    }
+    sw.stop();
+    debugPrint('[trace] 写入烘焙 ${sw.elapsedMilliseconds}ms');
+    _setTrace('${result.modeLabel}：已写入 $total 笔');
+  }
 
   /// 自动化验收：fetch 同源图片直接走描摹管线（绕过文件选择器）。
   /// URL 参数 tracemode=lineart|transcribe 可强制档位。
@@ -848,34 +1128,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         _setTrace('没能识别出轮廓');
         return;
       }
-      final doc = _activeDoc;
-      final swWrite = Stopwatch()..start();
-      final strokeScale = loadStrokeScale();
-      // 自动验收通道：同步批量写入（headless 后台页 timer 节流会拖慢逐笔动画）
-      if (_mode == StudioMode.paged) _engines[_page].beginImport();
-      try {
-        for (final spec in result.strokes) {
-          final style = StrokeStyle(
-              color: spec.color,
-              size: spec.size * strokeScale,
-              streamline: 0.25);
-          final pres = spec.pressures;
-          doc.beginStroke(spec.points.first,
-              pres != null ? pres.first : 0.5, style,
-              simulatedPressure: false, author: StrokeAuthor.ai);
-          for (var j = 1; j < spec.points.length; j++) {
-            doc.extendStroke(spec.points[j],
-                pres != null ? pres[j] : 0.5);
-          }
-          doc.endStroke();
-        }
-      } finally {
-        if (_mode == StudioMode.paged) _engines[_page].endImport();
-      }
-      swWrite.stop();
-      debugPrint('[trace] 写入烘焙 ${swWrite.elapsedMilliseconds}ms');
-      _setTrace(
-          '${result.modeLabel}：已描摹 ${result.strokes.length} 笔');
+      await _applyTraceResult(result, fast: true);
     } catch (e) {
       _setTrace('描摹失败: $e', holdSeconds: 30);
     } finally {
@@ -884,88 +1137,63 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     }
   }
 
+  /// 手动导入：选图 → 解码 → 任务 sheet（临摹/誊写 + 预览）→ 放置。
+  /// 生成过程不写文档；只有用户点「放到当前板」才落笔。
   Future<void> _importImage() async {
     if (_tracing) return;
     // 三平台统一（image_picker）：iOS/Android 走原生相册，web 走文件选择
     _setTrace('等待选择图片…', holdSeconds: 60);
-    final Uint8List? bytes;
+    final Uint8List? picked;
     try {
-      bytes = await pickImageBytes();
+      picked = await pickImageBytes();
     } catch (e) {
       _setTrace('图片入口异常：$e', holdSeconds: 8);
       return;
     }
-    debugPrint('[trace] 已选文件: ${bytes == null ? "取消" : "${bytes.length}B"}');
-    if (bytes == null) {
+    debugPrint('[trace] 已选文件: ${picked == null ? "取消" : "${picked.length}B"}');
+    if (picked == null) {
       _setTrace(null);
       return;
     }
+    final bytes = picked;
+    await _openTraceSheet(bytes);
+  }
+
+  /// 打开描摹任务 sheet。apply=false 仅用于视觉验收（不写入文档）。
+  Future<void> _openTraceSheet(Uint8List bytes, {bool apply = true}) async {
+    if (_tracing) return;
     _tracing = true;
-    _setTrace('描摹中…');
+    _setTrace(null);
+    var placed = false;
     try {
       final img = await _decodeScaled(bytes, 1600);
       debugPrint('[trace] 解码 ${img.$2}x${img.$3}');
-      final result = await _traceDispatch(img.$1, img.$2, img.$3,
-          originalBytes: bytes);
-      debugPrint('[trace] 笔画 ${result.strokes.length}/${result.pathCount} '
-          'anchor=$_traceAnchor()');
-      if (result.strokes.isNotEmpty) {
-        final all = result.strokes.expand((s) => s.points);
-        var loX = 1e9, loY = 1e9, hiX = -1e9, hiY = -1e9;
-        for (final p in all) {
-          if (p.dx < loX) loX = p.dx;
-          if (p.dy < loY) loY = p.dy;
-          if (p.dx > hiX) hiX = p.dx;
-          if (p.dy > hiY) hiY = p.dy;
-        }
-        debugPrint('[trace] 内容世界范围 x[$loX~$hiX] y[$loY~$hiY] '
-            '板尺寸=${_activeDoc == _engines[_page].doc ? _engines[_page].size : _infinite.viewport}');
-      }
-      if (result.strokes.isEmpty) {
-        // 区分「没识别出」与「能力边界」（原生彩色图）：后者给明确指引。
-        _setTrace(result.emptyHint ?? '没能识别出轮廓，换张边缘清晰的图试试',
-            holdSeconds: result.emptyHint != null ? 10 : 4);
-        return;
-      }
-      final doc = _activeDoc;
-      var drawn = 0;
-      final total = result.strokes.length;
-      final strokeScale = loadStrokeScale();
-      if (_mode == StudioMode.paged) _engines[_page].beginImport();
-      try {
-        for (final spec in result.strokes) {
-          final style = StrokeStyle(
-              color: spec.color,
-              size: spec.size * strokeScale,
-              streamline: 0.25);
-          final pres = spec.pressures;
-          doc.beginStroke(spec.points.first,
-              pres != null ? pres.first : 0.5, style,
-              simulatedPressure: false, author: StrokeAuthor.ai);
-          for (var j = 1; j < spec.points.length; j++) {
-            doc.extendStroke(spec.points[j],
-                pres != null ? pres[j] : 0.5);
-            if (++drawn % 40 == 0) {
-              await Future<void>.delayed(const Duration(milliseconds: 1));
-            }
-          }
-          doc.endStroke();
-          if (drawn % 60 == 0) {
-            // 阶段面包屑：闪退时用户能看到卡在哪一步
-            _setTrace('${result.modeLabel}：写入中 $drawn/$total 笔…',
-                holdSeconds: 30);
-          }
-          await Future<void>.delayed(const Duration(milliseconds: 8));
-        }
-      } finally {
-        if (_mode == StudioMode.paged) _engines[_page].endImport();
-      }
-      _setTrace(
-          '${result.modeLabel}：已描摹 ${result.strokes.length} 笔');
+      if (!mounted) return;
+      await showCupertinoModalPopup<void>(
+        context: context,
+        builder: (ctx) => TraceSheet(
+          imageBytes: bytes,
+          initialMode: loadTraceMode(),
+          process: (mode) => _traceDispatch(img.$1, img.$2, img.$3,
+              originalBytes: bytes, modeOverride: mode),
+          onPlace: (result) {
+            placed = true;
+            Navigator.of(ctx).pop();
+            if (!apply) return;
+            unawaited(_applyTraceResult(result)
+                .catchError((Object e) => _setTrace('写入失败：$e', holdSeconds: 8))
+                .whenComplete(() {
+              _tracing = false;
+            }));
+          },
+          onClose: () => Navigator.of(ctx).pop(),
+        ),
+      );
     } catch (e) {
-      _setTrace('描摹失败: $e', holdSeconds: 6);
+      _setTrace('图片处理失败：$e', holdSeconds: 8);
     } finally {
-      _tracing = false;
+      // 放置后写入还没结束：让 _applyTraceResult 负责释放，避免并发导入。
+      if (!placed || !apply) _tracing = false;
     }
   }
 
@@ -1003,9 +1231,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       ui.Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()),
       ui.Paint()..filterQuality = ui.FilterQuality.medium,
     );
-    final scaled = await rec
-        .endRecording()
-        .toImage(w, h);
+    final scaled = await rec.endRecording().toImage(w, h);
     final bd = await scaled.toByteData(format: ui.ImageByteFormat.rawRgba);
     return (bd!.buffer.asUint8List(), w, h);
   }
@@ -1046,103 +1272,69 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     return (out, nw, nh);
   }
 
+  /// 自动化验收：文本 → 誊写字形 → 落笔（不经 OCR），用于多语言视觉核查。
+  Future<void> _qaTextPreview(String raw) async {
+    const imageW = 1170, imageH = 620;
+    final parts = raw.split('|');
+    final lines = <(ui.Rect, String)>[
+      for (var i = 0; i < parts.length; i++)
+        (ui.Rect.fromLTWH(60, 50 + i * 210, 1050, 170), parts[i]),
+    ];
+    final hasKana = parts.any(JapaneseStrokes.hasKana);
+    final rewritten = TextStrokes.layout(
+      lines: lines,
+      imageW: imageW,
+      imageH: imageH,
+      contentBox: _traceContentBox(),
+      anchor: _traceAnchor(),
+      hanziLoaded: await HanziStrokes.ensureLoaded(),
+      japaneseLoaded: hasKana && await JapaneseStrokes.ensureKanjiLoaded(),
+    );
+    if (rewritten.strokes.isEmpty) {
+      _setTrace('QA: no strokes');
+      return;
+    }
+    await _applyTraceResult(SvgTraceResult(
+        rewritten.strokes, ui.Rect.zero, rewritten.strokes.length,
+        modeLabel: 'QA 文本'));
+  }
+
   /// 誊写重写：识别文本 → 汉字按板书排版取标准笔画中线（Make Me a Hanzi），
-  /// 标点/数字用自绘粉笔笔画（PunctStrokes）；框外涂鸦保持原图临摹。
-  /// 不依赖任何字体（无位图渲染、无骨架化兜底）——除 OCR 外完全离线。
+  /// 标点/数字用自绘粉笔笔画（PunctStrokes），ASCII 字母用 Hershey 单线字形；
+  /// 框外涂鸦保持原图临摹。不依赖任何字体（无位图渲染、无骨架化兜底）。
   Future<SvgTraceResult> _transcribe(
       List<OcrLine> lines, Uint8List rgba, int w, int h,
       {List<AiStrokeSpec>? remoteStrokes}) async {
     final box = _traceContentBox();
     final contentW = box.width, contentH = box.height;
-    const renderScale = 2.5;
     final anchor = _traceAnchor();
     final gScale = math.min(contentW / w, contentH / h);
-    final rw = (contentW * renderScale).round();
-    final rh = (contentH * renderScale).round();
 
-    // 布局几何（字号/行距/行中心）抽到纯函数 TranscribeLayout，单一真源，
-    // 便于单测与渲染验证。
-    final geo = TranscribeLayout.compute(
-      lines: [for (final l in lines) (l.rect, l.text)],
-      w: w,
-      h: h,
-      contentW: contentW,
-      contentH: contentH,
-      renderScale: renderScale,
-    );
-    final fontSize = geo.fontSize;
-    final laid = [for (final g in geo.laid) (g.text, g.cx, g.cy)];
-    double advanceOf(int cp) => cp >= 0x2E80 ? 1.0 : 0.5;
-    // 逐字符生成粉笔笔画：汉字查 medians（板书笔顺），标点/数字查自绘库；
-    // 都没有的字符（字母/生僻字）跳过并计数——不再引入字体位图兜底。
+    // 布局 + 字形：纯函数 TextStrokes（汉字 medians、标点自绘、ASCII Hershey）。
     final hanziOk = await HanziStrokes.ensureLoaded();
-    final all = <AiStrokeSpec>[];
-    var lineCount = 0;
-    final skipped = <String>{};
-    final cellScale = fontSize / 1024.0;
-    // 笔宽：以「原图检测到的笔画粗细」为基准（full skeleton 每笔 size 即
-    // 距离变换宽度，与临摹同源），但**必须压缩**——誊写用的是标准稠密字形，
-    // 同样绝对笔宽在密排笔画上会比稀疏连笔原稿更容易粘连，故 ×0.62 并封顶
-    // 字格 3.2%；无骨架时按字格 2.4% 估算。最终再乘设置页的粗细倍率。
-    final cellWorld = fontSize / renderScale;
-    double detectedStrokeW = 0;
+    // 只在检测到假名时才加载 KanjiVG（1.8MB asset），中文/英文不付这个代价。
+    final needJapanese =
+        lines.any((l) => l.text.runes.any(JapaneseStrokes.isKana));
+    final japaneseLoaded =
+        needJapanese && await JapaneseStrokes.ensureKanjiLoaded();
+    var detectedStrokeW = 0.0;
     if (remoteStrokes != null && remoteStrokes.isNotEmpty) {
       final sizes = [for (final s in remoteStrokes) s.size]..sort();
       detectedStrokeW = sizes[sizes.length ~/ 2];
     }
-    final baseW = detectedStrokeW > 0
-        ? math.min(detectedStrokeW * 0.62, cellWorld * 0.032)
-        : cellWorld * 0.024;
-    final strokeWorld = baseW.clamp(1.0, 5.0);
-    for (final (text, cx, cy) in laid) {
-      lineCount++;
-      var cursor = cx;
-      final cellTop = cy - fontSize / 2;
-      final baseline = cellTop + fontSize * 0.86;
-      for (final cp in text.runes) {
-        final adv = advanceOf(cp) * fontSize;
-        final glyph = hanziOk ? HanziStrokes.strokes(cp) : null;
-        if (glyph != null) {
-          for (final sp in glyph) {
-            final pts = <ui.Offset>[
-              for (final gp in sp)
-                ui.Offset(
-                  // 位图像素 → 世界坐标（与远程骨架回映一致）
-                  anchor.dx + (cursor + gp.dx * cellScale - rw / 2) / renderScale,
-                  anchor.dy + (baseline - gp.dy * cellScale - rh / 2) / renderScale,
-                ),
-            ];
-            all.add(AiStrokeSpec(
-              color: const ui.Color(0xFFF6F1E4),
-              size: strokeWorld,
-              points: pts,
-              pressures: List<double>.filled(pts.length, 1.0),
-            ));
-          }
-          cursor += adv;
-          continue;
-        }
-        final punct = PunctStrokes.strokes(cp);
-        if (punct != null) {
-          all.addAll(PunctStrokes.specsFor(
-            cp,
-            cellOrigin: ui.Offset(
-              anchor.dx + (cursor - rw / 2) / renderScale,
-              anchor.dy + (cellTop - rh / 2) / renderScale,
-            ),
-            cellW: fontSize / renderScale,
-            cellH: fontSize / renderScale,
-            color: const ui.Color(0xFFF6F1E4),
-            size: strokeWorld,
-          ));
-          cursor += adv;
-          continue;
-        }
-        final ch = String.fromCharCode(cp);
-        if (ch.trim().isNotEmpty) skipped.add(ch); // 空格静默跳过
-        cursor += adv;
-      }
-    }
+    final rewritten = TextStrokes.layout(
+      lines: [for (final l in lines) (l.rect, l.text)],
+      imageW: w,
+      imageH: h,
+      contentBox: box,
+      anchor: anchor,
+      hanziLoaded: hanziOk,
+      japaneseLoaded: japaneseLoaded,
+      detectedStrokeWidth: detectedStrokeW,
+    );
+    final all = rewritten.strokes;
+    final lineCount = rewritten.lineCount;
+    final skipped = rewritten.skipped;
     debugPrint('[trace] 誊写: 笔画 ${all.length} 笔 · $lineCount 行'
         '${skipped.isEmpty ? "" : " · 未收录跳过: ${skipped.join()}"}');
 
@@ -1176,9 +1368,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   /// 分流：线稿走骨架化（中心线笔画），彩色图走 VTracer 色块描边。
   /// 线稿分支尝试获取 OCR 文本框（服务不可达时静默降级），用于格线过滤。
-  Future<SvgTraceResult> _traceDispatch(
-      Uint8List rgba, int w, int h,
-      {Uint8List? originalBytes}) async {
+  Future<SvgTraceResult> _traceDispatch(Uint8List rgba, int w, int h,
+      {Uint8List? originalBytes, TraceMode? modeOverride}) async {
     final isLineArt = skel.SkeletonTrace.looksLikeLineArt(rgba, w, h);
     debugPrint('[trace] 分流: ${isLineArt ? "线稿骨架化" : "色块描边"}');
     if (isLineArt) {
@@ -1196,7 +1387,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       // 档位分流：临摹=纯骨架化；誊写=OCR 识别行重写+框外临摹。
       // 每次导入都从设置读最新模式（设置页切换后无需重启）。
       final wantTranscribe =
-          (_urlTraceMode ?? loadTraceMode()) == TraceMode.transcribe;
+          (modeOverride ?? _urlTraceMode ?? loadTraceMode()) ==
+              TraceMode.transcribe;
       var ocr = <OcrLine>[];
       var ocrFailed = false;
       if (wantTranscribe) {
@@ -1206,14 +1398,18 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         // 检不出文字行 → 明确提示并降级临摹，不静默上传照片。
         // web 无原生 ONNX 插件，才走远程（双尺度：原图优先、放大重试）。
         if (!kIsWeb) {
-          final localLines = await LocalOcr.instance.recognize(workRgba, w, h);
+          final ocrLang = loadOcrLanguage();
+          if (kIsWeb && ocrLang == OcrLanguage.korean) {
+            _setTrace('web 端暂不支持韩文 OCR，请用 iOS/Android', holdSeconds: 6);
+          }
+          final localLines =
+              await LocalOcr.instance.recognize(workRgba, w, h, lang: ocrLang);
           if (localLines == null) {
             ocrFailed = true;
             _setTrace('本地 OCR 不可用，已按临摹处理', holdSeconds: 6);
           } else {
-            ocr = _mergeOcrLines(localLines
-                .where((l) => l.text.trim().isNotEmpty)
-                .toList());
+            ocr = _mergeOcrLines(
+                localLines.where((l) => l.text.trim().isNotEmpty).toList());
             debugPrint('[trace] OCR 本地: ${ocr.length} 行');
           }
         }
@@ -1227,15 +1423,17 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           var prepW = w;
           var prepH = h;
           ocrFailed = res == null;
-          if (_cjkCount(res) < 4) {
+          int textCharsOf(List<OcrLine>? lines) => TranscribeGate.count(
+              (lines ?? const <OcrLine>[]).map((e) => e.text)).textChars;
+          if (textCharsOf(res) < 4) {
             final prep = await _ocrPrep(workRgba, w, h);
-            final alt = await fetchOcrBoxes(prep.$1, w).timeout(
-                const Duration(seconds: 15), onTimeout: () => null);
-            if (_cjkCount(alt) > _cjkCount(res)) {
+            final alt = await fetchOcrBoxes(prep.$1, w)
+                .timeout(const Duration(seconds: 15), onTimeout: () => null);
+            if (textCharsOf(alt) > textCharsOf(res)) {
               res = alt;
               prepW = prep.$2;
               prepH = prep.$3;
-              debugPrint('[trace] OCR 放大重试更优: ${_cjkCount(alt)} 字');
+              debugPrint('[trace] OCR 放大重试更优: ${textCharsOf(alt)} 字');
             }
             ocrFailed = ocrFailed && alt == null;
           }
@@ -1244,11 +1442,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
             ocr = _mergeOcrLines(res
                 .where((l) => l.text.trim().isNotEmpty)
                 .map((l) => OcrLine(
-                    ui.Rect.fromLTRB(
-                        l.rect.left * sx,
-                        l.rect.top * sy,
-                        l.rect.right * sx,
-                        l.rect.bottom * sy),
+                    ui.Rect.fromLTRB(l.rect.left * sx, l.rect.top * sy,
+                        l.rect.right * sx, l.rect.bottom * sy),
                     l.text,
                     l.score))
                 .toList());
@@ -1256,8 +1451,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
             ocrFailed = true;
           }
           if (ocrFailed && ocr.isEmpty) {
-            _setTrace('OCR 服务不可达，已按临摹处理（检查网络/服务地址）',
-                holdSeconds: 6);
+            _setTrace('OCR 服务不可达，已按临摹处理（检查网络/服务地址）', holdSeconds: 6);
           }
           // web 兜底结束；原生端的离线 OCR 已在上面完成，绝不走到这里。
         }
@@ -1286,15 +1480,15 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
             )
           : null;
       // 图上的尺寸标注/孤立字母也会被 OCR 命中，但把工程图改写成几行字
-      // 属于「完全不相干」；没有足够中文就当无文字，改走临摹。
-      final cjkCount = ocr.fold<int>(
-          0, (n, l) => n + RegExp(r'[\u3400-\u9fff]').allMatches(l.text).length);
-      final transcribeOk = wantTranscribe && cjkCount >= 4;
-      debugPrint('[trace] OCR ${ocr.length} 行/中文 $cjkCount 字 | '
+      // 属于「完全不相干」；没有足够的可誊写文字就当无文字，改走临摹。
+      // 可誊写 = 汉字 + ASCII 字母；标点/数字不单独触发誊写。
+      final gate = TranscribeGate.count(ocr.map((l) => l.text));
+      final transcribeOk = wantTranscribe && gate.allows;
+      debugPrint('[trace] OCR ${ocr.length} 行/可誊写 ${gate.textChars} 字'
+          '/未支持 ${gate.unsupported} | '
           '${local != null ? "本地推理 ${local.length} 笔" : kIsWeb ? (remote == null ? "web 远程不可用" : "web 远程 ${remote.strokes.length} 笔") : "本地推理失败，落 Otsu 兜底"}');
       if (wantTranscribe && !transcribeOk && !ocrFailed) {
-        _setTrace(
-            ocr.isEmpty ? '未检测到文字行，已按临摹处理' : '未检测到足够文字，已按临摹处理',
+        _setTrace(ocr.isEmpty ? '未检测到文字行，已按临摹处理' : '未检测到足够文字，已按临摹处理',
             holdSeconds: 5);
       }
       // 整图骨架（世界坐标）：原生=本地推理，web=远程；誊写的框外涂鸦与
@@ -1305,8 +1499,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
             remoteStrokes: skeletonStrokes);
       }
       if (skeletonStrokes != null && skeletonStrokes.isNotEmpty) {
-        return SvgTraceResult(skeletonStrokes, ui.Rect.zero,
-            skeletonStrokes.length,
+        return SvgTraceResult(
+            skeletonStrokes, ui.Rect.zero, skeletonStrokes.length,
             modeLabel: '临摹');
       }
       // 兜底：降分辨率 Otsu 骨架化（本地/远程都不可用时；不得在主图
@@ -1322,40 +1516,50 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     // 引导用手写/线稿照片（骨架化路径原生可用）。
     if (!kIsWeb) {
       return SvgTraceResult(const [], ui.Rect.zero, 0,
-          modeLabel: '彩色图片',
-          emptyHint: '彩色图片描摹暂仅支持 web 版；手写、线稿照片可正常导入');
+          modeLabel: '彩色图片', emptyHint: '彩色图片描摹暂仅支持 web 版；手写、线稿照片可正常导入');
     }
     final (srgba, sw, sh) = _downsample(rgba, w, h, 512);
-    final svg = await traceSvg(srgba, sw, sh,
-        '{"preset":"poster","mode":"spline","simplify":1.2,'
-        '"filter_speckle":6,"max_colors":6,"optimize":2}')
+    final svg = await traceSvg(
+            srgba,
+            sw,
+            sh,
+            '{"preset":"poster","mode":"spline","simplify":1.2,'
+            '"filter_speckle":6,"max_colors":6,"optimize":2}')
         .timeout(const Duration(seconds: 30), onTimeout: () => throw '描摹超时');
     debugPrint('[trace] svg ${svg.length}B');
-    return SvgToStrokes.convert(svg, anchor: _traceAnchor(),
-        modeLabel: '图片');
+    return SvgToStrokes.convert(svg, anchor: _traceAnchor(), modeLabel: '图片');
   }
 
-  /// 描摹内容可用框：按「实际可见视口」留边，而非固定 720×480。
-  /// 之前固定 720 宽在手机上会被裁掉两侧，导致导入结果只剩中间一条。
+  /// 紧凑工具坞占用高度（56pt）+ 上下留白 + 安全区。
+  /// 描摹内容只落在工具坞与顶栏之间的可见画布，不钻到工具坞后面。
+  double get _safeTop => MediaQuery.paddingOf(context).top;
+  double get _safeBottom => MediaQuery.paddingOf(context).bottom;
+  double get _topInset => _safeTop + 62;
+  double get _bottomInset =>
+      _focusMode ? _safeBottom + 12 : _safeBottom + CompactDock.height + 16;
+
+  ui.Rect _focusRectScreen(ui.Size size) {
+    final top = _topInset + 12;
+    final bottom = size.height - _bottomInset - 12;
+    final h = math.max(120.0, bottom - top);
+    final w = math.max(120.0, size.width - 48);
+    return ui.Rect.fromLTWH(24, top, w, h);
+  }
+
+  /// 描摹内容可用框：工具坞与顶栏之间的实际可见画布。
   ui.Size _traceContentBox() {
-    double vw, vh;
     if (_mode == StudioMode.paged) {
       final s = _engines[_page].size;
-      vw = s.width;
-      vh = s.height;
-    } else {
-      final vp = _infinite.viewport;
-      final vis = _infinite.camera.visibleWorld(vp);
-      vw = vis.width;
-      vh = vis.height;
+      if (s.width <= 0 || s.height <= 0) return const ui.Size(342, 420);
+      return _focusRectScreen(s).size;
     }
-    if (vw <= 0 || vh <= 0) {
-      vw = 360;
-      vh = 480;
-    }
-    // 横向留 8%；纵向留 22%（避开顶部工具栏/底部笔盒遮挡）。
-    final out = ui.Size(vw * 0.92, vh * 0.78);
-    return out;
+    final vp = _infinite.viewport;
+    if (vp.width <= 0 || vp.height <= 0) return const ui.Size(342, 420);
+    final r = _focusRectScreen(vp);
+    final cam = _infinite.camera;
+    final a = cam.toWorld(r.topLeft);
+    final b = cam.toWorld(r.bottomRight);
+    return ui.Size((b.dx - a.dx).abs(), (b.dy - a.dy).abs());
   }
 
   /// RGBA 重编码 PNG（深底照片反相后送模型/远程用）。
@@ -1376,8 +1580,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   /// OCR 前把图放大到长边约 2000（最多 2x，超出则降采样）并重编码为 PNG。
   /// 实测 1x 会把「窗外的花影摇曳」读成「窗列…摇电」，放大后纠正。
-  Future<(Uint8List, int, int)> _ocrPrep(
-      Uint8List rgba, int w, int h) async {
+  Future<(Uint8List, int, int)> _ocrPrep(Uint8List rgba, int w, int h) async {
     final long = math.max(w, h);
     final s = math.min(2.0, 2000.0 / long);
     final nw = (w * s).round().clamp(1, 4000);
@@ -1396,17 +1599,10 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   }
 
   /// OCR 结果中的中文字符数（双尺度择优的判据）。
-  static int _cjkCount(List<OcrLine>? lines) {
-    if (lines == null) return 0;
-    return lines.fold<int>(0,
-        (n, l) => n + RegExp(r'[\u3400-\u9fff]').allMatches(l.text).length);
-  }
-
   /// 合并同一基线上被 OCR 拆开的相邻框（放大后常见「却写下」+「了你」）。
   static List<OcrLine> _mergeOcrLines(List<OcrLine> src) {
     if (src.length < 2) return src;
-    final ls = [...src]
-      ..sort((a, b) {
+    final ls = [...src]..sort((a, b) {
         final c = a.rect.center.dy.compareTo(b.rect.center.dy);
         return c != 0 ? c : a.rect.left.compareTo(b.rect.left);
       });
@@ -1422,10 +1618,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       final gap = l.rect.left - p.rect.right;
       if (sameRow && gap < 1.2 * hh && gap > -0.5 * hh) {
         final sep = RegExp(r'[A-Za-z0-9]$').hasMatch(p.text) ? ' ' : '';
-        out[out.length - 1] = OcrLine(
-            p.rect.expandToInclude(l.rect),
-            p.text + sep + l.text,
-            math.min(p.score, l.score));
+        out[out.length - 1] = OcrLine(p.rect.expandToInclude(l.rect),
+            p.text + sep + l.text, math.min(p.score, l.score));
       } else {
         out.add(l);
       }
@@ -1433,17 +1627,18 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     return out;
   }
 
-  /// 描摹内容放置中心：板组=板中心；无限画布=当前视口中心。
+  /// 描摹内容放置中心：顶栏与工具坞之间可见画布的中心。
   ui.Offset _traceAnchor() {
     if (_mode == StudioMode.paged) {
       final sz = _engines[_page].size;
       return sz == ui.Size.zero
-          ? const ui.Offset(400, 300)
-          : ui.Offset(sz.width / 2, sz.height / 2);
+          ? const ui.Offset(171, 210)
+          : _focusRectScreen(sz).center;
     }
     final vp = _infinite.viewport;
-    if (vp == ui.Size.zero) return _infinite.camera.toWorld(vp.center(Offset.zero));
-    return _infinite.camera.visibleWorld(vp).center;
+    if (vp == ui.Size.zero)
+      return _infinite.camera.toWorld(const Offset(195, 400));
+    return _infinite.camera.toWorld(_focusRectScreen(vp).center);
   }
 
   void _jumpBoard(int i) {
@@ -1474,16 +1669,493 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     }
   }
 
-  // ================= 模式3（v0.5）：右下角 AI 助理 =================
+  // ================= 意图：让 AI 接过画笔（方案 1） =================
+
+  HttpIntentTransport? _intentTransport;
+  bool _intentWriting = false;
+
+  /// 正在规划（状态条此时可点 = 取消）。
+  bool _intentPlanning = false;
+
+  /// 用户点过取消：即使请求刚好已经返回，也不再落笔——取消必须永远生效。
+  bool _intentCancelRequested = false;
+
+  /// 一步式意图流程：规划 → 避让 → 落笔 → 状态条说明。
+  /// 全程在弹窗关闭后进行，用户不用在弹窗里等。
+  Future<void> _runIntent(String text) async {
+    if (_intentPlanning || _intentWriting) return;
+    _intentCancelRequested = false;
+    _ai.clearNote();
+    _intentPlanning = true;
+    _setTrace('AI 正在看板面…（点此取消）', holdSeconds: 60);
+
+    IntentOutcome outcome;
+    try {
+      outcome = await _planIntent(text);
+    } on IntentCancelled {
+      _intentPlanning = false;
+      _setTrace('已取消', holdSeconds: 2);
+      return;
+    } on IntentRejected catch (e) {
+      _intentPlanning = false;
+      _setTrace('${e.reason}，未落笔；可以再说一次或换个说法', holdSeconds: 8);
+      return;
+    } on IntentNeedsModel catch (e) {
+      _intentPlanning = false;
+      _setTrace('「${e.goalLabel}」需要模型读板面，本地做不了', holdSeconds: 8);
+      return;
+    } catch (e) {
+      _intentPlanning = false;
+      _setTrace('AI 失败：$e', holdSeconds: 6);
+      return;
+    }
+    // 规划阶段结束：此后取消按钮改为「停笔」，不再允许取消规划。
+    _intentPlanning = false;
+    if (_intentCancelRequested) {
+      _setTrace('已取消', holdSeconds: 2);
+      return;
+    }
+    if (outcome.goal == IntentGoal.unclear) {
+      // 策略：只有「读不清板面」才允许反问；其余情况模型应选最可能理解直接画。
+      _setTrace(
+        'AI 读不清板面：${outcome.question ?? '能指出是哪一块吗？'}'
+        '（也可以直接说「写 …」或「画 …」）',
+        holdSeconds: 10,
+      );
+      return;
+    }
+    if (outcome.isEmpty) {
+      _setTrace(
+        outcome.fromLocal ? 'AI 不可用，本地规则也没认出可画的东西' : 'AI 没给出可落笔的动作',
+        holdSeconds: 6,
+      );
+      return;
+    }
+    await _commitIntent(outcome);
+  }
+
+  Future<void> _openIntentSheet({String initialText = ''}) async {
+    setState(() {
+      _aiMenuOpen = false;
+      _trayOpen = false;
+    });
+    _dismissFloating();
+    final cfg = AiConfig.load();
+    final ready = cfg != null && cfg.isUsable;
+    await showCupertinoModalPopup<void>(
+      context: context,
+      builder: (ctx) => IntentSheet(
+        modelReady: ready,
+        modelHost: ready ? Uri.tryParse(cfg.endpoint)?.host : null,
+        initialText: initialText,
+        onSubmit: (q) => unawaited(_runIntent(q)),
+        onClose: () => Navigator.of(ctx).pop(),
+        onOpenSettings: () {
+          Navigator.of(ctx).pop();
+          _openSettings();
+        },
+      ),
+    );
+  }
+
+  /// 取消：规划中放弃请求；落笔中立刻停笔（已写的那部分仍算一次可撤销的 AI 编辑）。
+  void _cancelIntent() {
+    if (!_intentPlanning && !_intentWriting) return;
+    _intentCancelRequested = true;
+    _intentTransport?.cancel();
+    _intentTransport = null;
+    _setTrace(_intentPlanning ? '已取消' : '正在停笔…', holdSeconds: 2);
+  }
+
+  /// 规划：AI 看整板截图给语义动作；失败**只**落本地规则，不换服务再试。
+  Future<IntentOutcome> _planIntent(String text) async {
+    final cfg = AiConfig.load();
+    if (cfg == null || !cfg.isUsable) {
+      throw const IntentNeedsModel('AI');
+    }
+    final router = await DoodleRouter.load();
+    final lib = await DoodleLibrary.load();
+    final doc = _activeDoc;
+
+    // 截图范围 = 允许落笔的区域（同一个矩形）：以前截图按内容包围盒、落笔却夹到
+    // 可见视口，两个坐标系不一致，模型可能画到看不见的地方再被静默挪回来。
+    final area = _placementArea();
+    CapturedBoard? image;
+    try {
+      // 截图必须有时限：离屏渲染偶发不返回时不能让 AI 一直转圈，
+      // 超时就退化为纯文本请求（不带图），语义动作照常可解析。
+      image = await BoardCapture.captureRegion(doc, area)
+          .timeout(const Duration(seconds: 3));
+    } catch (_) {
+      image = null;
+    }
+    final obs = BoardObservation.build(doc: doc, area: area, image: image);
+
+    final transport = _intentTransport = HttpIntentTransport(cfg);
+    try {
+      IntentPlan plan;
+      try {
+        plan = await transport.planFor(IntentRequest(
+          userText: text,
+          categories: router.catalog,
+          image: obs.image,
+          bounds: area,
+          structure: obs.summary,
+        ));
+      } on IntentCancelled {
+        rethrow;
+      } on FormatException catch (first) {
+        // 模型没按 JSON 回答 → 先要求重述**一次**（同一端点，不是换服务）。
+        debugPrint('[intent] 首次输出不合格式：$first');
+        _setTrace('AI 没按格式回答，正在要求重述…', holdSeconds: 30);
+        try {
+          plan = await transport.planFor(
+            IntentRequest(
+              userText: text,
+              categories: router.catalog,
+              image: obs.image,
+              bounds: area,
+              structure: obs.summary,
+              repair: true,
+            ),
+          );
+        } on FormatException catch (second) {
+          debugPrint('[intent] 重述仍不合格式：$second');
+          // 两次都不行 → 拒绝，**不落本地**：本地规则只会画物体，
+          // 用它顶替「续写」等于画了用户没要求的东西。
+          throw IntentRejected(_formatFailureText(second));
+        }
+      } catch (e) {
+        // 传输层失败 = AI 不可用 → 按目标决定有没有本地兜底。
+        debugPrint('[intent] AI 不可用：$e');
+        return await _localOutcome(text, router, lib, reason: '$e');
+      }
+
+      // 局部放大重读：只对需要读板的目标、且模型指出了区域；硬上限 1 次。
+      plan = await _refineByZoom(plan, text, router, transport);
+
+      final reason = validateIntentPlan(plan);
+      if (reason != null) throw IntentRejected('AI 给的计划不自洽：$reason');
+
+      if (plan.goal == IntentGoal.unclear) {
+        return IntentOutcome(
+          goal: plan.goal,
+          understanding: plan.understanding,
+          note: plan.note,
+          summary: const [],
+          warnings: plan.warnings,
+          execution: await IntentExecutor.resolve(
+            plan: plan,
+            router: router,
+            library: lib,
+            seed: DoodleSeed.hash(text),
+          ),
+          readback: plan.readback,
+          question: plan.question ?? '没太看懂，能说得具体一点吗？',
+        );
+      }
+
+      // 模型给的位置只是「想画在哪」；真正落笔前必须在本地避开已有笔迹。
+      plan = _avoidExisting(plan);
+      final exec = await IntentExecutor.resolve(
+        plan: plan,
+        router: router,
+        library: lib,
+        seed: DoodleSeed.hash(text),
+      );
+      return IntentOutcome(
+        goal: plan.goal,
+        understanding: plan.understanding,
+        note: plan.note,
+        summary: exec.summary,
+        warnings: exec.warnings,
+        execution: exec,
+        readback: plan.readback,
+        question: plan.question,
+      );
+    } finally {
+      _intentTransport = null;
+    }
+  }
+
+  /// 把格式失败翻译成一句可操作的话（区分「只有推理」「没 JSON」「JSON 坏」）。
+  String _formatFailureText(Object e) {
+    if (e is IntentOutputError) {
+      return switch (e.kind) {
+        IntentOutputKind.reasoningOnly =>
+          '模型只返回了推理过程、没有正文——换个非推理模型，或关掉 thinking',
+        IntentOutputKind.noJson => '模型没有输出 JSON',
+        IntentOutputKind.badJson => '模型输出的 JSON 不合法',
+        IntentOutputKind.badGoal => '模型没给出可识别的 goal',
+      };
+    }
+    return '模型输出格式不对';
+  }
+
+  /// 局部放大重读（受限循环的唯一一步）。
+  ///
+  /// 只在「需要读板的目标 + 模型给出了目标区域」时触发，**硬上限 1 次额外往返**；
+  /// 修订结果不合法或失败时保留首版——重读是锦上添花，不能让首版变差。
+  Future<IntentPlan> _refineByZoom(
+    IntentPlan plan,
+    String text,
+    DoodleRouter router,
+    HttpIntentTransport transport,
+  ) async {
+    if (!shouldZoomReadback(plan)) return plan;
+    final t = plan.targets.first.rect!;
+    _setTrace('AI 放大重读中…（点此取消）', holdSeconds: 60);
+    CapturedBoard? zoomImg;
+    try {
+      zoomImg = await BoardCapture.captureRegion(_activeDoc, t.inflate(24))
+          .timeout(const Duration(seconds: 3));
+    } catch (_) {
+      return plan;
+    }
+    if (zoomImg == null) return plan;
+    try {
+      final zoomArea = t.inflate(24);
+      final zoomObs = BoardObservation.build(
+          doc: _activeDoc, area: zoomArea, image: zoomImg);
+      final refined = await transport.planFor(IntentRequest(
+        userText: text,
+        categories: router.catalog,
+        image: zoomImg,
+        bounds: zoomArea,
+        zoom: true,
+        structure: zoomObs.summary,
+      ));
+      if (validateIntentPlan(refined) != null) return plan;
+      return refined;
+    } on IntentCancelled {
+      rethrow;
+    } catch (e) {
+      debugPrint('[intent] 放大重读失败，保留首版：$e');
+      return plan;
+    }
+  }
+
+  /// AI 不可用时的本地兜底：**只有「画物体」有**。
+  ///
+  /// 猜到别的目标（续写/解答/纠错/强调/整理/写字）就明说需要模型——
+  /// 不许拿物体库去顶替，否则就是那句答非所问的「换个词试试」。
+  Future<IntentOutcome> _localOutcome(
+    String text,
+    DoodleRouter router,
+    DoodleLibrary lib, {
+    required String reason,
+  }) async {
+    final guess = localGoalGuess(text);
+    if (guess != null && !guess.hasLocalFallback) {
+      throw IntentNeedsModel(guess.label);
+    }
+    final raw = _localIntentPlan(text, router);
+    if (raw.actions.isEmpty) {
+      throw IntentNeedsModel(guess?.label ?? '这个需求');
+    }
+    // 本地兜底同样要避开已有笔迹（含上一轮 AI 的笔迹）。
+    final plan = _avoidExisting(raw);
+    final exec = await IntentExecutor.resolve(
+      plan: plan,
+      router: router,
+      library: lib,
+      seed: DoodleSeed.hash(text),
+    );
+    return IntentOutcome(
+      goal: IntentGoal.drawObject,
+      understanding: plan.understanding,
+      note: plan.note,
+      summary: exec.summary,
+      warnings: [...exec.warnings, 'AI 不可用：$reason'],
+      execution: exec,
+      fromLocal: true,
+    );
+  }
+
+  /// 本地兜底：把一句话按本地别名拆成多个物体，落在当前可见画布。
+  IntentPlan _localIntentPlan(String text, DoodleRouter router) {
+    final size = _traceContentBox();
+    final items = DoodleScenePlanner.plan(
+      query: text,
+      router: router,
+      box: ui.Rect.fromCenter(
+        center: _traceAnchor(),
+        width: size.width,
+        height: size.height,
+      ),
+      seed: DoodleSeed.hash(text),
+    );
+    if (items.isEmpty) {
+      return IntentPlan(
+        goal: IntentGoal.drawObject,
+        understanding: '没认出「$text」里可以画的物体',
+        note: '本地规则只认得 345 类手绘物体',
+        actions: const [],
+        warnings: const ['本地规则没命中；换个词（如「小猫和房子」）再试'],
+      );
+    }
+    return IntentPlan(
+      goal: IntentGoal.drawObject,
+      understanding: '按本地规则画：${items.map((e) => e.zh).join('、')}',
+      note: '本地规则排版（未经模型）',
+      actions: [
+        for (final it in items)
+          IntentAction(
+            kind: IntentKind.draw,
+            rect: it.rect,
+            category: it.name,
+          ),
+      ],
+    );
+  }
+
+  /// 已有笔迹的包围盒（**含 AI 自己上一轮的笔迹**），用于空位规划。
+  List<ui.Rect> _occupiedRects() {
+    final out = <ui.Rect>[];
+    for (final s in _activeDoc.strokes) {
+      if (s.style.eraser) continue;
+      out.add(BoardDocument.strokeBounds(s));
+    }
+    return out;
+  }
+
+  /// 可落笔的区域：当前可见画布（顶栏与工具坞之间）。
+  ui.Rect _placementArea() {
+    final size = _traceContentBox();
+    return ui.Rect.fromCenter(
+      center: _traceAnchor(),
+      width: size.width,
+      height: size.height,
+    );
+  }
+
+  /// 把「新内容」动作（写字/画物体）推到不压已有笔迹的空位。
+  ///
+  /// 装饰（框/下划线）与移动指向的是**用户已有内容**，绝不能挪；
+  /// 只有新画的东西才重排。放不下时告警，不静默叠。
+  IntentPlan _avoidExisting(IntentPlan plan) {
+    final idx = <int>[];
+    final desired = <ui.Rect>[];
+    for (var i = 0; i < plan.actions.length; i++) {
+      final a = plan.actions[i];
+      if ((a.kind == IntentKind.write || a.kind == IntentKind.draw) &&
+          a.rect != null) {
+        idx.add(i);
+        desired.add(a.rect!);
+      }
+    }
+    if (desired.isEmpty) return plan;
+    final res = IntentLayout.placeAll(
+      desired: desired,
+      area: _placementArea(),
+      occupied: _occupiedRects(),
+    );
+    final actions = [...plan.actions];
+    for (var k = 0; k < idx.length; k++) {
+      final a = actions[idx[k]];
+      actions[idx[k]] = IntentAction(
+        kind: a.kind,
+        rect: res.rects[k],
+        text: a.text,
+        category: a.category,
+        label: a.label,
+      );
+    }
+    final warnings = [...plan.warnings];
+    if (res.hasOverlap) {
+      warnings.add('空位不足：有 ${res.overlapCount} 处会压到已有笔迹');
+    }
+    return plan.copyWith(actions: actions, warnings: warnings.take(6).toList());
+  }
+
+  /// 落笔：移动 → 装饰 → 内容笔画；整组登记为一次可撤销的 AI 编辑。
+  Future<int> _commitIntent(IntentOutcome outcome) async {
+    if (_intentWriting) return 0;
+    _intentWriting = true;
+    try {
+      final doc = _activeDoc;
+      final exec = outcome.execution;
+      final boardBefore = doc.contentBounds;
+      final record = BoardTransform.applyMoves(doc, exec.transform);
+      final decorations = BoardTransform.decorationsFor(doc, exec.transform,
+          boardBounds: boardBefore);
+      final specs = [...exec.strokes, ...decorations];
+      if (specs.isEmpty && record.oldPoints.isEmpty) return 0;
+      final added = await _writeIntentStrokes(specs);
+      record.addedDecorations.addAll(added);
+      _setTrace(null);
+      // 停笔也要有明确收尾：已写的那部分仍是一次可撤销的 AI 编辑。
+      _ai.adoptEdit(
+        doc,
+        record,
+        note: _intentCancelRequested
+            ? '已停笔：写入 ${added.length} 笔（可撤销）'
+            : outcome.statusText,
+      );
+      HapticFeedback.selectionClick();
+      return added.length;
+    } finally {
+      _intentWriting = false;
+    }
+  }
+
+  /// 逐笔写入（可取消、不抢笔、带进度），返回实际提交的笔画。
+  Future<List<Stroke>> _writeIntentStrokes(List<AiStrokeSpec> specs) async {
+    final doc = _activeDoc;
+    final out = <Stroke>[];
+    if (specs.isEmpty) return out;
+    final strokeScale = loadStrokeScale();
+    final total = specs.length;
+    var written = 0;
+    if (_mode == StudioMode.paged) _engines[_page].beginImport();
+    try {
+      for (final spec in specs) {
+        if (_intentCancelRequested) break; // 用户喊停：立刻收笔
+        // 用户正执笔 → 让笔，最多等 ~8 秒。
+        var waited = 0;
+        while (doc.hasActive && waited < 200) {
+          await Future<void>.delayed(const Duration(milliseconds: 40));
+          waited++;
+        }
+        final style = StrokeStyle(
+            color: spec.color, size: spec.size * strokeScale, streamline: 0.25);
+        final pres = spec.pressures;
+        doc.beginStroke(
+            spec.points.first, pres != null ? pres.first : 0.5, style,
+            simulatedPressure: false, author: StrokeAuthor.ai);
+        for (var j = 1; j < spec.points.length; j++) {
+          doc.extendStroke(spec.points[j], pres != null ? pres[j] : 0.5);
+        }
+        final committed = doc.endStroke();
+        if (committed != null) out.add(committed);
+        written++;
+        if (written % 8 == 0 || written == total) {
+          _setTrace('AI 落笔中 $written/$total 笔…', holdSeconds: 30);
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 8));
+      }
+    } finally {
+      if (_mode == StudioMode.paged) _engines[_page].endImport();
+    }
+    _setTrace(_intentCancelRequested
+        ? '已停笔：写入 ${out.length}/$total 笔'
+        : 'AI 已落笔 ${out.length} 笔');
+    return out;
+  }
+
+  // ================= AI 助理（工具坞下方独立操作区） =================
+
+  static const _aiColor = Color(0xFF9FD8E8);
 
   /// 跑一次整板任务：真实 AI 已配置则走模型，否则离线演示。
   Future<void> _runAiTask(AiTask task) async {
     if (_ai.busy) return;
-    setState(() => _aiMenuOpen = false);
-    _overlay.poke();
+    setState(() {
+      _aiMenuOpen = false;
+      _trayOpen = false;
+    });
     final cfg = AiConfig.load();
-    final transport =
-        cfg != null && cfg.isUsable ? HttpAiTransport(cfg) : null;
+    final transport = cfg != null && cfg.isUsable ? HttpAiTransport(cfg) : null;
     await _ai.runTask(_activeDoc, task, transport: transport);
   }
 
@@ -1493,154 +2165,97 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     _ai.undoAi();
   }
 
-  /// 双指轻点：AI 菜单开着先收起；否则呼出/隐藏工具。
-  void _onTwoFingerTapAction() {
-    if (_aiMenuOpen) {
-      setState(() => _aiMenuOpen = false);
-      return;
-    }
-    _overlay.toggle();
-  }
-
-  // ================= AI 助理浮钮（左下角 + 手势助手） =================
-
-  static const _aiColor = Color(0xFF9FD8E8);
-
-  Widget _aiAssistant(double safeBottom) {
-    // 同时监听 AI 状态与工具浮层：浮层出现时浮钮上移，避免压住粉笔盒。
-    return ListenableBuilder(
-      listenable: Listenable.merge([_ai, _overlay]),
-      builder: (_, __) {
-        final busy = _ai.busy;
-        return Positioned(
-          left: 14,
-          bottom: 20 + safeBottom + (_overlay.visible ? 98 : 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (_aiMenuOpen && !busy) ...[
-                _aiMenu(),
-                const SizedBox(height: 10),
-              ],
-              _aiFab(busy: busy),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  /// 按钮指针生命周期：按下武装手势助手（无限画布单指平移），
+  /// AI 按钮指针生命周期：按下武装手势助手（无限画布单指平移），
   /// 期间画布实际被拖过（onAssistConsumed）→ 抬指不算点击、不弹菜单。
-  void _onFabPointerDown(PointerDownEvent _) {
+  void _onAiPressStart() {
     if (_mode != StudioMode.infinite) return;
     _assistConsumed = false;
     _assistPan.value = true;
   }
 
-  void _onFabPointerUp(PointerEvent _) => _assistPan.value = false;
+  void _onAiPressEnd() => _assistPan.value = false;
 
   void _onFabTap() {
     if (_assistConsumed) {
       _assistConsumed = false; // 刚才是按住拖画布，不是点击
       return;
     }
-    setState(() => _aiMenuOpen = !_aiMenuOpen);
-  }
-
-  Widget _aiFab({required bool busy}) {
-    final icon = _aiMenuOpen ? CupertinoIcons.xmark : CupertinoIcons.sparkles;
-    return Listener(
-      onPointerDown: _onFabPointerDown,
-      onPointerUp: _onFabPointerUp,
-      onPointerCancel: _onFabPointerUp,
-      child: GestureDetector(
-        key: const Key('ai-fab'),
-        behavior: HitTestBehavior.opaque,
-        onTap: busy ? null : _onFabTap,
-        child: Container(
-          width: 50,
-          height: 50,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: const Color(0xF0202A24),
-            border: Border.all(
-              color: busy ? const Color(0xCC9FD8E8) : const Color(0x669FD8E8),
-              width: 1.4,
-            ),
-            boxShadow: const [
-              BoxShadow(
-                  color: Color(0x66000000), blurRadius: 14, offset: Offset(0, 4)),
-            ],
-          ),
-          alignment: Alignment.center,
-          child: busy
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(
-                      strokeWidth: 2, color: _aiColor),
-                )
-              : Icon(icon, size: 22, color: _aiColor),
-        ),
-      ),
-    );
+    setState(() {
+      _aiMenuOpen = !_aiMenuOpen;
+      if (_aiMenuOpen) _trayOpen = false;
+    });
   }
 
   Widget _aiMenu() {
     final real = AiConfig.load()?.isUsable ?? false;
-    return Container(
-      width: 208,
-      padding: const EdgeInsets.all(6),
-      decoration: BoxDecoration(
-        color: const Color(0xF5232D27),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0x339FD8E8)),
-        boxShadow: const [
-          BoxShadow(
-              color: Color(0x73000000), blurRadius: 18, offset: Offset(0, 6)),
-        ],
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(10, 4, 10, 6),
-            child: Row(
-              children: [
-                const Text('AI 助理',
-                    style: TextStyle(
-                        color: _aiColor,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600)),
-                const Spacer(),
-                Text(real ? '已连接模型' : '离线演示',
-                    style: const TextStyle(
-                        color: Colors.white38, fontSize: 10)),
-              ],
-            ),
+    return Listener(
+      // 非模态菜单：空白处也必须挡住画布落笔。
+      behavior: HitTestBehavior.opaque,
+      // 菜单项用 InkWell，需要 Material 祖先；根是 CupertinoApp（无 Material），
+      // 不包一层的话 debug 下三项都会构建失败。
+      child: Material(
+        type: MaterialType.transparency,
+        child: Container(
+          width: 216,
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            color: const Color(0xFF26362B),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0x4D9FD8E8)),
+            boxShadow: const [
+              BoxShadow(
+                  color: Color(0x8C000000),
+                  blurRadius: 20,
+                  offset: Offset(0, 8)),
+            ],
           ),
-          _aiMenuItem(
-            icon: CupertinoIcons.square_grid_2x2,
-            title: '粗稿整理',
-            subtitle: '归拢分区 · 拉开间距',
-            onTap: () => _runAiTask(AiTask.organize),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 4, 10, 6),
+                child: Row(
+                  children: [
+                    const Text('AI 助理',
+                        style: TextStyle(
+                            color: _aiColor,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600)),
+                    const Spacer(),
+                    Text(real ? '已连接模型' : '离线演示',
+                        style: const TextStyle(
+                            color: Colors.white38, fontSize: 10)),
+                  ],
+                ),
+              ),
+              _aiMenuItem(
+                icon: CupertinoIcons.square_grid_2x2,
+                title: '粗稿整理',
+                subtitle: '归拢分区 · 拉开间距',
+                onTap: () => _runAiTask(AiTask.organize),
+              ),
+              _aiMenuItem(
+                icon: CupertinoIcons.paintbrush,
+                title: '粗稿美化',
+                subtitle: '框出重点 · 强调结论',
+                onTap: () => _runAiTask(AiTask.beautify),
+              ),
+              _aiMenuItem(
+                icon: CupertinoIcons.text_bubble,
+                title: '说一句话',
+                subtitle: real ? 'AI 接过画笔 · 写字/画图' : '需先配置视觉模型',
+                onTap: _openIntentSheet,
+              ),
+              if (_ai.canUndoAi)
+                _aiMenuItem(
+                  icon: CupertinoIcons.arrow_uturn_left,
+                  title: '撤销 AI 修改',
+                  subtitle: '恢复上一轮改动',
+                  onTap: _undoAiEdit,
+                ),
+            ],
           ),
-          _aiMenuItem(
-            icon: CupertinoIcons.paintbrush,
-            title: '粗稿美化',
-            subtitle: '框出重点 · 强调结论',
-            onTap: () => _runAiTask(AiTask.beautify),
-          ),
-          if (_ai.canUndoAi)
-            _aiMenuItem(
-              icon: CupertinoIcons.arrow_uturn_left,
-              title: '撤销 AI 修改',
-              subtitle: '恢复上一轮改动',
-              onTap: _undoAiEdit,
-            ),
-        ],
+        ),
       ),
     );
   }
@@ -1666,8 +2281,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(title,
-                      style: const TextStyle(
-                          color: Colors.white, fontSize: 13.5)),
+                      style:
+                          const TextStyle(color: Colors.white, fontSize: 13.5)),
                   Text(subtitle,
                       style: const TextStyle(
                           color: Colors.white38, fontSize: 10.5)),
@@ -1701,220 +2316,277 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         : InfiniteView(
             engine: _infinite,
             style: _style,
-            onTwoFingerTap: _onTwoFingerTapAction,
             assistPan: _assistPan,
             onAssistConsumed: () => _assistConsumed = true,
           );
 
+    final statusTop = _focusMode ? _safeTop + 8 : _topInset + 6;
+
     return Container(
-      color: const Color(0xFF1B2620),
-      child: Listener(
-        // 外层监听：任何指针活动（书写 / 点工具按钮）都推迟工具淡出。
-        // surface 手势机在它内部、工具浮层也在它内部——按钮点击不会进书写状态机
-        //（surface 的 Listener 只包 surface 自身），poke 则全树生效。
-        behavior: HitTestBehavior.translucent,
-        onPointerDown: (_) => _overlay.poke(),
-        onPointerMove: (_) => _overlay.poke(),
-        onPointerUp: (_) => _overlay.poke(),
-        onPointerCancel: (_) => _overlay.poke(),
-        child: Stack(
-          children: [
-            surface,
-            // 工具浮层：顶部菜单栏 + 粉笔盒（双指轻点呼出，5 秒无操作淡出）
-            ListenableBuilder(
-              listenable: _overlay,
-              builder: (_, __) {
-                final visible = _overlay.visible;
-                return Stack(
-                  children: [
-                    Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      child: SafeArea(
-                        bottom: false,
-                        minimum: const EdgeInsets.only(top: 8),
-                        child: _fade(
-                          key: const Key('ui-fade-top'),
-                          visible: visible,
-                          child: TopBar(
-                            mode: _mode,
-                            onModeChanged: _switchMode,
-                            onProjects: _openProjects,
-                            onUndo: _undo,
-                            onClear: _confirmClear,
-                            onShare: _shareAction,
-                            // 基准仅 web/调试构建可见（发布版收起来让位分享）
-                            onBench:
-                                kIsWeb || kDebugMode ? _runBench : null,
-                            onSettings: _openSettings,
-                          ),
+      color: ChalkColors.board,
+      child: Stack(
+        children: [
+          surface,
+          // 浮层（粉笔盒 / AI 菜单）打开时，点画布任意处收起。
+          // 放在顶栏与工具坞之下，所以它们仍然可点。
+          if (!_focusMode && (_trayOpen || (_aiMenuOpen && !_ai.busy)))
+            Positioned.fill(
+              child: GestureDetector(
+                key: const Key('floating-scrim'),
+                behavior: HitTestBehavior.opaque,
+                onTap: _dismissFloating,
+              ),
+            ),
+          if (!_focusMode) _topBarArea(),
+          if (!_focusMode) _studioDock(),
+          if (!_focusMode) _chalkTrayPopup(),
+          if (!_focusMode && _aiMenuOpen && !_ai.busy)
+            Positioned(
+              right: 24,
+              bottom: _bottomInset + 6,
+              child: _aiMenu(),
+            ),
+          if (_focusMode) _focusHandle(),
+          Positioned(top: statusTop, left: 0, right: 0, child: _hintChip()),
+          ListenableBuilder(
+            listenable: _ai,
+            builder: (_, __) {
+              final ph = _ai.phase;
+              final n = _ai.note;
+              if (ph == AiPhase.idle && n == null) {
+                return const SizedBox.shrink();
+              }
+              return Positioned(
+                top: statusTop,
+                left: 0,
+                right: 0,
+                child: IgnorePointer(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 340),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: Colors.black87,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0x559FD8E8)),
+                        ),
+                        child: Text(
+                          ph == AiPhase.thinking
+                              ? 'AI 思考中…'
+                              : ph == AiPhase.writing
+                                  ? 'AI 书写中…'
+                                  : (n ?? 'AI 完成'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              color: Color(0xFF9FD8E8), fontSize: 12),
                         ),
                       ),
                     ),
-                    Positioned(
-                      bottom: 0,
-                      left: 0,
-                      right: 0,
-                      child: SafeArea(
-                        top: false,
-                        minimum: const EdgeInsets.only(bottom: 6),
-                        child: _fade(
-                          key: const Key('ui-fade-tray'),
-                          visible: visible,
-                          child: ListenableBuilder(
-                            listenable: _ai,
-                            builder: (_, __) => ListenableBuilder(
-                              listenable: _infinite,
-                              builder: (_, ___) => ChalkTray(
-                                mode: _mode,
-                                tool: _tool,
-                                chalks: _chalkPresets,
-                                activeChalk: _chalk,
-                                boardCount: _engines.length,
-                                currentPage: _page,
-                                zoomPercent: _infinite.zoomPercent,
-                                onZoomFit: _infinite.zoomToFit,
-                                onPickChalk: (i) {
-                                  HapticFeedback.selectionClick();
-                                  setState(() {
-                                    _chalk = i;
-                                    _tool = Tool.chalk;
-                                  });
-                                },
-                                onToggleEraser: () {
-                                  HapticFeedback.selectionClick();
-                                  setState(() => _tool =
-                                      _tool == Tool.eraser ? Tool.chalk : Tool.eraser);
-                                },
-                                onAddBoard: _addBoard,
-                                onJumpBoard: _jumpBoard,
-                                onImportImage: _importImage,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                );
-              },
+                  ),
+                ),
+              );
+            },
+          ),
+          if (_benchRunning || _bench != null)
+            Positioned(
+                top: statusTop, left: 14, right: 90, child: _benchPanel()),
+        ],
+      ),
+    );
+  }
+
+  /// 顶栏是一块漂浮的深色板岩：与画布同色系、带细边和阴影，
+  /// 不再是一条通栏渐变。它只负责导航与文档层。
+  Widget _topBarArea() {
+    return Positioned(
+      top: _safeTop + 6,
+      left: 16,
+      right: 16,
+      child: ListenableBuilder(
+        listenable: _infinite,
+        builder: (_, __) => Listener(
+          behavior: HitTestBehavior.opaque,
+          child: Container(
+            height: 56,
+            decoration: BoxDecoration(
+              color: const Color(0xF2161F1A),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0x1FF6F1E4)),
+              boxShadow: const [
+                BoxShadow(
+                    color: Color(0x40000000),
+                    blurRadius: 18,
+                    offset: Offset(0, 6)),
+              ],
             ),
-            // AI 助理浮钮（左下角，常驻；菜单向上弹出；按住=手势助手）
-            _aiAssistant(MediaQuery.paddingOf(context).bottom),
-            // 状态浮层（不随工具淡出；工具可见时下移避让）
-            ListenableBuilder(
-              listenable: _overlay,
-              builder: (_, __) {
-                final top = _overlay.visible ? 64.0 : 14.0;
-                return Stack(
-                  children: [
-                    Positioned(top: top, left: 0, right: 0, child: _hintChip()),
-                    ListenableBuilder(
-                      listenable: _ai,
-                      builder: (_, __) {
-                        final ph = _ai.phase;
-                        final n = _ai.note;
-                        if (ph == AiPhase.idle && n == null) {
-                          return const SizedBox.shrink();
-                        }
-                        return Positioned(
-                          top: top,
-                          left: 0,
-                          right: 0,
-                          child: IgnorePointer(
-                            child: Center(
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 340),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 16, vertical: 8),
-                                  decoration: BoxDecoration(
-                                    color: Colors.black87,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                        color: const Color(0x559FD8E8)),
-                                  ),
-                                  child: Text(
-                                    ph == AiPhase.thinking
-                                        ? 'AI 思考中…'
-                                        : ph == AiPhase.writing
-                                            ? 'AI 书写中…'
-                                            : (n ?? 'AI 完成'),
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(
-                                        color: Color(0xFF9FD8E8), fontSize: 12),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                    if (_benchRunning || _bench != null)
-                      Positioned(
-                          top: top, left: 14, right: 90, child: _benchPanel()),
-                  ],
-                );
-              },
+            child: TopBar(
+              title: _projectTitle,
+              subtitle: _mode == StudioMode.paged
+                  ? '第 ${_page + 1} 块 · 共 ${_engines.length} 块'
+                  : '无限画布 · ${_infinite.zoomPercent}%',
+              onCabinet: _openProjects,
+              onTitleTap: _openBoardSheet,
+              onMore: _openMoreSheet,
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _fade({required Key key, required bool visible, required Widget child}) {
-    return AnimatedOpacity(
-      key: key,
-      duration: visible
-          ? const Duration(milliseconds: 150)
-          : const Duration(milliseconds: 260),
-      curve: Curves.easeOut,
-      opacity: visible ? 1.0 : 0.0,
-      child: IgnorePointer(ignoring: !visible, child: child),
+  /// 紧凑工具坞：56pt，只留当前粉笔 / 板擦 / 撤销 / AI。
+  /// 板号、缩放、模式全部收进顶栏标题 sheet，七支粉笔按需展开。
+  Widget _studioDock() {
+    return Positioned(
+      left: 24,
+      right: 24,
+      bottom: _safeBottom + 8,
+      child: ListenableBuilder(
+        listenable: _ai,
+        builder: (_, __) => CompactDock(
+          tool: _tool,
+          chalks: _chalkPresets,
+          activeChalk: _chalk,
+          trayOpen: _trayOpen,
+          aiBusy: _ai.busy,
+          aiMenuOpen: _aiMenuOpen,
+          onOpenTray: _toggleTray,
+          onToggleEraser: _toggleEraser,
+          onUndo: _undo,
+          onAi: _onFabTap,
+          onFocus: _enterFocus,
+          onAiPressStart: _onAiPressStart,
+          onAiPressEnd: _onAiPressEnd,
+        ),
+      ),
+    );
+  }
+
+  /// 按需粉笔盒：紧贴工具坞上方浮出，选完自动收起。
+  Widget _chalkTrayPopup() {
+    return Positioned(
+      left: 16,
+      right: 16,
+      bottom: _safeBottom + 8 + CompactDock.height + 8,
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 220),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        transitionBuilder: (child, anim) => FadeTransition(
+          opacity: anim,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0, 0.18),
+              end: Offset.zero,
+            ).animate(anim),
+            child: child,
+          ),
+        ),
+        child: _trayOpen
+            ? ChalkTray(
+                key: const ValueKey('chalk-tray'),
+                tool: _tool,
+                chalks: _chalkPresets,
+                activeChalk: _chalk,
+                onPickChalk: _pickChalk,
+              )
+            : const SizedBox.shrink(key: ValueKey('chalk-tray-closed')),
+      ),
+    );
+  }
+
+  /// 专注模式的唯一常驻件：一个 30pt 的小把手，点它恢复顶栏与工具坞。
+  /// 不自动隐藏、不用计时器——退出必须由用户显式触发。
+  Widget _focusHandle() {
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: _safeBottom + 10,
+      child: Center(
+        child: Semantics(
+          button: true,
+          label: '退出专注模式，显示顶栏和工具坞',
+          child: GestureDetector(
+            key: const Key('focus-exit'),
+            behavior: HitTestBehavior.opaque,
+            onTap: _exitFocus,
+            child: SizedBox(
+              height: 44,
+              child: Center(
+                child: Container(
+                  height: 30,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xB3161F1A),
+                    borderRadius: BorderRadius.circular(15),
+                    border: Border.all(color: const Color(0x24F6F1E4)),
+                    boxShadow: const [
+                      BoxShadow(
+                          color: Color(0x3D000000),
+                          blurRadius: 10,
+                          offset: Offset(0, 3)),
+                    ],
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(CupertinoIcons.chevron_up,
+                          size: 12, color: ChalkColors.muted),
+                      SizedBox(width: 5),
+                      Text('专注',
+                          style: TextStyle(
+                              color: ChalkColors.muted,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              letterSpacing: 0.3)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
   Widget _hintChip() {
-    // 描摹状态：显眼大卡片（顶部居中，青边框，仿 AI note 样式）
+    // 描摹/任务状态：顶部居中，青边框；没有状态时不占位。
     final ts = _traceStatus;
-    if (ts != null) {
-      return IgnorePointer(
-        child: Center(
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-            decoration: BoxDecoration(
-              color: Colors.black87,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFF9FD8E8), width: 1.5),
-              boxShadow: const [
-                BoxShadow(color: Color(0x66000000), blurRadius: 14),
-              ],
-            ),
-            child: Text(ts,
-                style: const TextStyle(color: Colors.white, fontSize: 14.5)),
-          ),
+    if (ts == null) return const SizedBox.shrink();
+    // AI 规划/落笔中：状态条可点 = 取消/停笔（弹窗已关闭，没有别的入口）。
+    if (_intentPlanning || _intentWriting) {
+      return Center(
+        child: GestureDetector(
+          key: const Key('intent-cancel'),
+          behavior: HitTestBehavior.opaque,
+          onTap: _cancelIntent,
+          child: _chipBody(ts),
         ),
       );
     }
     return IgnorePointer(
       child: Center(
-        child: AnimatedOpacity(
-          duration: const Duration(milliseconds: 400),
-          opacity: _hintVisible ? 1.0 : 0.0,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-            decoration: BoxDecoration(
-              color: Colors.black54,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Text(_hintText,
-                style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
-          ),
-        ),
+        child: _chipBody(ts),
       ),
+    );
+  }
+
+  Widget _chipBody(String ts) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+      decoration: BoxDecoration(
+        color: Colors.black87,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFF9FD8E8), width: 1.5),
+        boxShadow: const [
+          BoxShadow(color: Color(0x66000000), blurRadius: 14),
+        ],
+      ),
+      child:
+          Text(ts, style: const TextStyle(color: Colors.white, fontSize: 14.5)),
     );
   }
 

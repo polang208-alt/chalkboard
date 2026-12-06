@@ -1,0 +1,13 @@
+Hershey Simplex single-stroke glyph data (lib/trace/latin_strokes.dart)
+
+Source: hersheytextjs (https://github.com/techninja/hersheytextjs)
+Font set: futural ("Sans 1-stroke")
+License: MIT (Copyright (c) 2014 James T)
+Underlying Hershey vector font data is public domain (A. V. Hershey).
+
+Modifications: only ASCII 33..126 are included; advance widths and path
+strings are embedded in Dart. Coordinates are normalized from the original
+21-unit cap-height grid (y down, baseline 22) to an em box (y up, baseline 0,
+cap height 0.70 em) for the canvas renderer.
+
+The MIT license text is included in assets/hershey/LICENSE-MIT.txt.

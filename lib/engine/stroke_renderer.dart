@@ -48,7 +48,7 @@ class StrokeRenderer {
       // 单点（点一下）：画个粉笔点。
       final p = stroke.points.first;
       final r = style.size * 0.38;
-      canvas.drawCircle(p.pos, r, ui.Paint()..color = style.color.withAlpha(150));
+      canvas.drawCircle(p.pos, r, ui.Paint()..color = style.color.withAlpha(205));
       canvas.drawCircle(
         p.pos,
         r,
@@ -71,7 +71,7 @@ class StrokeRenderer {
     final path = outlineToPath(outline);
 
     // 第一遍：半透明实心底（覆盖度）
-    canvas.drawPath(path, ui.Paint()..color = style.color.withAlpha(140));
+    canvas.drawPath(path, ui.Paint()..color = style.color.withAlpha(205));
     // 第二遍：颗粒 shader（粉笔的"沙感"）
     canvas.drawPath(
       path,

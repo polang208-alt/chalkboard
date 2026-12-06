@@ -40,6 +40,7 @@ class ProjectSession {
   DateTime? _firstDirty;
   bool _dirty = false;
   bool _disposed = false;
+  bool _infiniteMode = false;
   Future<void> _flushChain = Future<void>.value();
 
   List<BoardDocument> _boards = const [];
@@ -56,6 +57,7 @@ class ProjectSession {
     BoardDocument? infinite,
     CanvasCamera? camera,
     int page = 0,
+    bool infiniteMode = false,
   }) {
     for (final d in _followed()) {
       d.removeListener(_onDocChange);
@@ -64,6 +66,7 @@ class ProjectSession {
     _infiniteDoc = infinite;
     _camera = camera;
     _page = page;
+    _infiniteMode = infiniteMode;
     for (final d in _followed()) {
       d.addListener(_onDocChange);
     }
@@ -83,6 +86,13 @@ class ProjectSession {
     _markDirty();
   }
 
+  /// 模式是文档语义：切换后写入当前项目，下次打开回到同一模式。
+  void onModeChanged(bool infiniteMode) {
+    if (_infiniteMode == infiniteMode) return;
+    _infiniteMode = infiniteMode;
+    _markDirty();
+  }
+
   void _markDirty() {
     if (_disposed) return;
     _dirty = true;
@@ -91,8 +101,8 @@ class ProjectSession {
     _timer?.cancel();
     // 持续书写不断重置去抖，会无限推迟保存——超 maxWait 强制落盘。
     final elapsed = now.difference(_firstDirty!);
-    _timer = Timer(
-        elapsed >= maxWait ? Duration.zero : autosaveDelay, _fireFlush);
+    _timer =
+        Timer(elapsed >= maxWait ? Duration.zero : autosaveDelay, _fireFlush);
   }
 
   void _fireFlush() {
@@ -140,17 +150,30 @@ class ProjectSession {
 
   /// 新建项目（boardCount 块空板）并落盘；不切换——调用方拿到记录后
   /// 自行恢复（与 bootstrap 首建共用一条路径）。
-  Future<ProjectRecord?> createProject(String name, {int boardCount = 5}) async {
+  Future<ProjectRecord?> createProject(String name,
+      {int boardCount = 5, bool infiniteMode = false}) async {
     try {
       final m = await repo.create(name);
       final rec = (await repo.load(m.id)).copyWith(
-          boards: [for (var i = 0; i < boardCount; i++) const BoardData([])]);
+          boards: [for (var i = 0; i < boardCount; i++) const BoardData([])],
+          infiniteMode: infiniteMode);
       await repo.save(rec);
       return rec;
     } catch (e) {
       debugPrint('[session] 创建项目失败: $e');
       return null;
     }
+  }
+
+  /// 把刚创建的项目设为当前项目（不重新读取正文）。
+  /// createProject 本身保持“只创建不切换”的契约；UI 创建后显式 adopt。
+  void adopt(ProjectRecord rec) {
+    currentId = rec.meta.id;
+    meta = rec.meta;
+    _dirty = false;
+    _firstDirty = null;
+    _timer?.cancel();
+    kv.write(_lastIdKey, currentId!);
   }
 
   /// 切换项目：flush 当前 → 载入目标。失败（不存在/损坏）返回 null 且
@@ -197,6 +220,7 @@ class ProjectSession {
               _camera?.pan ?? ui.Offset.zero,
               _camera?.scale ?? 1.0,
             ),
+      infiniteMode: _infiniteMode,
     );
   }
 

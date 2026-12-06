@@ -14,13 +14,23 @@ class RemovedStroke {
 /// 撤销栈的操作记录：提交一笔，或一次局部擦除（若干单元，含原下标与保留段）。
 class _UndoOp {
   final Stroke? committed;
+  final List<Stroke>? batch;
   final List<_EraseUnit> units;
   _UndoOp.commit(Stroke s)
       : committed = s,
+        batch = null,
+        units = const [];
+
+  /// 一次性导入（涂鸦 / 描摹）：整组笔画作为一个撤销单元。
+  _UndoOp.batch(List<Stroke> s)
+      : committed = null,
+        batch = s,
         units = const [];
 
   /// 局部擦除：碰到的原笔 → 拆成保留段（parts 为空 = 整条被擦）。
-  _UndoOp.erase2(this.units) : committed = null;
+  _UndoOp.erase2(this.units)
+      : committed = null,
+        batch = null;
 }
 
 /// 一次局部擦除单元：原笔画 + 它当时在文档里的下标 + 替换它的保留段。
@@ -57,8 +67,11 @@ class BoardDocument extends ChangeNotifier {
       onStrokesTransformed;
   void Function()? onCleared;
 
-  /// 撤销操作栈（提交 / 擦除两类操作，LIFO）。
+  /// 撤销操作栈（提交 / 擦除 / 批量导入三类操作，LIFO）。
   final List<_UndoOp> _ops = [];
+
+  /// 非 null 时表示正在批量导入；期间提交的笔画会合成一个撤销单元。
+  List<Stroke>? _batchStrokes;
 
   final Map<String, Set<Stroke>> _grid = {};
   final Map<Stroke, List<String>> _cellsOf = {};
@@ -77,8 +90,8 @@ class BoardDocument extends ChangeNotifier {
     required bool simulatedPressure,
     StrokeAuthor author = StrokeAuthor.human,
   }) {
-    active = Stroke(style, <StrokePoint>[StrokePoint(p, pressure)],
-        simulatedPressure,
+    active = Stroke(
+        style, <StrokePoint>[StrokePoint(p, pressure)], simulatedPressure,
         author: author);
     activeLen = 0;
     if (style.eraser) eraserCursor = p;
@@ -112,7 +125,12 @@ class BoardDocument extends ChangeNotifier {
 
     strokes.add(a);
     _register(a);
-    _ops.add(_UndoOp.commit(a));
+    final batch = _batchStrokes;
+    if (batch != null) {
+      batch.add(a);
+    } else {
+      _ops.add(_UndoOp.commit(a));
+    }
     onStrokeCommitted?.call(a);
     notifyListeners();
     return a;
@@ -124,6 +142,23 @@ class BoardDocument extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 把接下来提交的若干笔画合并成一个撤销单元。
+  /// 与引擎层 beginImport/endImport 配对使用，调用方必须 try/finally 收口。
+  void beginBatch() {
+    _batchStrokes = <Stroke>[];
+  }
+
+  void endBatch() {
+    final b = _batchStrokes;
+    _batchStrokes = null;
+    if (b == null || b.isEmpty) return;
+    if (b.length == 1) {
+      _ops.add(_UndoOp.commit(b.first));
+    } else {
+      _ops.add(_UndoOp.batch(b));
+    }
+  }
+
   /// 撤销上一步操作。
   ///
   /// 上一步是提交 → 移除该笔（返回 RemovedStroke）；
@@ -131,6 +166,22 @@ class BoardDocument extends ChangeNotifier {
   RemovedStroke? removeLast() {
     if (_ops.isEmpty) return null;
     final op = _ops.removeLast();
+    final batch = op.batch;
+    if (batch != null) {
+      final removed = <Stroke>[];
+      final cells = <String>[];
+      for (final s in batch.reversed) {
+        final i = strokes.lastIndexOf(s);
+        if (i < 0) continue;
+        strokes.removeAt(i);
+        cells.addAll(_unregister(s));
+        removed.add(s);
+      }
+      if (removed.isEmpty) return null;
+      onStrokesRemoved?.call(removed);
+      notifyListeners();
+      return RemovedStroke(removed.first, cells);
+    }
     final committed = op.committed;
     if (committed != null) {
       final i = strokes.lastIndexOf(committed);
@@ -184,6 +235,7 @@ class BoardDocument extends ChangeNotifier {
     _grid.clear();
     _cellsOf.clear();
     _ops.clear();
+    _batchStrokes = null;
     onCleared?.call();
     notifyListeners();
     return old;
@@ -203,6 +255,7 @@ class BoardDocument extends ChangeNotifier {
     _grid.clear();
     _cellsOf.clear();
     _ops.clear();
+    _batchStrokes = null;
     for (final s in list) {
       strokes.add(s);
       _register(s);
@@ -308,9 +361,7 @@ class BoardDocument extends ChangeNotifier {
     final b = contentBounds;
     return <String, dynamic>{
       'count': strokes.length,
-      'bounds': b == null
-          ? null
-          : [b.left, b.top, b.width, b.height],
+      'bounds': b == null ? null : [b.left, b.top, b.width, b.height],
       'strokes': <Map<String, dynamic>>[
         for (final s in strokes.take(maxStrokes))
           <String, dynamic>{

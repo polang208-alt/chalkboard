@@ -1,0 +1,194 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:chalkboard_mvp/ui/home.dart';
+import 'package:chalkboard_mvp/ui/studio_mode.dart';
+
+Future<void> _pumpHome(WidgetTester tester) async {
+  // 模式会持久化；每个用例从板组开始，避免被上一个用例切到无限画布影响。
+  saveStudioMode(StudioMode.paged);
+  tester.view.physicalSize = const Size(390, 844);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(const CupertinoApp(home: ChalkboardHome()));
+  await tester.pump();
+  // 启动后有一个 600ms 的 web 自动化延时；先让它跑完，避免测试收尾时报 pending timer。
+  await tester.pump(const Duration(milliseconds: 700));
+}
+
+void main() {
+  group('A · 紧凑工具坞', () {
+    testWidgets('首帧只有一条工具坞；粉笔盒按需展开；板号在顶栏', (tester) async {
+      await _pumpHome(tester);
+
+      expect(find.byKey(const Key('dock-chalk')), findsOneWidget);
+      expect(find.text('白 · 中'), findsOneWidget);
+      expect(find.textContaining('第 1 块'), findsOneWidget);
+      expect(find.byKey(const Key('ai-fab')), findsOneWidget);
+      // 七支粉笔默认收起，画布保持干净。
+      expect(find.byKey(const Key('chalk-1')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('dock-chalk')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('chalk-1')), findsOneWidget);
+      final size = tester.getSize(find.byKey(const Key('chalk-1')));
+      expect(size.width, greaterThanOrEqualTo(44));
+      expect(size.height, greaterThanOrEqualTo(44));
+
+      // 点画布空白收起粉笔盒。
+      await tester.tapAt(const Offset(195, 300));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('chalk-1')), findsNothing);
+    });
+
+    testWidgets('选粉笔：自动收起，工具坞标签更新', (tester) async {
+      await _pumpHome(tester);
+
+      await tester.tap(find.byKey(const Key('dock-chalk')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('chalk-2')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('白 · 粗'), findsOneWidget);
+      expect(find.byKey(const Key('chalk-2')), findsNothing); // 选完即收起
+    });
+
+    testWidgets('板擦是独立工具，再点回到原粉笔', (tester) async {
+      await _pumpHome(tester);
+
+      await tester.tap(find.byKey(const Key('eraser')));
+      await tester.pump();
+      expect(find.text('板擦'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('eraser')));
+      await tester.pump();
+      expect(find.text('白 · 中'), findsOneWidget);
+    });
+  });
+
+  group('A · 显式专注', () {
+    testWidgets('进入专注隐藏顶栏与工具坞，只留恢复把手；不会自动退出', (tester) async {
+      await _pumpHome(tester);
+
+      // 先展开粉笔盒，确认进入专注会把它一起收起。
+      await tester.tap(find.byKey(const Key('dock-chalk')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('chalk-1')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('focus-enter')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('top-title')), findsNothing);
+      expect(find.byKey(const Key('dock-chalk')), findsNothing);
+      expect(find.byKey(const Key('chalk-1')), findsNothing);
+      expect(find.byKey(const Key('focus-exit')), findsOneWidget);
+
+      // 无计时器：放 10 秒也不会自动恢复界面。
+      await tester.pump(const Duration(seconds: 10));
+      expect(find.byKey(const Key('focus-exit')), findsOneWidget);
+      expect(find.byKey(const Key('top-title')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('focus-exit')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('top-title')), findsOneWidget);
+      expect(find.byKey(const Key('dock-chalk')), findsOneWidget);
+      expect(find.byKey(const Key('focus-exit')), findsNothing);
+    });
+
+    testWidgets('专注中仍可书写和翻板', (tester) async {
+      await _pumpHome(tester);
+      await tester.tap(find.byKey(const Key('focus-enter')));
+      await tester.pumpAndSettle();
+
+      final g = await tester.startGesture(const Offset(195, 300));
+      await g.moveBy(const Offset(60, 24));
+      await g.up();
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+
+      final g1 = await tester.startGesture(const Offset(140, 300));
+      final g2 = await tester.startGesture(const Offset(220, 340));
+      await tester.pump(const Duration(milliseconds: 40));
+      await g1.moveBy(const Offset(-90, 0));
+      await g2.moveBy(const Offset(-90, 0));
+      await tester.pump(const Duration(milliseconds: 40));
+      await g1.up();
+      await g2.up();
+      await tester.pumpAndSettle();
+
+      // 翻板成功（顶栏虽隐藏，仍在后台跟踪页码）。
+      await tester.tap(find.byKey(const Key('focus-exit')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('第 2 块'), findsOneWidget);
+    });
+  });
+
+  group('A · 板与模式', () {
+    testWidgets('顶栏标题打开 sheet，可切到无限画布', (tester) async {
+      await _pumpHome(tester);
+
+      await tester.tap(find.byKey(const Key('top-title')));
+      await tester.pumpAndSettle();
+      expect(find.text('黑板与模式'), findsOneWidget);
+      expect(find.text('板组'), findsOneWidget);
+
+      await tester.tap(find.text('无限画布').first);
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('%'), findsWidgets);
+      expect(find.byKey(const Key('dock-chalk')), findsOneWidget);
+    });
+
+    testWidgets('双指横拖仍然翻板（没有破坏原有导航）', (tester) async {
+      await _pumpHome(tester);
+
+      final g1 = await tester.startGesture(const Offset(140, 300));
+      final g2 = await tester.startGesture(const Offset(220, 340));
+      await tester.pump(const Duration(milliseconds: 40));
+      await g1.moveBy(const Offset(-90, 0));
+      await g2.moveBy(const Offset(-90, 0));
+      await tester.pump(const Duration(milliseconds: 40));
+      await g1.up();
+      await g2.up();
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('第 2 块'), findsOneWidget);
+    });
+  });
+
+  group('A · 更多菜单', () {
+    testWidgets('文档动作收进更多；清空在同一 sheet 内二次确认', (tester) async {
+      await _pumpHome(tester);
+
+      // 先画一笔，清空才会出现。
+      final g = await tester.startGesture(const Offset(195, 300));
+      await g.moveBy(const Offset(40, 10));
+      await g.up();
+      await tester.pump();
+
+      await tester.tap(find.byKey(const Key('top-more')));
+      await tester.pumpAndSettle();
+      expect(find.text('分享当前板'), findsOneWidget);
+      expect(find.text('照片描摹'), findsOneWidget);
+      expect(find.text('设置'), findsOneWidget);
+      expect(find.text('清空当前板'), findsOneWidget);
+
+      await tester.tap(find.text('清空当前板'));
+      await tester.pumpAndSettle();
+      expect(find.text('清空第 1 块黑板？'), findsOneWidget);
+      expect(find.text('取消'), findsOneWidget);
+
+      await tester.tap(find.text('清空当前板'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+      expect(tester.takeException(), isNull);
+      expect(find.text('清空第 1 块黑板？'), findsNothing);
+    });
+
+    testWidgets('标题打开同一个板与模式 sheet', (tester) async {
+      await _pumpHome(tester);
+      await tester.tap(find.byKey(const Key('top-title')));
+      await tester.pumpAndSettle();
+      expect(find.text('黑板与模式'), findsOneWidget);
+    });
+  });
+}

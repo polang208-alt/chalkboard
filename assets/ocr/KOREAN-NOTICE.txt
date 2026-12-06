@@ -1,0 +1,12 @@
+Korean OCR recognition model (assets/ocr/ppocr_v5_korean_rec.onnx)
+and dictionary (assets/ocr/ppocr_v5_korean_keys.txt)
+
+Source: PaddleOCR PP-OCRv5 multilingual Korean recognition model
+(https://github.com/PaddlePaddle/PaddleOCR), Apache License 2.0.
+ONNX conversion: RapidOCR model repository
+(https://huggingface.co/dev4fromrds/rapidocr).
+Dictionary: ppocr/utils/dict/ppocrv5_korean_dict.txt (11945 characters),
+with '<blank>' prepended and ' ' appended to match the 11947 output classes.
+
+The model runs fully on-device via flutter_onnxruntime; no network request
+is made for Korean transcription.

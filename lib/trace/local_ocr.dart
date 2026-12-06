@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert' show LineSplitter;
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -9,6 +10,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_onnxruntime/flutter_onnxruntime.dart' as ort;
 
 import 'ocr_boxes.dart';
+import 'ocr_language.dart';
 
 /// 本地 OCR（PP-OCRv6 small det + rec，flutter_onnxruntime 原生推理）：
 /// 照片 → 行检测（DBNet）→ 逐行裁剪 → 识别（CTC）→ [OcrLine]。
@@ -27,26 +29,33 @@ class LocalOcr {
   static const _detAsset = 'assets/ocr/ppocr_v6_det.onnx';
   static const _recAsset = 'assets/ocr/ppocr_v6_rec.onnx';
   static const _keysAsset = 'assets/ocr/ppocr_v6_keys.txt';
+  static const _koRecAsset = 'assets/ocr/ppocr_v5_korean_rec.onnx';
+  static const _koKeysAsset = 'assets/ocr/ppocr_v5_korean_keys.txt';
 
   final _ort = ort.OnnxRuntime();
   ort.OrtSession? _det;
   ort.OrtSession? _rec;
+  ort.OrtSession? _recKo;
   List<String>? _charset; // [blank, ...18709 字符] = 18710 类（模型输出维度）
+  List<String>? _charsetKo; // [blank, ...11945, ' '] = 11947 类
+  ort.OrtSession? _activeRec;
+  List<String>? _activeCharset;
   bool? _failed;
   bool _busy = false;
 
   /// [rgba]/[w]/[h] 为主图（≤1600，誊写流程的反相/原图均可）。
   /// 返回行列表（坐标在输入图坐标系）；失败/不可用返回 null。
-  Future<List<OcrLine>?> recognize(Uint8List rgba, int w, int h) async {
+  Future<List<OcrLine>?> recognize(Uint8List rgba, int w, int h,
+      {OcrLanguage lang = OcrLanguage.general}) async {
     if (kIsWeb || _failed == true || _busy) return null;
     _busy = true;
     try {
-      await _ensureLoaded();
+      await _ensureLoaded(lang);
       final boxes = await _detectLines(rgba, w, h);
       if (boxes.isEmpty) return const [];
       final lines = <OcrLine>[];
       for (final b in boxes) {
-        final (text, score) = await _recognizeBox(rgba, w, h, b);
+        final (text, score) = await _recognizeBox(rgba, w, h, b, lang);
         if (text.trim().isEmpty) continue;
         lines.add(OcrLine(
           ui.Rect.fromLTRB(b.$1, b.$2, b.$3, b.$4),
@@ -67,7 +76,7 @@ class LocalOcr {
     }
   }
 
-  Future<void> _ensureLoaded() async {
+  Future<void> _ensureLoaded(OcrLanguage lang) async {
     // 与 LocalOnnx 同口径：限制推理线程数降低 arena 内存峰值，避免
     // iOS 上 det+rec 双会话叠加触发 jetsam（闪退）。
     final opts = ort.OrtSessionOptions(
@@ -75,7 +84,23 @@ class LocalOcr {
       interOpNumThreads: 1,
     );
     _det ??= await _ort.createSessionFromAsset(_detAsset, options: opts);
+    if (lang == OcrLanguage.korean) {
+      _recKo ??= await _ort.createSessionFromAsset(_koRecAsset, options: opts);
+      _activeRec = _recKo;
+      if (_charsetKo == null) {
+        final s = await rootBundle.loadString(_koKeysAsset);
+        final parts = const LineSplitter()
+            .convert(s)
+            .where((e) => e.isNotEmpty)
+            .toList();
+        // PP-OCRv5 多语言字典：11945 字 + blank + space = 11947 类。
+        _charsetKo = ['<blank>', ...parts, ' '];
+      }
+      _activeCharset = _charsetKo;
+      return;
+    }
     _rec ??= await _ort.createSessionFromAsset(_recAsset, options: opts);
+    _activeRec = _rec;
     if (_charset == null) {
       final s = await rootBundle.loadString(_keysAsset);
       final parts = s.split('\n').map((e) => e.endsWith('\r') ? e.substring(0, e.length - 1) : e).toList();
@@ -83,6 +108,7 @@ class LocalOcr {
       if (parts.isNotEmpty && parts.last.isEmpty) parts.removeLast();
       _charset = ['<blank>', ...parts];
     }
+    _activeCharset = _charset;
   }
 
   // ---------------- 检测（DBNet） ----------------
@@ -225,7 +251,11 @@ class LocalOcr {
   // ---------------- 识别（CTC） ----------------
 
   Future<(String, double)> _recognizeBox(
-      Uint8List rgba, int w, int h, (double, double, double, double) b) async {
+      Uint8List rgba,
+      int w,
+      int h,
+      (double, double, double, double) b,
+      OcrLanguage lang) async {
     final (x0, y0, x1, y1) = b;
     final cw = (x1 - x0).round(), ch = (y1 - y0).round();
     if (cw < 2 || ch < 2) return ('', 0.0);
@@ -247,25 +277,28 @@ class LocalOcr {
       }
     }
     final input = await ort.OrtValue.fromList(x, [1, 3, 48, imgW]);
-    final outputs = await _rec!
-        .run({_rec!.inputNames.first: input})
+    final rec = _activeRec ?? _rec!;
+    final outputs = await rec
+        .run({rec.inputNames.first: input})
         .timeout(const Duration(seconds: 30));
     final out = outputs.values.first;
     final shape = out.shape; // [1, T, C]（C 应等于 charset 长度 = 18710）
     final flat = await out.asFlattenedList();
     // 类数兑底从 charset 派生（此前硬编码 6625 是 v3 残留，仅 shape
     // 异常时才走到）；t 的兑底依赖 classes，先算 classes。
-    final classes =
-        shape.length >= 3 ? shape[2] : (_charset?.length ?? 18710);
+    final classes = shape.length >= 3
+        ? shape[2]
+        : (_activeCharset?.length ?? 18710);
     final t =
         shape.length >= 2 ? shape[1] : flat.length ~/ math.max(1, classes);
-    return _ctcDecode(flat, t, classes);
+    return _ctcDecode(flat, t, classes, _activeCharset);
   }
 
   /// CTC 贪心解码：argmax → 跳过 blank(0) 与连续重复 → 字符集查表。
   @visibleForTesting
-  (String, double) ctcDecode(List<dynamic> flat, int t, int classes) {
-    final charset = _charset;
+  (String, double) ctcDecode(List<dynamic> flat, int t, int classes,
+      [List<String>? charset]) {
+    charset ??= _charset;
     if (charset == null) return ('', 0);
     final text = StringBuffer();
     var confSum = 0.0;
@@ -292,13 +325,17 @@ class LocalOcr {
     return (text.toString(), confN == 0 ? 0 : confSum / confN);
   }
 
-  (String, double) _ctcDecode(List<dynamic> flat, int t, int classes) {
-    return ctcDecode(flat, t, classes);
+  (String, double) _ctcDecode(List<dynamic> flat, int t, int classes,
+      [List<String>? charset]) {
+    return ctcDecode(flat, t, classes, charset);
   }
 
   /// 测试注入：直接设定字符集（避开 asset 加载）。
   @visibleForTesting
-  void debugSetCharset(List<String> cs) => _charset = cs;
+  void debugSetCharset(List<String> cs) {
+    _charset = cs;
+    _activeCharset = cs;
+  }
 
   /// 测试入口：DB 后处理（阈值→膨胀→连通域→分数→unclip→映射）。
   @visibleForTesting

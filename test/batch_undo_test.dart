@@ -1,0 +1,65 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:chalkboard_mvp/document/board_document.dart';
+import 'package:chalkboard_mvp/engine/stroke.dart';
+
+void main() {
+  StrokeStyle style =
+      const StrokeStyle(color: ui.Color(0xFFFFFFFF), size: 3, streamline: 0.25);
+
+  BoardDocument docWith({required int strokes, required bool batched}) {
+    final d = BoardDocument();
+    if (batched) d.beginBatch();
+    for (var i = 0; i < strokes; i++) {
+      d.beginStroke(ui.Offset(i * 10.0, 100), 0.5, style,
+          simulatedPressure: false, author: StrokeAuthor.ai);
+      d.extendStroke(ui.Offset(i * 10.0 + 5, 120), 0.5);
+      d.endStroke();
+    }
+    if (batched) d.endBatch();
+    return d;
+  }
+
+  test('批量导入：一次撤销移除整组，而不是逐笔', () {
+    final d = docWith(strokes: 8, batched: true);
+    expect(d.strokes.length, 8);
+    final r = d.removeLast();
+    expect(r, isNotNull);
+    expect(d.strokes.length, 0);
+    expect(d.removeLast(), isNull);
+  });
+
+  test('非批量：仍保持逐笔撤销（旧行为不变）', () {
+    final d = docWith(strokes: 8, batched: false);
+    expect(d.removeLast(), isNotNull);
+    expect(d.strokes.length, 7);
+  });
+
+  test('批量导入前后还有用户自己的笔画时，撤销不误伤', () {
+    final d = BoardDocument();
+    d.beginStroke(const ui.Offset(0, 0), 0.5, style, simulatedPressure: false);
+    d.extendStroke(const ui.Offset(5, 5), 0.5);
+    d.endStroke();
+    d.beginBatch();
+    for (var i = 0; i < 3; i++) {
+      d.beginStroke(ui.Offset(i * 10.0, 100), 0.5, style,
+          simulatedPressure: false, author: StrokeAuthor.ai);
+      d.extendStroke(ui.Offset(i * 10.0 + 5, 120), 0.5);
+      d.endStroke();
+    }
+    d.endBatch();
+    expect(d.strokes.length, 4);
+    expect(d.removeLast(), isNotNull);
+    expect(d.strokes.length, 1); // 只剩用户那一笔
+    expect(d.removeLast(), isNotNull);
+    expect(d.strokes.length, 0);
+  });
+
+  test('空批量不留撤销项', () {
+    final d = BoardDocument();
+    d.beginBatch();
+    d.endBatch();
+    expect(d.removeLast(), isNull);
+  });
+}

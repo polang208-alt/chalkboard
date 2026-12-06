@@ -1,0 +1,282 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:chalkboard_mvp/ai/board_capture.dart';
+import 'package:chalkboard_mvp/ai/intent_plan.dart';
+
+void main() {
+  const img = CapturedBoard(
+    base64Png: '',
+    worldRect: ui.Rect.fromLTWH(100, 200, 400, 800),
+    pxW: 200,
+    pxH: 400,
+  );
+
+  IntentPlan parse(String raw, {CapturedBoard? image}) =>
+      parseIntentPlan(raw, image);
+
+  group('parseIntentPlan 语义动作', () {
+    test('write / draw 解析出区域与内容', () {
+      final p = parse('{"goal":"write_text","understanding":"u","note":"n",'
+          '"actions":['
+          '{"type":"write","text":"你好","rect":[10,20,100,40]},'
+          '{"type":"draw","category":"cat","rect":[0,0,50,50]}]}');
+      expect(p.goal, IntentGoal.writeText);
+      expect(p.actions.length, 2);
+      expect(p.actions[0].kind, IntentKind.write);
+      expect(p.actions[0].text, '你好');
+      expect(p.actions[0].rect, const ui.Rect.fromLTWH(10, 20, 100, 40));
+      expect(p.actions[1].kind, IntentKind.draw);
+      expect(p.actions[1].category, 'cat');
+      expect(p.warnings, isEmpty);
+    });
+
+    test('装饰/移动沿用既有语义字段', () {
+      final p = parse('{"goal":"reorganize","actions":['
+          '{"type":"box","around":[1,2,30,40],"label":"重点"},'
+          '{"type":"underline","around":[1,2,30,10]},'
+          '{"type":"arrow","from":[0,0],"to":[50,50]},'
+          '{"type":"divide","at":120},'
+          '{"type":"move","from":[0,0,40,40],"to":[80,80]}]}');
+      expect(p.actions.map((a) => a.kind), [
+        IntentKind.box,
+        IntentKind.underline,
+        IntentKind.arrow,
+        IntentKind.divide,
+        IntentKind.move,
+      ]);
+      expect(p.actions.first.label, '重点');
+    });
+
+    test('缺 goal 或 goal 不认识 → 抛 FormatException（整份拒绝）', () {
+      expect(() => parse('{"actions":[]}'), throwsFormatException);
+      expect(() => parse('{"goal":"teleport","actions":[]}'),
+          throwsFormatException);
+    });
+
+    test('readback / targets / question 被解析', () {
+      final p = parse('{"goal":"continue_work",'
+          '"readback":"10 + 3 = ?",'
+          '"targets":[{"rect":[0,0,100,50],"note":"这道算式"}],'
+          '"question":"",'
+          '"actions":[{"type":"write","text":"13","rect":[0,60,60,40]}]}');
+      expect(p.goal, IntentGoal.continueWork);
+      expect(p.readback, '10 + 3 = ?');
+      expect(p.targets.single.note, '这道算式');
+      expect(p.targets.single.rect, const ui.Rect.fromLTWH(0, 0, 100, 50));
+      expect(p.question, isNull);
+    });
+
+    test('带截图时像素坐标映射回世界坐标（含 targets）', () {
+      final p = parse(
+          '{"goal":"draw_object","targets":[{"rect":[0,0,100,200]}],'
+          '"actions":[{"type":"draw","category":"cat","rect":[0,0,100,200]}]}',
+          image: img);
+      expect(p.actions.first.rect, const ui.Rect.fromLTRB(100, 200, 300, 600));
+      expect(p.targets.single.rect, const ui.Rect.fromLTRB(100, 200, 300, 600));
+    });
+
+    test('未知类型不报错但进 warnings（不静默丢）', () {
+      final p = parse(
+          '{"goal":"draw_object","actions":[{"type":"teleport","rect":[0,0,10,10]}]}');
+      expect(p.actions, isEmpty);
+      expect(p.warnings.any((w) => w.contains('teleport')), isTrue);
+    });
+
+    test('缺文本/缺类别/缺区域 → 跳过并告警', () {
+      final p = parse('{"goal":"write_text","actions":['
+          '{"type":"write","rect":[0,0,50,50]},'
+          '{"type":"draw","rect":[0,0,50,50]},'
+          '{"type":"write","text":"x"}]}');
+      expect(p.actions, isEmpty);
+      expect(p.warnings.length, 3);
+    });
+
+    test('动作数与单段字数有上限', () {
+      final many = [
+        for (var i = 0; i < 12; i++)
+          '{"type":"draw","category":"cat","rect":[0,0,50,50]}',
+      ].join(',');
+      final p = parse('{"goal":"draw_object","actions":[$many]}');
+      expect(p.actions.length, kMaxIntentActions);
+      expect(p.warnings.any((w) => w.contains('超过')), isTrue);
+
+      final long = 'x' * (kMaxWriteChars + 20);
+      final q = parse('{"goal":"write_text","actions":[{"type":"write",'
+          '"text":"$long","rect":[0,0,200,60]}]}');
+      expect(q.actions.first.text!.length, kMaxWriteChars);
+      expect(q.warnings.any((w) => w.contains('截断')), isTrue);
+    });
+
+    test('缺 actions 数组抛 FormatException', () {
+      expect(() => parse('{"goal":"draw_object"}'), throwsFormatException);
+    });
+
+    test('格式失败分型：没 JSON / JSON 坏 / goal 不认识', () {
+      expect(
+          () => parse('不好意思我不太明白'),
+          throwsA(isA<IntentOutputError>()
+              .having((e) => e.kind, 'kind', IntentOutputKind.noJson)));
+      expect(
+          () => parse('{"goal": draw_object, "actions": []}'),
+          throwsA(isA<IntentOutputError>()
+              .having((e) => e.kind, 'kind', IntentOutputKind.badJson)));
+      expect(
+          () => parse('{"goal":"teleport","actions":[]}'),
+          throwsA(isA<IntentOutputError>()
+              .having((e) => e.kind, 'kind', IntentOutputKind.badGoal)));
+    });
+
+    test('常见 JSON 坏味道本地修复：尾随逗号 / 中文引号', () {
+      final p = parse('{\u201cgoal\u201d:\u201cdraw_object\u201d,'
+          '\u201cactions\u201d:[{\u201ctype\u201d:\u201cdraw\u201d,'
+          '\u201ccategory\u201d:\u201ccat\u201d,\u201crect\u201d:[0,0,50,50],},],}');
+      expect(p.goal, IntentGoal.drawObject);
+      expect(p.actions.single.category, 'cat');
+    });
+
+    test('understanding 缺失时有人话兜底', () {
+      final p = parse('{"goal":"unclear","actions":[]}');
+      expect(p.understanding, isNotEmpty);
+      expect(p.note, isNotEmpty);
+    });
+  });
+
+  group('validateIntentPlan 一致性闸门', () {
+    IntentPlan plan(IntentGoal goal, List<IntentAction> actions,
+            {String? readback}) =>
+        IntentPlan(
+          goal: goal,
+          understanding: 'u',
+          note: 'n',
+          actions: actions,
+          readback: readback,
+        );
+
+    final write = const IntentAction(
+        kind: IntentKind.write,
+        text: 'x',
+        rect: ui.Rect.fromLTWH(0, 0, 100, 40));
+    final draw = const IntentAction(
+        kind: IntentKind.draw,
+        category: 'cat',
+        rect: ui.Rect.fromLTWH(0, 0, 100, 100));
+
+    test('goal 与动作匹配 → 通过', () {
+      expect(validateIntentPlan(plan(IntentGoal.writeText, [write])), isNull);
+      expect(validateIntentPlan(plan(IntentGoal.drawObject, [draw])), isNull);
+    });
+
+    test('goal 与动作不匹配 → 拒绝', () {
+      expect(validateIntentPlan(plan(IntentGoal.writeText, [draw])), isNotNull);
+      expect(
+          validateIntentPlan(plan(IntentGoal.drawObject, [write])), isNotNull);
+      expect(validateIntentPlan(plan(IntentGoal.emphasize, [draw])), isNotNull);
+    });
+
+    test('读板类目标必须带 readback', () {
+      for (final g in [
+        IntentGoal.continueWork,
+        IntentGoal.answer,
+        IntentGoal.correct,
+      ]) {
+        expect(validateIntentPlan(plan(g, [write])), isNotNull,
+            reason: '${g.name} 缺 readback 应被拒');
+        expect(validateIntentPlan(plan(g, [write], readback: '10+3')), isNull);
+      }
+    });
+
+    test('unclear 不许带动作；没动作也拒（除 unclear）', () {
+      expect(validateIntentPlan(plan(IntentGoal.unclear, const [])), isNull);
+      expect(validateIntentPlan(plan(IntentGoal.unclear, [draw])), isNotNull);
+      expect(
+          validateIntentPlan(plan(IntentGoal.drawObject, const [])), isNotNull);
+    });
+  });
+
+  group('localGoalGuess 本地粗分类', () {
+    test('认得各类目标', () {
+      expect(localGoalGuess('把这段续写下去'), IntentGoal.continueWork);
+      expect(localGoalGuess('这道题怎么算'), IntentGoal.answer);
+      expect(localGoalGuess('帮我把重点框出来'), IntentGoal.emphasize);
+      expect(localGoalGuess('整理一下排版'), IntentGoal.reorganize);
+      expect(localGoalGuess('画只小猫'), IntentGoal.drawObject);
+      expect(localGoalGuess('写一句总结'), IntentGoal.writeText);
+    });
+
+    test('只有「画物体」有本地兜底', () {
+      expect(IntentGoal.drawObject.hasLocalFallback, isTrue);
+      for (final g in IntentGoal.values) {
+        if (g != IntentGoal.drawObject) {
+          expect(g.hasLocalFallback, isFalse, reason: g.name);
+        }
+      }
+    });
+
+    test('认不出就返回 null（由调用方决定）', () {
+      expect(localGoalGuess('小猫和房子'), isNull);
+      expect(localGoalGuess(''), isNull);
+    });
+  });
+
+  group('shouldZoomReadback 受限循环判定', () {
+    IntentPlan plan(IntentGoal goal, {List<IntentTarget> targets = const []}) =>
+        IntentPlan(
+          goal: goal,
+          understanding: 'u',
+          note: 'n',
+          actions: const [],
+          targets: targets,
+        );
+
+    test('读板类目标 + 有区域 → 该重读', () {
+      const t = IntentTarget(rect: ui.Rect.fromLTWH(0, 0, 100, 50));
+      expect(shouldZoomReadback(plan(IntentGoal.continueWork, targets: [t])),
+          isTrue);
+      expect(shouldZoomReadback(plan(IntentGoal.answer, targets: [t])), isTrue);
+      expect(
+          shouldZoomReadback(plan(IntentGoal.correct, targets: [t])), isTrue);
+    });
+
+    test('不需要读板 / 没有区域 / 区域过小 → 不重读', () {
+      const t = IntentTarget(rect: ui.Rect.fromLTWH(0, 0, 100, 50));
+      expect(shouldZoomReadback(plan(IntentGoal.drawObject, targets: [t])),
+          isFalse);
+      expect(shouldZoomReadback(plan(IntentGoal.continueWork)), isFalse);
+      expect(
+          shouldZoomReadback(plan(IntentGoal.continueWork, targets: const [
+            IntentTarget(rect: ui.Rect.fromLTWH(0, 0, 4, 4)),
+          ])),
+          isFalse);
+    });
+  });
+
+  group('intentSystemPrompt', () {
+    test('goal-first：先讲目标与 readback 规则，并含类别清单', () {
+      final s = intentSystemPrompt(
+        userText: '画只猫',
+        categories: const [('cat', '猫'), ('house', '房子')],
+        img: img,
+      );
+      expect(s.contains('cat(猫)'), isTrue);
+      expect(s.contains('continue_work'), isTrue);
+      expect(s.contains('readback'), isTrue);
+      expect(s.contains('绝不输出 strokes/points'), isTrue);
+      // 单轮消歧：除读不清板面外不许反问；数学子集要在提示里讲清。
+      expect(s.contains('不要为了谨慎而反问'), isTrue);
+      expect(s.contains(r'\frac'), isTrue);
+      expect(s.contains('读不清板面'), isTrue);
+      expect(s.contains('画只猫'), isTrue);
+    });
+
+    test('放大重读模式有额外说明', () {
+      final s = intentSystemPrompt(
+        userText: 'x',
+        categories: const [],
+        img: img,
+        zoom: true,
+      );
+      expect(s.contains('局部放大重读'), isTrue);
+    });
+  });
+}

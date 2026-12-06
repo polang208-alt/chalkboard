@@ -1,0 +1,188 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:ui' show Rect;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:chalkboard_mvp/ai/ai_config.dart';
+import 'package:chalkboard_mvp/ai/board_capture.dart';
+import 'package:chalkboard_mvp/ai/http_ai_transport.dart' show AiHttpException;
+import 'package:chalkboard_mvp/ai/intent_plan.dart';
+import 'package:chalkboard_mvp/ai/intent_transport.dart';
+
+/// 假上游：记录请求，按脚本返回或挂起。
+class _FakeClient extends http.BaseClient {
+  _FakeClient(this.onSend);
+  final Future<http.StreamedResponse> Function(http.BaseRequest) onSend;
+  final List<http.BaseRequest> sent = [];
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    sent.add(request);
+    return onSend(request);
+  }
+}
+
+http.StreamedResponse _json(String body, {int status = 200}) =>
+    http.StreamedResponse(
+      Stream.value(utf8.encode(body)),
+      status,
+      headers: {'content-type': 'application/json'},
+    );
+
+void main() {
+  const cfg =
+      AiConfig(endpoint: 'https://example.test/v1', apiKey: 'k', model: 'm');
+  const req = IntentRequest(
+    userText: '画只猫',
+    categories: [('cat', '猫')],
+  );
+
+  test('成功：解析模型 JSON 为意图计划', () async {
+    late Map<String, dynamic> body;
+    final t = HttpIntentTransport(cfg,
+        clientFactory: () => _FakeClient((r) async {
+              body =
+                  jsonDecode((r as http.Request).body) as Map<String, dynamic>;
+              return _json(jsonEncode({
+                'choices': [
+                  {
+                    'message': {
+                      'content':
+                          '{"goal":"draw_object","understanding":"画猫","actions":[{"type":"draw","category":"cat","rect":[0,0,50,50]}],"note":"n"}'
+                    }
+                  }
+                ]
+              }));
+            }));
+    final plan = await t.planFor(req);
+    expect(plan.actions.single.kind, IntentKind.draw);
+    expect(body['model'], 'm');
+    final msgs = body['messages'] as List;
+    expect((msgs.first as Map)['role'], 'system');
+    expect(
+        (msgs.first as Map)['content'].toString().contains('cat(猫)'), isTrue);
+  });
+
+  test('带截图时 user content 含 image_url', () {
+    final body = buildIntentBody(
+        cfg,
+        const IntentRequest(
+          userText: 'x',
+          categories: [('cat', '猫')],
+          image: CapturedBoard(
+              base64Png: 'AAA',
+              worldRect: Rect.fromLTWH(0, 0, 10, 10),
+              pxW: 10,
+              pxH: 10),
+        ));
+    final content = (body['messages'] as List)[1]['content'] as List;
+    expect(content.any((p) => (p as Map)['type'] == 'image_url'), isTrue);
+  });
+
+  test('放大重读请求：提示与 user 文本都说明是局部放大', () {
+    final body = buildIntentBody(
+        cfg,
+        const IntentRequest(
+          userText: '把这段续写下去',
+          categories: [('cat', '猫')],
+          image: CapturedBoard(
+              base64Png: 'AAA',
+              worldRect: Rect.fromLTWH(0, 0, 10, 10),
+              pxW: 10,
+              pxH: 10),
+          zoom: true,
+        ));
+    final sys = (body['messages'] as List)[0]['content'] as String;
+    final user = (body['messages'] as List)[1]['content'] as List;
+    expect(sys.contains('局部放大重读'), isTrue);
+    expect((user[0] as Map)['text'].toString().contains('局部放大'), isTrue);
+  });
+
+  test('默认带 response_format=json_object；jsonMode=false 时不带', () {
+    final on = buildIntentBody(cfg, req);
+    expect((on['response_format'] as Map)['type'], 'json_object');
+    final off = buildIntentBody(cfg, req, jsonMode: false);
+    expect(off.containsKey('response_format'), isFalse);
+  });
+
+  test('端点拒绝 response_format（400）→ 去掉后重试一次，仍失败则抛', () async {
+    var calls = 0;
+    final t = HttpIntentTransport(cfg,
+        clientFactory: () => _FakeClient((r) async {
+              calls++;
+              final body =
+                  jsonDecode((r as http.Request).body) as Map<String, dynamic>;
+              if (body.containsKey('response_format')) {
+                return _json('bad', status: 400);
+              }
+              return _json(jsonEncode({
+                'choices': [
+                  {
+                    'message': {
+                      'content':
+                          '{"goal":"draw_object","actions":[{"type":"draw","category":"cat","rect":[0,0,50,50]}]}'
+                    }
+                  }
+                ]
+              }));
+            }));
+    final plan = await t.planFor(req);
+    expect(calls, 2);
+    expect(plan.actions.single.kind, IntentKind.draw);
+  });
+
+  test('重述模式在 user 文本里明确「只输出 JSON」', () {
+    final body = buildIntentBody(cfg, req.copyWith(repair: true));
+    final user = (body['messages'] as List)[1]['content'];
+    final text =
+        user is List ? (user[0] as Map)['text'] as String : user as String;
+    expect(text.contains('不是 JSON 对象'), isTrue);
+  });
+
+  test('模型只返回推理内容 → reasoningOnly（能被单独识别）', () async {
+    final t = HttpIntentTransport(cfg,
+        clientFactory: () => _FakeClient((_) async {
+              return _json(jsonEncode({
+                'choices': [
+                  {
+                    'message': {
+                      'content': '',
+                      'reasoning_content': '用户在让我续写，我应该先算 10^22…',
+                    }
+                  }
+                ]
+              }));
+            }));
+    await expectLater(
+        t.planFor(req),
+        throwsA(isA<IntentOutputError>()
+            .having((e) => e.kind, 'kind', IntentOutputKind.reasoningOnly)));
+  });
+
+  test('非 200 → AiHttpException（调用方据此落本地，不重试远程）', () async {
+    final t = HttpIntentTransport(cfg,
+        clientFactory: () =>
+            _FakeClient((_) async => _json('boom', status: 500)));
+    await expectLater(t.planFor(req), throwsA(isA<AiHttpException>()));
+  });
+
+  test('取消：进行中的请求抛 IntentCancelled', () async {
+    final gate = Completer<void>();
+    final t = HttpIntentTransport(cfg,
+        clientFactory: () => _FakeClient((_) async {
+              await gate.future;
+              return _json('{}');
+            }));
+    final fut = t.planFor(req);
+    await Future<void>.delayed(Duration.zero);
+    t.cancel();
+    gate.complete();
+    await expectLater(fut, throwsA(isA<IntentCancelled>()));
+  });
+
+  test('端点只在用户配置后使用：无默认端点', () {
+    expect(
+        const AiConfig(endpoint: '', apiKey: '', model: '').isUsable, isFalse);
+  });
+}

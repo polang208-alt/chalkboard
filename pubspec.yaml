@@ -28,6 +28,7 @@ dependencies:
   # 全平台 ONNX 推理（Android/iOS/桌面/web）：本地墨迹分割。
   # 原生库在安装期从官方仓库拉取，无需手动维护 pod/gradle 依赖。
   flutter_onnxruntime: ^1.10.0
+  unorm_dart: ^0.3.4
 
 dev_dependencies:
   flutter_test:
@@ -38,11 +39,16 @@ flutter:
   uses-material-design: true
 
   # 字体不打包：誊写已不依赖任何字体（汉字=笔画中线 medians.bin，
-  # 标点/数字=自绘粉笔笔画）。assets/hanzi 三个文件随包。
+  # 标点/数字=自绘粉笔笔画，拉丁字母=内嵌 Hershey 单线数据）。
   assets:
     - assets/hanzi/medians.bin
     - assets/hanzi/ARPHIC-1999.txt
     - assets/hanzi/NOTICE.txt
+    - assets/hershey/NOTICE.txt
+    - assets/hershey/LICENSE-MIT.txt
+    - assets/japanese/kanjivg_joyo.txt
+    - assets/japanese/NOTICE.txt
+    - assets/japanese/KANJIVG-CC-BY-SA-3.0.txt
     # 本地墨迹分割模型（INT8，24MB）：iOS 临摹应用内推理；
     # web 构建虽包含但不下载（仅 iOS 端 rootBundle 加载）。
     - assets/models/lshdib_int8.onnx
@@ -50,3 +56,15 @@ flutter:
     - assets/ocr/ppocr_v6_det.onnx
     - assets/ocr/ppocr_v6_rec.onnx
     - assets/ocr/ppocr_v6_keys.txt
+    # 韩文 OCR（PP-OCRv5 mobile rec，13MB）+ 字典；设置页切到韩文时加载
+    - assets/ocr/ppocr_v5_korean_rec.onnx
+    - assets/ocr/ppocr_v5_korean_keys.txt
+    - assets/ocr/KOREAN-NOTICE.txt
+    - assets/ocr/APACHE-2.0.txt
+    # 韩文笔画数据许可（hangul-writer MIT）
+    - assets/hangul/NOTICE.txt
+    - assets/hangul/LICENSE-MIT.txt
+    # Quick Draw 手绘物体库（345 类 / 27486 样本，CC BY 4.0）
+    - assets/doodles/library.bin
+    - assets/doodles/index.json
+    - assets/doodles/NOTICE.txt

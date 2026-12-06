@@ -1,0 +1,18 @@
+Japanese transcription data
+
+1) Kana (lib/trace/japanese_kana.dart)
+   Source: Hershey oriental single-line font, from
+   https://github.com/Kaloffl/Hershey-Unicode-Mapping (Unlicense / public domain).
+   Original Hershey glyph data: A. V. Hershey, public domain.
+   146 hiragana/katakana glyphs; small kana are derived by scaling the base glyph.
+
+2) Joyo kanji (assets/japanese/kanjivg_joyo.txt)
+   Source: KanjiVG, https://kanjivg.tagaini.net/
+   Copyright (C) 2009-2013 Ulrich Apel.
+   License: Creative Commons Attribution-ShareAlike 3.0 (CC BY-SA 3.0).
+   Full license text: assets/japanese/KANJIVG-CC-BY-SA-3.0.txt.
+
+   Modifications: extracted the 2136 Joyo kanji from the KanjiVG XML release;
+   kept stroke paths in their original order and normalized each character to
+   the 109-unit em box at render time. The extracted dataset is distributed
+   under the same CC BY-SA 3.0 license. This app is not endorsed by KanjiVG.

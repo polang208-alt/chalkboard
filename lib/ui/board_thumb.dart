@@ -16,15 +16,12 @@ class BoardThumb {
   static const int maxSide = 480;
   static const double pad = 24.0;
 
-  /// 与黑板底色一致的缩略图背景（比画布的 0xFF1B2620 略亮，
-  /// 在深色列表卡里能看出板的轮廓）。
-  static const ui.Color bg = ui.Color(0xFF26382F);
+  /// 与黑板底色一致（#1B2620），缩略图不会比画布更像一块浅色卡片。
+  static const ui.Color bg = ui.Color(0xFF1B2620);
 
   /// 渲染文档内容包围盒 → PNG。空文档返回 null（列表用占位图）。
   static Future<Uint8List?> render(BoardDocument doc,
-      {int maxSidePx = maxSide,
-      double padPx = pad,
-      ui.Color bgPx = bg}) async {
+      {int maxSidePx = maxSide, double padPx = pad, ui.Color bgPx = bg}) async {
     final region = doc.contentBounds;
     if (region == null || region.isEmpty) return null;
     final r = region.inflate(padPx);

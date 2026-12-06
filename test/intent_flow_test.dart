@@ -1,0 +1,194 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:chalkboard_mvp/ai/ai_config.dart';
+import 'package:chalkboard_mvp/document/board_document.dart';
+import 'package:chalkboard_mvp/ui/board_page.dart';
+import 'package:chalkboard_mvp/ui/home.dart';
+import 'package:chalkboard_mvp/ui/studio_mode.dart';
+
+void main() {
+  Future<void> boot(WidgetTester tester) async {
+    saveStudioMode(StudioMode.paged);
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const CupertinoApp(home: ChalkboardHome()));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 700));
+  }
+
+  BoardPage board(WidgetTester tester) =>
+      tester.widget<BoardPage>(find.byType(BoardPage).first);
+
+  /// 打开「说一句话」并提交；弹窗必须立刻关闭，之后由 AI 自己落笔。
+  Future<void> submit(WidgetTester tester, String text) async {
+    await tester.tap(find.byKey(const Key('ai-fab')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('说一句话'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('intent-input')), text);
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('intent-primary-交给 AI')));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> waitStrokes(WidgetTester tester, int from) async {
+    for (var i = 0; i < 80; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+      if (board(tester).engine.doc.strokes.length > from) break;
+    }
+    await tester.pump(const Duration(seconds: 2));
+  }
+
+  testWidgets('未配置模型：入口说明清楚，不出现输入框、不发任何请求', (tester) async {
+    AiConfig.save(const AiConfig(endpoint: '', apiKey: '', model: ''));
+    await boot(tester);
+    await tester.tap(find.byKey(const Key('ai-fab')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('说一句话'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('需要先在设置里配置视觉模型'), findsOneWidget);
+    expect(find.byKey(const Key('intent-secondary-去设置')), findsOneWidget);
+    expect(find.byKey(const Key('intent-input')), findsNothing);
+    expect(board(tester).engine.doc.strokes, isEmpty);
+  });
+
+  testWidgets('提交即关弹窗 → AI 落笔 → 状态条说明 → 一次撤销', (tester) async {
+    // 必然连不上的端点：验证失败链只落本地，且界面明示。
+    AiConfig.save(const AiConfig(
+        endpoint: 'http://127.0.0.1:9/v1', apiKey: '', model: 'm'));
+    await boot(tester);
+
+    final before = board(tester).engine.doc.strokes.length;
+    await submit(tester, '小猫和房子');
+
+    // 弹窗已关闭：输入框不在了，也没有「落笔」按钮。
+    expect(find.byKey(const Key('intent-input')), findsNothing);
+    expect(find.text('落笔'), findsNothing);
+
+    await waitStrokes(tester, before);
+    expect(board(tester).engine.doc.strokes.length, greaterThan(before));
+
+    // 状态条说明：必须明示是本地规则，且列出做了什么。
+    expect(find.textContaining('已改用本地规则'), findsOneWidget);
+    expect(find.textContaining('画：猫'), findsOneWidget);
+
+    // 整组 AI 编辑走同一撤销入口。
+    await tester.tap(find.byKey(const Key('ai-fab')));
+    await tester.pumpAndSettle();
+    expect(find.text('撤销 AI 修改'), findsOneWidget);
+    await tester.tap(find.text('撤销 AI 修改'));
+    await tester.pumpAndSettle();
+    expect(board(tester).engine.doc.strokes.length, before);
+    await tester.pump(const Duration(seconds: 31));
+  });
+
+  testWidgets('点状态条取消：规划中放弃 / 落笔中停笔，都不再继续写', (tester) async {
+    AiConfig.save(const AiConfig(
+        endpoint: 'http://127.0.0.1:9/v1', apiKey: '', model: 'm'));
+    await boot(tester);
+
+    await tester.tap(find.byKey(const Key('ai-fab')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('说一句话'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('intent-input')), '房子');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('intent-primary-交给 AI')));
+    await tester.pump();
+
+    // 规划/落笔期间状态条可点（弹窗已关闭，这是唯一入口）。
+    final cancel = find.byKey(const Key('intent-cancel'));
+    expect(cancel.evaluate(), isNotEmpty);
+    await tester.tap(cancel);
+    await tester.pumpAndSettle();
+
+    // 收尾必须说清是取消还是停笔（取决于点在哪一阶段）。
+    expect(
+      find.byWidgetPredicate((w) =>
+          w is Text &&
+          (w.data?.contains('已取消') == true || w.data?.contains('停笔') == true)),
+      findsWidgets,
+    );
+
+    // 取消后不再继续写：再等一会儿笔画数不再增长。
+    final after = board(tester).engine.doc.strokes.length;
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+    expect(board(tester).engine.doc.strokes.length, after);
+    await tester.pump(const Duration(seconds: 31));
+  });
+
+  testWidgets('AI 不可用 + 续写类需求：明说需要模型，不拿物体库顶替', (tester) async {
+    AiConfig.save(const AiConfig(
+        endpoint: 'http://127.0.0.1:9/v1', apiKey: '', model: 'm'));
+    await boot(tester);
+    final before = board(tester).engine.doc.strokes.length;
+
+    await submit(tester, '把这段续写下去');
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+      if (find.textContaining('需要模型').evaluate().isNotEmpty) break;
+    }
+    await tester.pumpAndSettle();
+
+    // 说清是「续写」需要模型读板面——而不是「换个词试试」。
+    expect(find.textContaining('需要模型'), findsOneWidget);
+    // 且一个笔画都不许画。
+    expect(board(tester).engine.doc.strokes.length, before);
+    await tester.pump(const Duration(seconds: 31));
+  });
+
+  testWidgets('落笔避开已有笔迹：用户画 + 上一次 AI 画都不被压住', (tester) async {
+    AiConfig.save(const AiConfig(
+        endpoint: 'http://127.0.0.1:9/v1', apiKey: '', model: 'm'));
+    await boot(tester);
+
+    // 用户先在板子中间画一大团。
+    final g = await tester.startGesture(const Offset(120, 300));
+    for (var i = 0; i < 8; i++) {
+      await g.moveBy(const Offset(18, 12));
+      await tester.pump();
+    }
+    await g.up();
+    await tester.pump();
+
+    final doc = board(tester).engine.doc;
+    final userCount = doc.strokes.length;
+    expect(userCount, greaterThan(0));
+
+    await submit(tester, '房子');
+    await waitStrokes(tester, userCount);
+    final firstAi = doc.strokes.skip(userCount).toList();
+    expect(firstAi, isNotEmpty);
+
+    for (final s in firstAi) {
+      final b = BoardDocument.strokeBounds(s);
+      for (var i = 0; i < userCount; i++) {
+        final ub = BoardDocument.strokeBounds(doc.strokes[i]);
+        expect(b.inflate(-2).overlaps(ub.inflate(-2)), isFalse,
+            reason: 'AI 笔迹压到了用户笔迹');
+      }
+    }
+
+    await submit(tester, '树');
+    await waitStrokes(tester, userCount + firstAi.length);
+    final secondAi = doc.strokes.skip(userCount + firstAi.length).toList();
+    expect(secondAi, isNotEmpty);
+
+    for (final s in secondAi) {
+      final b = BoardDocument.strokeBounds(s);
+      for (final prev in firstAi) {
+        expect(
+            b
+                .inflate(-2)
+                .overlaps(BoardDocument.strokeBounds(prev).inflate(-2)),
+            isFalse,
+            reason: '第二次 AI 绘画叠在第一次上面');
+      }
+    }
+    await tester.pump(const Duration(seconds: 31));
+  });
+}

@@ -30,7 +30,11 @@ class BoardCodec {
         'p': s.simulatedPressure,
         'a': s.author.name,
         'pts': <double>[
-          for (final p in s.points) ...[q3(p.pos.dx), q3(p.pos.dy), q3(p.pressure)],
+          for (final p in s.points) ...[
+            q3(p.pos.dx),
+            q3(p.pos.dy),
+            q3(p.pressure)
+          ],
         ],
       };
 
@@ -70,20 +74,22 @@ class BoardCodec {
   static List<Stroke> docFromJson(Map<String, dynamic> j) {
     final list = (j['strokes'] as List?) ?? const [];
     return [
-      for (final e in list)
-        strokeFromJson(e as Map<String, dynamic>),
+      for (final e in list) strokeFromJson(e as Map<String, dynamic>),
     ];
   }
 
   // ---------------- 完整项目 ----------------
 
-  static Map<String, dynamic> recordToJson(ProjectRecord r) => <String, dynamic>{
+  static Map<String, dynamic> recordToJson(ProjectRecord r) =>
+      <String, dynamic>{
         'fmt': fmt,
         'id': r.meta.id,
         'name': r.meta.name,
         'createdAt': r.meta.createdAt.millisecondsSinceEpoch,
         'updatedAt': r.meta.updatedAt.millisecondsSinceEpoch,
         'page': r.page,
+        if (r.infiniteMode != null)
+          'mode': r.infiniteMode! ? 'infinite' : 'paged',
         'boards': [
           for (final b in r.boards) docToJson(b.strokes),
         ],
@@ -130,7 +136,9 @@ class BoardCodec {
         meta: meta,
         boards: boards,
         infinite: infinite,
-        page: (j['page'] as num?)?.toInt() ?? 0);
+        page: (j['page'] as num?)?.toInt() ?? 0,
+        // 缺字段 = 旧记录；由 home 用全局偏好兜底，不把历史项目误判为板组。
+        infiniteMode: j.containsKey('mode') ? j['mode'] == 'infinite' : null);
   }
 
   static DateTime _ms(dynamic v) => v is num

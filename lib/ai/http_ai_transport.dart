@@ -41,7 +41,9 @@ class HttpAiTransport implements AiTransport {
     } on AiHttpException catch (e) {
       // 部分模型/端点不接受图片消息：剥掉截图按纯文本重试一次
       if (request.image != null &&
-          (e.status == 400 || e.status == 415 || e.status == 422 ||
+          (e.status == 400 ||
+              e.status == 415 ||
+              e.status == 422 ||
               e.status == 501)) {
         return _planWith(AiRequest(
           bounds: request.bounds,
@@ -99,8 +101,7 @@ class HttpAiTransport implements AiTransport {
     } on TimeoutException {
       throw const AiHttpException(-1, '请求超时（模型或网络无响应）');
     } on http.ClientException catch (e) {
-      throw AiHttpException(
-          -1, '网络错误：$e（web 端最常见原因：端点不支持浏览器 CORS 直连）');
+      throw AiHttpException(-1, '网络错误：$e（web 端最常见原因：端点不支持浏览器 CORS 直连）');
     }
   }
 }
@@ -119,9 +120,23 @@ String normalizeChatUrl(String endpoint) {
   return '$e/chat/completions';
 }
 
-/// 从 chat/completions 响应提取 assistant 文本。
-/// 兼容：content 为分段数组（部分端点）、content 为空时退到 reasoning 文本。
-String extractContent(http.Response res) {
+/// assistant 文本的细分结果，用于区分「模型只给了推理、没给正文」。
+class AssistantText {
+  /// 正文（可能为空）。
+  final String content;
+
+  /// 推理字段（reasoning / reasoning_content）。
+  final String reasoning;
+
+  const AssistantText(this.content, this.reasoning);
+
+  /// content 为空、只有推理内容——JSON 契约必然不满足，需要明确报出来。
+  bool get reasoningOnly =>
+      content.trim().isEmpty && reasoning.trim().isNotEmpty;
+}
+
+/// 从 chat/completions 响应提取 assistant 正文与推理文本。
+AssistantText extractAssistantText(http.Response res) {
   final Map<String, dynamic> data;
   try {
     data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
@@ -138,23 +153,37 @@ String extractContent(http.Response res) {
     throw const FormatException('响应 choices[0] 不是 JSON 对象');
   }
   final msg = first['message'];
-  if (msg is! Map) return '';
+  if (msg is! Map) return const AssistantText('', '');
   final content = msg['content'];
   if (content is List) {
-    return [
-      for (final p in content)
-        if (p is Map && p['text'] != null) p['text'].toString()
-    ].join();
+    return AssistantText(
+      [
+        for (final p in content)
+          if (p is Map && p['text'] != null) p['text'].toString()
+      ].join(),
+      _reasoningOf(msg),
+    );
   }
   if (content != null && content.toString().trim().isNotEmpty) {
-    return content.toString();
+    return AssistantText(content.toString(), _reasoningOf(msg));
   }
-  // reasoning 型模型：content 空，正文在推理字段里
+  return AssistantText('', _reasoningOf(msg));
+}
+
+String _reasoningOf(Map msg) {
   for (final k in ['reasoning', 'reasoning_content']) {
     final v = msg[k];
     if (v != null && v.toString().trim().isNotEmpty) return v.toString();
   }
   return '';
+}
+
+/// 从 chat/completions 响应提取 assistant 文本。
+/// 兼容：content 为分段数组（部分端点）、content 为空时退到 reasoning 文本。
+String extractContent(http.Response res) {
+  final t = extractAssistantText(res);
+  if (t.content.trim().isNotEmpty) return t.content;
+  return t.reasoning; // 兼容旧通道：没有正文时用推理文本
 }
 
 /// 组装 chat/completions 请求体（变换指令协议）。
@@ -292,19 +321,19 @@ TransformAction? _parseAction(Map e, ui.Rect? bounds) {
   if (kind == null) return null;
   final label = e['label']?.toString();
 
-  ui.Rect? rect = _parseRect(e, 'from') ?? _parseRect(e, 'around');
-  ui.Offset? point = _parsePoint(e, 'to');
-  ui.Offset? arrowFrom = _parsePoint(e, 'from');
-  ui.Offset? arrowTo = _parsePoint(e, 'to');
+  ui.Rect? rect = parseRectField(e, 'from') ?? parseRectField(e, 'around');
+  ui.Offset? point = parsePointField(e, 'to');
+  ui.Offset? arrowFrom = parsePointField(e, 'from');
+  ui.Offset? arrowTo = parsePointField(e, 'to');
   double? at;
   final atRaw = e['at'];
   if (atRaw is num) at = atRaw.toDouble();
 
   if (bounds != null) {
-    rect = _clampRect(rect, bounds);
-    point = _clampPoint(point, bounds);
-    arrowFrom = _clampPoint(arrowFrom, bounds);
-    arrowTo = _clampPoint(arrowTo, bounds);
+    rect = clampRectTo(rect, bounds);
+    point = clampPointTo(point, bounds);
+    arrowFrom = clampPointTo(arrowFrom, bounds);
+    arrowTo = clampPointTo(arrowTo, bounds);
     if (at != null) at = at.clamp(bounds.top, bounds.bottom).toDouble();
   }
 
@@ -313,8 +342,7 @@ TransformAction? _parseAction(Map e, ui.Rect? bounds) {
       if (rect == null || point == null || rect.width < 4 || rect.height < 4) {
         return null;
       }
-      return TransformAction(
-          kind: kind, from: rect, to: point, label: label);
+      return TransformAction(kind: kind, from: rect, to: point, label: label);
     case TransformKind.box:
     case TransformKind.underline:
       if (rect == null || rect.width < 4 || rect.height < 2) return null;
@@ -337,7 +365,8 @@ TransformAction? _parseAction(Map e, ui.Rect? bounds) {
 }
 
 /// rect 解析容错：[x,y,w,h] 数组 / {"x","y","w","h"} / {"x","y","width","height"}。
-ui.Rect? _parseRect(Map e, String key) {
+/// 公开以便意图计划（intent_plan.dart）复用同一套容错解析。
+ui.Rect? parseRectField(Map e, String key) {
   final v = e[key];
   if (v is List && v.length >= 4) {
     var ok = true;
@@ -367,7 +396,8 @@ ui.Rect? _parseRect(Map e, String key) {
 }
 
 /// 点解析容错：[x,y] / {"x","y"} / {"cx","cy"}。
-ui.Offset? _parsePoint(Map e, String key) {
+/// 公开以便意图计划复用。
+ui.Offset? parsePointField(Map e, String key) {
   final v = e[key];
   if (v is List && v.length >= 2 && v[0] is num && v[1] is num) {
     return ui.Offset((v[0] as num).toDouble(), (v[1] as num).toDouble());
@@ -388,7 +418,7 @@ double? _num(Map m, List<String> keys) {
   return null;
 }
 
-ui.Rect? _clampRect(ui.Rect? r, ui.Rect bounds) {
+ui.Rect? clampRectTo(ui.Rect? r, ui.Rect bounds) {
   if (r == null) return null;
   final left = r.left.clamp(bounds.left - 8, bounds.right).toDouble();
   final top = r.top.clamp(bounds.top - 8, bounds.bottom).toDouble();
@@ -398,7 +428,7 @@ ui.Rect? _clampRect(ui.Rect? r, ui.Rect bounds) {
   return ui.Rect.fromLTRB(left, top, right, bottom);
 }
 
-ui.Offset? _clampPoint(ui.Offset? p, ui.Rect bounds) {
+ui.Offset? clampPointTo(ui.Offset? p, ui.Rect bounds) {
   if (p == null) return null;
   return ui.Offset(
     p.dx.clamp(bounds.left - 40, bounds.right + 40).toDouble(),

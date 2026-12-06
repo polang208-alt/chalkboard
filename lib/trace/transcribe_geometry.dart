@@ -1,6 +1,10 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'latin_extended.dart';
+import 'latin_strokes.dart';
+import 'math_strokes.dart';
+
 /// 一行誊写文本的位图中心坐标（renderScale 像素空间）与文本。
 class LaidLine {
   final String text;
@@ -43,13 +47,23 @@ class TranscribeLayout {
     // 统一字号：取各行目标行高中位数（黑板最小 100 世界单位）。
     var fontWorld = 100.0;
     if (active.isNotEmpty) {
-      final hs = [for (final (r, _) in active) math.max(100.0, r.height * gScale)]
-        ..sort();
+      final hs = [
+        for (final (r, _) in active) math.max(100.0, r.height * gScale)
+      ]..sort();
       fontWorld = hs[hs.length ~/ 2];
     }
     var fontSize = fontWorld * renderScale * 0.85;
 
-    double advanceOf(int cp) => cp >= 0x2E80 ? 1.0 : 0.5;
+    double advanceOf(int cp) {
+      final math = MathStrokes.advanceEm(cp);
+      if (math > 0) return math;
+      if (cp >= 0x2E80) return 1.0;
+      if (LatinStrokes.isWordSpace(cp)) return 0.34;
+      final em = LatinStrokes.advanceEm(cp);
+      if (em > 0) return em;
+      final ext = LatinExtended.advanceEm(cp);
+      return ext > 0 ? ext : 0.5;
+    }
 
     // 最宽行超可用宽度 → 全局缩字号（等宽网格：全宽 1em / 半宽 0.5em）。
     var need = 1.0;

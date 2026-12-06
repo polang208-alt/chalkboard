@@ -104,8 +104,8 @@ class MockChalkTransport implements AiTransport {
         ),
         TransformAction(
           kind: TransformKind.underline,
-          around: ui.Rect.fromLTWH(
-              b.left + b.width * 0.15, b.bottom - b.height * 0.16, b.width * 0.7, b.height * 0.1),
+          around: ui.Rect.fromLTWH(b.left + b.width * 0.15,
+              b.bottom - b.height * 0.16, b.width * 0.7, b.height * 0.1),
         ),
       ],
       note: 'mock：已框出重点并强调底部结论区',
@@ -213,6 +213,31 @@ class AiCollaborator extends ChangeNotifier {
       phase = AiPhase.idle;
       notifyListeners();
     }
+  }
+
+  /// 登记一次由外部流程完成的 AI 编辑（意图落笔），复用同一撤销入口与状态条。
+  ///
+  /// 意图流程自带书写动画与取消，不走 [runTask]；但撤销必须只有一条路径，
+  /// 否则用户会看到两个「撤销 AI」互相打架。
+  void adoptEdit(BoardDocument doc, AiEditRecord record, {String? note}) {
+    lastEdit = record;
+    _lastDoc = doc;
+    this.note = note ?? 'AI 已落笔';
+    notifyListeners();
+    final shown = this.note;
+    Future<void>.delayed(const Duration(seconds: 9)).then((_) {
+      if (this.note == shown) {
+        this.note = null;
+        notifyListeners();
+      }
+    });
+  }
+
+  /// 清掉状态条上的旧说明（新流程开始时用，避免上一轮的话残留）。
+  void clearNote() {
+    if (note == null) return;
+    note = null;
+    notifyListeners();
   }
 
   /// 撤销上一次 AI 编辑（原子：恢复移动 + 删除装饰）。

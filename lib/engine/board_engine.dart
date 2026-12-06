@@ -217,7 +217,10 @@ class BoardEngine extends ChangeNotifier {
   void _setRaster(ui.Image? img) {
     final old = _raster;
     _raster = img;
-    old?.dispose();
+    if (old == null) return;
+    // 当前帧的 picture 可能仍引用旧图；下一帧再释放。web/CanvasKit 上
+    // 立刻 dispose 正在被 picture 使用的 image 会抛 null check / 白屏。
+    WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
   }
 
   @override

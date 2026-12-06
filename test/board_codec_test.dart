@@ -17,10 +17,12 @@ List<Stroke> randomStrokes(int count, [int seed = 42]) {
   ];
   return List.generate(count, (i) {
     final n = 1 + r.nextInt(40);
-    final points = List.generate(n, (j) => StrokePoint(
-          ui.Offset(q3gen(r), q3gen(r)),
-          q3gen(r),
-        ));
+    final points = List.generate(
+        n,
+        (j) => StrokePoint(
+              ui.Offset(q3gen(r), q3gen(r)),
+              q3gen(r),
+            ));
     final eraser = r.nextBool();
     return Stroke(
       StrokeStyle(
@@ -53,8 +55,7 @@ class Lcg {
 }
 
 void expectStrokeEq(Stroke a, Stroke b) {
-  expect(a.style.color.toARGB32(), b.style.color.toARGB32(),
-      reason: '颜色');
+  expect(a.style.color.toARGB32(), b.style.color.toARGB32(), reason: '颜色');
   expect(a.style.size, b.style.size, reason: '笔宽');
   expect(a.style.eraser, b.style.eraser, reason: '板擦标记');
   expect(a.style.thinning, b.style.thinning, reason: 'thinning');
@@ -78,22 +79,34 @@ void main() {
   });
 
   test('边界：空点列 / 单点 / 板擦 / AI 作者', () {
-    final empty = Stroke(const StrokeStyle(
-        color: ui.Color(0xFFF6F1E4), size: 7, eraser: true),
-        [], false, author: StrokeAuthor.ai);
-    expectStrokeEq(empty, BoardCodec.strokeFromJson(BoardCodec.strokeToJson(empty)));
+    final empty = Stroke(
+        const StrokeStyle(color: ui.Color(0xFFF6F1E4), size: 7, eraser: true),
+        [],
+        false,
+        author: StrokeAuthor.ai);
+    expectStrokeEq(
+        empty, BoardCodec.strokeFromJson(BoardCodec.strokeToJson(empty)));
 
-    final single = Stroke(const StrokeStyle(color: ui.Color(0xFFA7C6E9), size: 4.5),
-        [const StrokePoint(ui.Offset(3.25, -8.125), 0.5)], true);
-    expectStrokeEq(single, BoardCodec.strokeFromJson(BoardCodec.strokeToJson(single)));
+    final single = Stroke(
+        const StrokeStyle(color: ui.Color(0xFFA7C6E9), size: 4.5),
+        [const StrokePoint(ui.Offset(3.25, -8.125), 0.5)],
+        true);
+    expectStrokeEq(
+        single, BoardCodec.strokeFromJson(BoardCodec.strokeToJson(single)));
   });
 
   test('pts 长度非 3 的倍数 → FormatException（损坏检测）', () {
     expect(
       () => BoardCodec.strokeFromJson(const <String, dynamic>{
-            'c': 0xFFF6F1E4, 'w': 7.0, 'e': false, 't': 0.65, 's': 0.5,
-            'p': true, 'a': 'human', 'pts': [1.0, 2.0],
-          }),
+        'c': 0xFFF6F1E4,
+        'w': 7.0,
+        'e': false,
+        't': 0.65,
+        's': 0.5,
+        'p': true,
+        'a': 'human',
+        'pts': [1.0, 2.0],
+      }),
       throwsFormatException,
     );
   });
@@ -104,17 +117,22 @@ void main() {
       BoardData(randomStrokes(3)),
       const BoardData([]),
     ];
-    final inf = InfiniteData(randomStrokes(30, 7),
-        const ui.Offset(-123.456, 789.012), 0.375);
+    final inf = InfiniteData(
+        randomStrokes(30, 7), const ui.Offset(-123.456, 789.012), 0.375);
     final meta = ProjectMeta(
-        id: 'pabc_0001', name: '测试项目', createdAt: DateTime.fromMillisecondsSinceEpoch(1732800000000),
+        id: 'pabc_0001',
+        name: '测试项目',
+        createdAt: DateTime.fromMillisecondsSinceEpoch(1732800000000),
         updatedAt: DateTime.fromMillisecondsSinceEpoch(1732809999000),
-        boardCount: 3, strokeCount: 45);
-    final rec = ProjectRecord(meta: meta, boards: boards, infinite: inf, page: 2);
+        boardCount: 3,
+        strokeCount: 45);
+    final rec = ProjectRecord(
+        meta: meta, boards: boards, infinite: inf, page: 2, infiniteMode: true);
 
     final back = BoardCodec.recordFromJson(BoardCodec.recordToJson(rec));
     expect(back.meta.id, meta.id);
     expect(back.page, 2);
+    expect(back.infiniteMode, isTrue);
     expect(back.meta.name, meta.name);
     expect(back.meta.createdAt, meta.createdAt);
     expect(back.meta.updatedAt, meta.updatedAt);
@@ -137,22 +155,29 @@ void main() {
   test('无无限画布（null）往返', () {
     final rec = ProjectRecord(
         meta: ProjectMeta(
-            id: 'x', name: 'n', createdAt: DateTime.fromMillisecondsSinceEpoch(1),
+            id: 'x',
+            name: 'n',
+            createdAt: DateTime.fromMillisecondsSinceEpoch(1),
             updatedAt: DateTime.fromMillisecondsSinceEpoch(2),
-            boardCount: 1, strokeCount: 0),
+            boardCount: 1,
+            strokeCount: 0),
         boards: [const BoardData([])]);
     final back = BoardCodec.recordFromJson(BoardCodec.recordToJson(rec));
     expect(back.infinite, isNull);
     expect(back.boards.length, 1);
     expect(back.page, 0); // 缺省页码
+    expect(back.infiniteMode, isNull); // 旧记录：交给全局偏好兜底
   });
 
   test('meta 计数由正文推导（不信索引副本）', () {
     final rec = ProjectRecord(
         meta: ProjectMeta(
-            id: 'x', name: 'n', createdAt: DateTime.fromMillisecondsSinceEpoch(1),
+            id: 'x',
+            name: 'n',
+            createdAt: DateTime.fromMillisecondsSinceEpoch(1),
             updatedAt: DateTime.fromMillisecondsSinceEpoch(2),
-            boardCount: 0, strokeCount: 999), // 故意写错
+            boardCount: 0,
+            strokeCount: 999), // 故意写错
         boards: [BoardData(randomStrokes(5)), BoardData(randomStrokes(4))],
         infinite: InfiniteData(randomStrokes(6, 9), ui.Offset.zero, 1.0));
     final back = BoardCodec.recordFromJson(BoardCodec.recordToJson(rec));
@@ -177,9 +202,13 @@ void main() {
   test('fmt 版本守卫：未知版本抛 FormatException', () {
     expect(
       () => BoardCodec.recordFromJson(const <String, dynamic>{
-            'fmt': 99, 'id': 'x', 'name': 'n',
-            'createdAt': 1, 'updatedAt': 1, 'boards': [],
-          }),
+        'fmt': 99,
+        'id': 'x',
+        'name': 'n',
+        'createdAt': 1,
+        'updatedAt': 1,
+        'boards': [],
+      }),
       throwsFormatException,
     );
   });

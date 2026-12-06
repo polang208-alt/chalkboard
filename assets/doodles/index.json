@@ -1,0 +1,2499 @@
+{
+  "grid": 1024,
+  "categories": [
+    {
+      "name": "aircraft carrier",
+      "zh": "航空母舰",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "airplane",
+      "zh": "飞机",
+      "aliases": [
+        "客机",
+        "航班"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "alarm clock",
+      "zh": "闹钟",
+      "aliases": [
+        "闹铃"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "ambulance",
+      "zh": "救护车",
+      "aliases": [
+        "急救车"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "angel",
+      "zh": "天使",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "animal migration",
+      "zh": "动物迁徙",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "ant",
+      "zh": "蚂蚁",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "anvil",
+      "zh": "铁砧",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "apple",
+      "zh": "苹果",
+      "aliases": [
+        "红苹果"
+      ],
+      "samples": 72
+    },
+    {
+      "name": "arm",
+      "zh": "手臂",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "asparagus",
+      "zh": "芦笋",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "axe",
+      "zh": "斧头",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "backpack",
+      "zh": "背包",
+      "aliases": [
+        "双肩包",
+        "书包"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "banana",
+      "zh": "香蕉",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "bandage",
+      "zh": "绷带",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "barn",
+      "zh": "谷仓",
+      "aliases": [
+        "粮仓"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "baseball",
+      "zh": "棒球",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "baseball bat",
+      "zh": "棒球棒",
+      "aliases": [
+        "球棒"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "basket",
+      "zh": "篮子",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "basketball",
+      "zh": "篮球",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "bat",
+      "zh": "蝙蝠",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "bathtub",
+      "zh": "浴缸",
+      "aliases": [
+        "浴盆"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "beach",
+      "zh": "海滩",
+      "aliases": [
+        "沙滩"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "bear",
+      "zh": "熊",
+      "aliases": [
+        "小熊"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "beard",
+      "zh": "胡子",
+      "aliases": [
+        "络腮胡"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "bed",
+      "zh": "床",
+      "aliases": [
+        "床铺"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "bee",
+      "zh": "蜜蜂",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "belt",
+      "zh": "腰带",
+      "aliases": [
+        "皮带"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "bench",
+      "zh": "长椅",
+      "aliases": [
+        "板凳",
+        "长凳"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "bicycle",
+      "zh": "自行车",
+      "aliases": [
+        "单车",
+        "脚踏车"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "binoculars",
+      "zh": "望远镜",
+      "aliases": [
+        "双筒望远镜"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "bird",
+      "zh": "鸟",
+      "aliases": [
+        "小鸟",
+        "鸟儿"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "birthday cake",
+      "zh": "生日蛋糕",
+      "aliases": [
+        "生日糕"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "blackberry",
+      "zh": "黑莓",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "blueberry",
+      "zh": "蓝莓",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "book",
+      "zh": "书",
+      "aliases": [
+        "书本"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "boomerang",
+      "zh": "回旋镖",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "bottlecap",
+      "zh": "瓶盖",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "bowtie",
+      "zh": "领结",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "bracelet",
+      "zh": "手链",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "brain",
+      "zh": "大脑",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "bread",
+      "zh": "面包",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "bridge",
+      "zh": "桥",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "broccoli",
+      "zh": "西兰花",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "broom",
+      "zh": "扫帚",
+      "aliases": [
+        "扫把"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "bucket",
+      "zh": "水桶",
+      "aliases": [
+        "水桶"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "bulldozer",
+      "zh": "推土机",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "bus",
+      "zh": "公交车",
+      "aliases": [
+        "巴士",
+        "公交"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "bush",
+      "zh": "灌木",
+      "aliases": [
+        "树丛"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "butterfly",
+      "zh": "蝴蝶",
+      "aliases": [
+        "蝴蝶"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "cactus",
+      "zh": "仙人掌",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "cake",
+      "zh": "蛋糕",
+      "aliases": [
+        "糕点"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "calculator",
+      "zh": "计算器",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "calendar",
+      "zh": "日历",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "camel",
+      "zh": "骆驼",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "camera",
+      "zh": "相机",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "camouflage",
+      "zh": "迷彩",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "campfire",
+      "zh": "篝火",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "candle",
+      "zh": "蜡烛",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "cannon",
+      "zh": "大炮",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "canoe",
+      "zh": "独木舟",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "car",
+      "zh": "汽车",
+      "aliases": [
+        "小汽车",
+        "轿车",
+        "车子"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "carrot",
+      "zh": "胡萝卜",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "castle",
+      "zh": "城堡",
+      "aliases": [
+        "城堡"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "cat",
+      "zh": "猫",
+      "aliases": [
+        "小猫",
+        "猫咪",
+        "喵喵"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "ceiling fan",
+      "zh": "吊扇",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "cello",
+      "zh": "大提琴",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "cell phone",
+      "zh": "手机",
+      "aliases": [
+        "智能手机"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "chair",
+      "zh": "椅子",
+      "aliases": [
+        "凳子"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "chandelier",
+      "zh": "吊灯",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "church",
+      "zh": "教堂",
+      "aliases": [
+        "礼拜堂"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "circle",
+      "zh": "圆",
+      "aliases": [],
+      "samples": 50
+    },
+    {
+      "name": "clarinet",
+      "zh": "单簧管",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "clock",
+      "zh": "时钟",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "cloud",
+      "zh": "云",
+      "aliases": [
+        "云朵",
+        "白云"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "coffee cup",
+      "zh": "咖啡杯",
+      "aliases": [
+        "咖啡"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "compass",
+      "zh": "指南针",
+      "aliases": [
+        "罗盘"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "computer",
+      "zh": "电脑",
+      "aliases": [
+        "计算机"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "cookie",
+      "zh": "饼干",
+      "aliases": [
+        "曲奇"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "cooler",
+      "zh": "冷藏箱",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "couch",
+      "zh": "沙发",
+      "aliases": [
+        "长沙发"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "cow",
+      "zh": "奶牛",
+      "aliases": [
+        "母牛"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "crab",
+      "zh": "螃蟹",
+      "aliases": [
+        "蟹"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "crayon",
+      "zh": "蜡笔",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "crocodile",
+      "zh": "鳄鱼",
+      "aliases": [
+        "鳄"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "crown",
+      "zh": "王冠",
+      "aliases": [
+        "皇冠"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "cruise ship",
+      "zh": "游轮",
+      "aliases": [
+        "邮轮"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "cup",
+      "zh": "杯子",
+      "aliases": [
+        "茶杯",
+        "水杯",
+        "杯子"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "diamond",
+      "zh": "钻石",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "dishwasher",
+      "zh": "洗碗机",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "diving board",
+      "zh": "跳板",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "dog",
+      "zh": "狗",
+      "aliases": [
+        "小狗",
+        "狗狗",
+        "汪"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "dolphin",
+      "zh": "海豚",
+      "aliases": [
+        "海豚"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "donut",
+      "zh": "甜甜圈",
+      "aliases": [
+        "多纳圈"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "door",
+      "zh": "门",
+      "aliases": [
+        "大门"
+      ],
+      "samples": 72
+    },
+    {
+      "name": "dragon",
+      "zh": "龙",
+      "aliases": [
+        "巨龙"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "dresser",
+      "zh": "梳妆台",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "drill",
+      "zh": "电钻",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "drums",
+      "zh": "架子鼓",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "duck",
+      "zh": "鸭子",
+      "aliases": [
+        "小鸭",
+        "鸭子"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "dumbbell",
+      "zh": "哑铃",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "ear",
+      "zh": "耳朵",
+      "aliases": [
+        "耳朵"
+      ],
+      "samples": 69
+    },
+    {
+      "name": "elbow",
+      "zh": "手肘",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "elephant",
+      "zh": "大象",
+      "aliases": [
+        "大象"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "envelope",
+      "zh": "信封",
+      "aliases": [
+        "信封"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "eraser",
+      "zh": "橡皮",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "eye",
+      "zh": "眼睛",
+      "aliases": [
+        "眼睛"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "eyeglasses",
+      "zh": "眼镜",
+      "aliases": [
+        "眼镜"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "face",
+      "zh": "脸",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "fan",
+      "zh": "风扇",
+      "aliases": [
+        "电扇"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "feather",
+      "zh": "羽毛",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "fence",
+      "zh": "栅栏",
+      "aliases": [
+        "篱笆"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "finger",
+      "zh": "手指",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "fire hydrant",
+      "zh": "消防栓",
+      "aliases": [
+        "消防龙头"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "fireplace",
+      "zh": "壁炉",
+      "aliases": [
+        "火炉"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "firetruck",
+      "zh": "消防车",
+      "aliases": [
+        "救火车"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "fish",
+      "zh": "鱼",
+      "aliases": [
+        "小鱼",
+        "鱼儿"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "flamingo",
+      "zh": "火烈鸟",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "flashlight",
+      "zh": "手电筒",
+      "aliases": [
+        "电筒"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "flip flops",
+      "zh": "人字拖",
+      "aliases": [
+        "拖鞋"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "floor lamp",
+      "zh": "落地灯",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "flower",
+      "zh": "花",
+      "aliases": [
+        "花朵",
+        "小花",
+        "鲜花"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "flying saucer",
+      "zh": "飞碟",
+      "aliases": [
+        "UFO",
+        "幽浮"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "foot",
+      "zh": "脚",
+      "aliases": [
+        "脚丫"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "fork",
+      "zh": "叉子",
+      "aliases": [
+        "餐叉"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "frog",
+      "zh": "青蛙",
+      "aliases": [
+        "蛙"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "frying pan",
+      "zh": "平底锅",
+      "aliases": [
+        "煎锅"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "garden",
+      "zh": "花园",
+      "aliases": [
+        "菜园"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "garden hose",
+      "zh": "水管",
+      "aliases": [
+        "软管"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "giraffe",
+      "zh": "长颈鹿",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "goatee",
+      "zh": "山羊胡",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "golf club",
+      "zh": "高尔夫球杆",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "grapes",
+      "zh": "葡萄",
+      "aliases": [
+        "葡萄串"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "grass",
+      "zh": "草",
+      "aliases": [
+        "草地"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "guitar",
+      "zh": "吉他",
+      "aliases": [
+        "六弦琴"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "hamburger",
+      "zh": "汉堡",
+      "aliases": [
+        "汉堡包"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "hammer",
+      "zh": "锤子",
+      "aliases": [
+        "铁锤"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "hand",
+      "zh": "手",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "harp",
+      "zh": "竖琴",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "hat",
+      "zh": "帽子",
+      "aliases": [
+        "帽子"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "headphones",
+      "zh": "耳机",
+      "aliases": [
+        "耳麦"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "hedgehog",
+      "zh": "刺猬",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "helicopter",
+      "zh": "直升机",
+      "aliases": [
+        "直升飞机"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "helmet",
+      "zh": "头盔",
+      "aliases": [
+        "安全帽"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "hexagon",
+      "zh": "六边形",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "hockey puck",
+      "zh": "冰球",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "hockey stick",
+      "zh": "冰球杆",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "horse",
+      "zh": "马",
+      "aliases": [
+        "小马"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "hospital",
+      "zh": "医院",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "hot air balloon",
+      "zh": "热气球",
+      "aliases": [
+        "热气球"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "hot dog",
+      "zh": "热狗",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "hot tub",
+      "zh": "浴桶",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "hourglass",
+      "zh": "沙漏",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "house",
+      "zh": "房子",
+      "aliases": [
+        "房屋",
+        "小屋",
+        "家",
+        "屋子"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "house plant",
+      "zh": "盆栽",
+      "aliases": [
+        "绿植",
+        "盆栽植物"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "hurricane",
+      "zh": "飓风",
+      "aliases": [
+        "台风"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "ice cream",
+      "zh": "冰淇淋",
+      "aliases": [
+        "雪糕",
+        "冰淇淋"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "jacket",
+      "zh": "夹克",
+      "aliases": [
+        "外套"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "jail",
+      "zh": "监狱",
+      "aliases": [
+        "牢房"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "kangaroo",
+      "zh": "袋鼠",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "key",
+      "zh": "钥匙",
+      "aliases": [
+        "钥匙"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "keyboard",
+      "zh": "键盘",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "knee",
+      "zh": "膝盖",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "knife",
+      "zh": "刀",
+      "aliases": [
+        "小刀"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "ladder",
+      "zh": "梯子",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "lantern",
+      "zh": "灯笼",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "laptop",
+      "zh": "笔记本电脑",
+      "aliases": [
+        "笔记本"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "leaf",
+      "zh": "叶子",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "leg",
+      "zh": "腿",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "light bulb",
+      "zh": "灯泡",
+      "aliases": [
+        "电灯泡"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "lighter",
+      "zh": "打火机",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "lighthouse",
+      "zh": "灯塔",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "lightning",
+      "zh": "闪电",
+      "aliases": [
+        "雷电"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "line",
+      "zh": "线",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "lion",
+      "zh": "狮子",
+      "aliases": [
+        "狮子"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "lipstick",
+      "zh": "口红",
+      "aliases": [],
+      "samples": 77
+    },
+    {
+      "name": "lobster",
+      "zh": "龙虾",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "lollipop",
+      "zh": "棒棒糖",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "mailbox",
+      "zh": "邮箱",
+      "aliases": [
+        "信箱"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "map",
+      "zh": "地图",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "marker",
+      "zh": "马克笔",
+      "aliases": [
+        "记号笔"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "matches",
+      "zh": "火柴",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "megaphone",
+      "zh": "扩音器",
+      "aliases": [
+        "喇叭筒"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "mermaid",
+      "zh": "美人鱼",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "microphone",
+      "zh": "麦克风",
+      "aliases": [
+        "话筒"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "microwave",
+      "zh": "微波炉",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "monkey",
+      "zh": "猴子",
+      "aliases": [
+        "猴"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "moon",
+      "zh": "月亮",
+      "aliases": [
+        "弯月",
+        "明月"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "mosquito",
+      "zh": "蚊子",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "motorbike",
+      "zh": "摩托车",
+      "aliases": [
+        "机车"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "mountain",
+      "zh": "山",
+      "aliases": [
+        "大山",
+        "山峰",
+        "高山"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "mouse",
+      "zh": "老鼠",
+      "aliases": [
+        "小鼠"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "moustache",
+      "zh": "八字胡",
+      "aliases": [
+        "小胡子"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "mouth",
+      "zh": "嘴",
+      "aliases": [
+        "嘴巴"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "mug",
+      "zh": "马克杯",
+      "aliases": [
+        "马克杯"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "mushroom",
+      "zh": "蘑菇",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "nail",
+      "zh": "钉子",
+      "aliases": [
+        "铁钉"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "necklace",
+      "zh": "项链",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "nose",
+      "zh": "鼻子",
+      "aliases": [
+        "鼻子"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "ocean",
+      "zh": "海洋",
+      "aliases": [
+        "大海"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "octagon",
+      "zh": "八边形",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "octopus",
+      "zh": "章鱼",
+      "aliases": [
+        "八爪鱼"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "onion",
+      "zh": "洋葱",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "oven",
+      "zh": "烤箱",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "owl",
+      "zh": "猫头鹰",
+      "aliases": [
+        "猫头鹰"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "paintbrush",
+      "zh": "画笔",
+      "aliases": [
+        "刷子"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "paint can",
+      "zh": "油漆桶",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "palm tree",
+      "zh": "棕榈树",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "panda",
+      "zh": "熊猫",
+      "aliases": [
+        "大熊猫"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "pants",
+      "zh": "裤子",
+      "aliases": [
+        "长裤"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "paper clip",
+      "zh": "回形针",
+      "aliases": [
+        "曲别针"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "parachute",
+      "zh": "降落伞",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "parrot",
+      "zh": "鹦鹉",
+      "aliases": [
+        "鹦鹉"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "passport",
+      "zh": "护照",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "peanut",
+      "zh": "花生",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "pear",
+      "zh": "梨",
+      "aliases": [
+        "梨子"
+      ],
+      "samples": 67
+    },
+    {
+      "name": "peas",
+      "zh": "豌豆",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "pencil",
+      "zh": "铅笔",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "penguin",
+      "zh": "企鹅",
+      "aliases": [
+        "企鹅"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "piano",
+      "zh": "钢琴",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "pickup truck",
+      "zh": "皮卡",
+      "aliases": [
+        "小货车"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "picture frame",
+      "zh": "相框",
+      "aliases": [
+        "画框"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "pig",
+      "zh": "猪",
+      "aliases": [
+        "小猪"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "pillow",
+      "zh": "枕头",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "pineapple",
+      "zh": "菠萝",
+      "aliases": [
+        "凤梨"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "pizza",
+      "zh": "披萨",
+      "aliases": [
+        "比萨"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "pliers",
+      "zh": "钳子",
+      "aliases": [
+        "老虎钳"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "police car",
+      "zh": "警车",
+      "aliases": [
+        "警车"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "pond",
+      "zh": "池塘",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "pool",
+      "zh": "游泳池",
+      "aliases": [
+        "泳池"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "popsicle",
+      "zh": "冰棍",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "postcard",
+      "zh": "明信片",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "potato",
+      "zh": "土豆",
+      "aliases": [
+        "马铃薯"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "power outlet",
+      "zh": "插座",
+      "aliases": [
+        "电源插座"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "purse",
+      "zh": "钱包",
+      "aliases": [
+        "手提包"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "rabbit",
+      "zh": "兔子",
+      "aliases": [
+        "小兔",
+        "白兔"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "raccoon",
+      "zh": "浣熊",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "radio",
+      "zh": "收音机",
+      "aliases": [
+        "收音机"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "rain",
+      "zh": "雨",
+      "aliases": [
+        "下雨",
+        "雨天"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "rainbow",
+      "zh": "彩虹",
+      "aliases": [
+        "彩虹"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "rake",
+      "zh": "耙子",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "remote control",
+      "zh": "遥控器",
+      "aliases": [
+        "遥控"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "rhinoceros",
+      "zh": "犀牛",
+      "aliases": [
+        "犀牛"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "rifle",
+      "zh": "步枪",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "river",
+      "zh": "河流",
+      "aliases": [
+        "小河",
+        "河流"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "roller coaster",
+      "zh": "过山车",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "rollerskates",
+      "zh": "旱冰鞋",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "sailboat",
+      "zh": "帆船",
+      "aliases": [
+        "小船",
+        "帆船"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "sandwich",
+      "zh": "三明治",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "saw",
+      "zh": "锯子",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "saxophone",
+      "zh": "萨克斯",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "school bus",
+      "zh": "校车",
+      "aliases": [
+        "校车"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "scissors",
+      "zh": "剪刀",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "scorpion",
+      "zh": "蝎子",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "screwdriver",
+      "zh": "螺丝刀",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "sea turtle",
+      "zh": "海龟",
+      "aliases": [
+        "乌龟"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "see saw",
+      "zh": "跷跷板",
+      "aliases": [
+        "跷跷板"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "shark",
+      "zh": "鲨鱼",
+      "aliases": [
+        "鲨鱼"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "sheep",
+      "zh": "绵羊",
+      "aliases": [
+        "羊",
+        "绵羊"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "shoe",
+      "zh": "鞋",
+      "aliases": [
+        "鞋子"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "shorts",
+      "zh": "短裤",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "shovel",
+      "zh": "铲子",
+      "aliases": [
+        "铁锹"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "sink",
+      "zh": "水槽",
+      "aliases": [
+        "洗手池"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "skateboard",
+      "zh": "滑板",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "skull",
+      "zh": "骷髅",
+      "aliases": [
+        "头骨"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "skyscraper",
+      "zh": "摩天大楼",
+      "aliases": [
+        "高楼"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "sleeping bag",
+      "zh": "睡袋",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "smiley face",
+      "zh": "笑脸",
+      "aliases": [
+        "微笑"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "snail",
+      "zh": "蜗牛",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "snake",
+      "zh": "蛇",
+      "aliases": [
+        "小蛇"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "snorkel",
+      "zh": "潜水镜",
+      "aliases": [
+        "呼吸管"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "snowflake",
+      "zh": "雪花",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "snowman",
+      "zh": "雪人",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "soccer ball",
+      "zh": "足球",
+      "aliases": [
+        "足球"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "sock",
+      "zh": "袜子",
+      "aliases": [
+        "袜子"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "speedboat",
+      "zh": "快艇",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "spider",
+      "zh": "蜘蛛",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "spoon",
+      "zh": "勺子",
+      "aliases": [
+        "汤匙"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "spreadsheet",
+      "zh": "表格",
+      "aliases": [
+        "电子表格"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "square",
+      "zh": "正方形",
+      "aliases": [
+        "方块"
+      ],
+      "samples": 55
+    },
+    {
+      "name": "squiggle",
+      "zh": "波浪线",
+      "aliases": [
+        "曲线"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "squirrel",
+      "zh": "松鼠",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "stairs",
+      "zh": "楼梯",
+      "aliases": [
+        "台阶"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "star",
+      "zh": "星星",
+      "aliases": [
+        "星",
+        "五角星",
+        "星星"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "steak",
+      "zh": "牛排",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "stereo",
+      "zh": "音响",
+      "aliases": [
+        "立体声音响"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "stethoscope",
+      "zh": "听诊器",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "stitches",
+      "zh": "缝线",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "stop sign",
+      "zh": "停车标志",
+      "aliases": [
+        "停止标志"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "stove",
+      "zh": "炉子",
+      "aliases": [
+        "灶台"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "strawberry",
+      "zh": "草莓",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "streetlight",
+      "zh": "路灯",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "string bean",
+      "zh": "四季豆",
+      "aliases": [
+        "豆角"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "submarine",
+      "zh": "潜艇",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "suitcase",
+      "zh": "行李箱",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "sun",
+      "zh": "太阳",
+      "aliases": [
+        "阳光"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "swan",
+      "zh": "天鹅",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "sweater",
+      "zh": "毛衣",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "swing set",
+      "zh": "秋千",
+      "aliases": [
+        "秋千"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "sword",
+      "zh": "剑",
+      "aliases": [
+        "宝剑"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "syringe",
+      "zh": "注射器",
+      "aliases": [
+        "针筒"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "table",
+      "zh": "桌子",
+      "aliases": [
+        "餐桌"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "teapot",
+      "zh": "茶壶",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "teddy-bear",
+      "zh": "泰迪熊",
+      "aliases": [
+        "玩具熊"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "telephone",
+      "zh": "电话",
+      "aliases": [
+        "座机"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "television",
+      "zh": "电视",
+      "aliases": [
+        "电视机"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "tennis racquet",
+      "zh": "网球拍",
+      "aliases": [
+        "网球拍"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "tent",
+      "zh": "帐篷",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "The Eiffel Tower",
+      "zh": "埃菲尔铁塔",
+      "aliases": [
+        "铁塔"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "The Great Wall of China",
+      "zh": "长城",
+      "aliases": [
+        "万里长城"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "The Mona Lisa",
+      "zh": "蒙娜丽莎",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "tiger",
+      "zh": "老虎",
+      "aliases": [
+        "虎"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "toaster",
+      "zh": "烤面包机",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "toe",
+      "zh": "脚趾",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "toilet",
+      "zh": "马桶",
+      "aliases": [
+        "厕所"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "tooth",
+      "zh": "牙齿",
+      "aliases": [
+        "牙"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "toothbrush",
+      "zh": "牙刷",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "toothpaste",
+      "zh": "牙膏",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "tornado",
+      "zh": "龙卷风",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "tractor",
+      "zh": "拖拉机",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "traffic light",
+      "zh": "红绿灯",
+      "aliases": [
+        "交通灯"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "train",
+      "zh": "火车",
+      "aliases": [
+        "列车"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "tree",
+      "zh": "树",
+      "aliases": [
+        "大树",
+        "树木",
+        "小树"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "triangle",
+      "zh": "三角形",
+      "aliases": [],
+      "samples": 64
+    },
+    {
+      "name": "trombone",
+      "zh": "长号",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "truck",
+      "zh": "卡车",
+      "aliases": [
+        "货车"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "trumpet",
+      "zh": "小号",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "t-shirt",
+      "zh": "T恤",
+      "aliases": [
+        "体恤"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "umbrella",
+      "zh": "雨伞",
+      "aliases": [
+        "小伞",
+        "遮阳伞"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "underwear",
+      "zh": "内裤",
+      "aliases": [
+        "内衣"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "van",
+      "zh": "面包车",
+      "aliases": [
+        "厢式货车"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "vase",
+      "zh": "花瓶",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "violin",
+      "zh": "小提琴",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "washing machine",
+      "zh": "洗衣机",
+      "aliases": [
+        "洗衣机"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "watermelon",
+      "zh": "西瓜",
+      "aliases": [
+        "西瓜"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "waterslide",
+      "zh": "水上滑梯",
+      "aliases": [
+        "水滑梯"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "whale",
+      "zh": "鲸鱼",
+      "aliases": [
+        "鲸"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "wheel",
+      "zh": "轮子",
+      "aliases": [
+        "车轮"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "windmill",
+      "zh": "风车",
+      "aliases": [
+        "风车房"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "wine bottle",
+      "zh": "酒瓶",
+      "aliases": [
+        "红酒瓶"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "wine glass",
+      "zh": "高脚杯",
+      "aliases": [
+        "酒杯"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "wristwatch",
+      "zh": "手表",
+      "aliases": [
+        "腕表"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "yoga",
+      "zh": "瑜伽",
+      "aliases": [],
+      "samples": 80
+    },
+    {
+      "name": "zebra",
+      "zh": "斑马",
+      "aliases": [
+        "斑马"
+      ],
+      "samples": 80
+    },
+    {
+      "name": "zigzag",
+      "zh": "折线",
+      "aliases": [],
+      "samples": 80
+    }
+  ]
+}

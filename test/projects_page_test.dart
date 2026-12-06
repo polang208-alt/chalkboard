@@ -7,8 +7,12 @@ ProjectMeta _meta(String id, String name,
     {DateTime? updatedAt, int boards = 3, int strokes = 28}) {
   final t = updatedAt ?? DateTime.now();
   return ProjectMeta(
-      id: id, name: name, createdAt: t, updatedAt: t,
-      boardCount: boards, strokeCount: strokes);
+      id: id,
+      name: name,
+      createdAt: t,
+      updatedAt: t,
+      boardCount: boards,
+      strokeCount: strokes);
 }
 
 TrashedProject _trashed(String id, String name, {int daysAgo = 2}) =>
@@ -18,6 +22,9 @@ TrashedProject _trashed(String id, String name, {int daysAgo = 2}) =>
 
 /// 把页面推到根路由之上（页面内部 pop 回根，避免测试里 pop 唯一路由）。
 Future<void> _pumpPage(WidgetTester tester, ProjectsPage page) async {
+  tester.view.physicalSize = const Size(390, 844);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
   await tester.pumpWidget(CupertinoApp(
     home: Builder(
       builder: (ctx) => CupertinoButton(
@@ -32,8 +39,7 @@ Future<void> _pumpPage(WidgetTester tester, ProjectsPage page) async {
 }
 
 void main() {
-  testWidgets('渲染：名称/当前标记/计数；点非当前项目回调 onOpen 并返回',
-      (tester) async {
+  testWidgets('渲染：大标题/名称/当前标记/计数；点非当前项目回调 onOpen 并返回', (tester) async {
     final opened = <String>[];
     await _pumpPage(
         tester,
@@ -47,19 +53,23 @@ void main() {
             opened.add(id);
             return true;
           },
-          onCreate: (_) async => null,
+          onCreate: (_, __) async => null,
           onRename: (_, __) async => null,
           onDuplicate: (_) async => null,
           onTrash: (_) async => false,
           onRestore: (_) async => false,
           onDestroy: (_) async => false,
+          onSettings: () {},
         ));
 
+    // 大导航标题在 CupertinoSliverNavigationBar 的内部过渡中会渲染两份。
+    expect(find.text('我的黑板'), findsWidgets);
+    expect(find.text('2 块黑板 · 此设备'), findsOneWidget);
     expect(find.text('项目 A'), findsOneWidget);
     expect(find.text('项目 B'), findsOneWidget);
-    expect(find.text('当前'), findsOneWidget); // 项目 A 的标记
-    expect(find.text('3 块板 · 28 笔 · 刚刚'), findsNWidgets(2));
+    expect(find.text('3 块板 · 刚刚'), findsNWidgets(2));
     expect(find.text('最近删除'), findsOneWidget);
+    expect(find.text('新建黑板'), findsOneWidget);
 
     await tester.tap(find.text('项目 B'));
     await tester.pumpAndSettle();
@@ -67,7 +77,7 @@ void main() {
     expect(find.text('go'), findsOneWidget); // 已 pop 回根
   });
 
-  testWidgets('空状态', (tester) async {
+  testWidgets('空状态：小黑板插画 + 底部新建入口', (tester) async {
     await _pumpPage(
         tester,
         ProjectsPage(
@@ -77,19 +87,22 @@ void main() {
           loadTrash: () async => const [],
           readThumb: (_) async => null,
           onOpen: (_) async => false,
-          onCreate: (_) async => null,
+          onCreate: (_, __) async => null,
           onRename: (_, __) async => null,
           onDuplicate: (_) async => null,
           onTrash: (_) async => false,
           onRestore: (_) async => false,
           onDestroy: (_) async => false,
         ));
-    expect(find.text('还没有项目'), findsOneWidget);
-    expect(find.text('轻点右上角 + 新建一块黑板'), findsOneWidget);
+    expect(find.text('第一笔，从这里开始'), findsOneWidget);
+    expect(find.textContaining('一块黑板，留给你的想法'), findsOneWidget);
+    expect(find.text('最近删除'), findsNothing); // 空柜不显示回收站入口
+    expect(find.byKey(const Key('new-board')), findsOneWidget);
   });
 
-  testWidgets('新建对话框：默认名可编辑，新建回调后返回画布', (tester) async {
+  testWidgets('底部新建：默认名可编辑，可选无限画布并返回画布', (tester) async {
     String? created;
+    bool? createdInfinite;
     await _pumpPage(
         tester,
         ProjectsPage(
@@ -99,8 +112,9 @@ void main() {
           loadTrash: () async => const [],
           readThumb: (_) async => null,
           onOpen: (_) async => true,
-          onCreate: (name) async {
+          onCreate: (name, infinite) async {
             created = name;
+            createdInfinite = infinite;
             return _meta('new', name);
           },
           onRename: (_, __) async => null,
@@ -110,19 +124,61 @@ void main() {
           onDestroy: (_) async => false,
         ));
 
-    await tester.tap(find.byIcon(CupertinoIcons.add));
+    await tester.tap(find.byKey(const Key('new-board')));
     await tester.pumpAndSettle();
-    expect(find.text('新建项目'), findsOneWidget);
+    expect(find.text('新建黑板'), findsNWidgets(2)); // 底部按钮 + 对话框标题
 
     await tester.enterText(find.byType(CupertinoTextField), '课堂笔记');
+    await tester.tap(find.text('无限画布'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('新建'));
     await tester.pumpAndSettle();
 
     expect(created, '课堂笔记');
+    expect(createdInfinite, isTrue);
     expect(find.text('go'), findsOneWidget); // pop 回根
   });
 
-  testWidgets('长按动作表：移入最近删除 → onTrash', (tester) async {
+  testWidgets('重命名成功后有可见反馈', (tester) async {
+    final renamed = <String>[];
+    await _pumpPage(
+        tester,
+        ProjectsPage(
+          multiProject: true,
+          currentId: 'a',
+          loadList: () async => [_meta('a', '项目 A')],
+          loadTrash: () async => const [],
+          readThumb: (_) async => null,
+          onOpen: (_) async => true,
+          onCreate: (_, __) async => null,
+          onRename: (id, name) async {
+            renamed.add(name);
+            return _meta(id, name);
+          },
+          onDuplicate: (_) async => null,
+          onTrash: (_) async => false,
+          onRestore: (_) async => false,
+          onDestroy: (_) async => false,
+        ));
+
+    await tester.longPress(find.text('项目 A'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('重命名'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(find.text('重命名黑板'), findsOneWidget);
+
+    await tester.enterText(find.byType(CupertinoTextField), '新名字');
+    await tester.tap(find.text('存储'));
+    await tester.pumpAndSettle();
+
+    expect(renamed, ['新名字']);
+    expect(find.byKey(const Key('project-notice')), findsOneWidget);
+    expect(find.text('已重命名为「新名字」'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('卡片菜单：移入最近删除 → onTrash', (tester) async {
     final trashed = <String>[];
     var list = [_meta('a', '项目 A'), _meta('b', '项目 B')];
     await _pumpPage(
@@ -134,7 +190,7 @@ void main() {
           loadTrash: () async => const [],
           readThumb: (_) async => null,
           onOpen: (_) async => true,
-          onCreate: (_) async => null,
+          onCreate: (_, __) async => null,
           onRename: (_, __) async => null,
           onDuplicate: (_) async => null,
           onTrash: (id) async {
@@ -146,6 +202,7 @@ void main() {
           onDestroy: (_) async => false,
         ));
 
+    // 长按卡片本身，或点卡片的 44pt 更多按钮，都到同一个动作表。
     await tester.longPress(find.text('项目 B'));
     await tester.pumpAndSettle();
     expect(find.text('重命名'), findsOneWidget); // 动作表出现
@@ -156,8 +213,35 @@ void main() {
     expect(find.text('项目 B'), findsNothing); // 列表已刷新
   });
 
-  testWidgets('web 单项目模式：无新建按钮、有提示、无回收站入口',
-      (tester) async {
+  testWidgets('柜子菜单：最近删除与设置都可达', (tester) async {
+    var settings = 0;
+    await _pumpPage(
+        tester,
+        ProjectsPage(
+          multiProject: true,
+          currentId: 'a',
+          loadList: () async => [_meta('a', '项目 A')],
+          loadTrash: () async => const [],
+          readThumb: (_) async => null,
+          onOpen: (_) async => true,
+          onCreate: (_, __) async => null,
+          onRename: (_, __) async => null,
+          onDuplicate: (_) async => null,
+          onTrash: (_) async => false,
+          onRestore: (_) async => false,
+          onDestroy: (_) async => false,
+          onSettings: () => settings++,
+        ));
+
+    await tester.tap(find.byKey(const Key('cabinet-menu')));
+    await tester.pumpAndSettle();
+    expect(find.text('黑板柜'), findsOneWidget);
+    await tester.tap(find.text('设置'));
+    await tester.pumpAndSettle();
+    expect(settings, 1);
+  });
+
+  testWidgets('web 单项目模式：无新建/回收站，有本机提示', (tester) async {
     await _pumpPage(
         tester,
         ProjectsPage(
@@ -167,18 +251,17 @@ void main() {
           loadTrash: () async => const [],
           readThumb: (_) async => null,
           onOpen: (_) async => true,
-          onCreate: (_) async => null,
+          onCreate: (_, __) async => null,
           onRename: (_, __) async => null,
           onDuplicate: (_) async => null,
           onTrash: (_) async => false,
           onRestore: (_) async => false,
           onDestroy: (_) async => false,
         ));
-    expect(find.byIcon(CupertinoIcons.add), findsNothing);
-    expect(find.text('最近删除'), findsNothing);
-    expect(find.text('web 预览为单项目模式：内容自动保存在本浏览器。'),
-        findsOneWidget);
-    expect(find.text('我的黑板'), findsOneWidget);
+    expect(find.byKey(const Key('new-board')), findsNothing);
+    expect(find.byKey(const Key('trash-row')), findsNothing);
+    expect(find.text('web 预览为单项目模式：内容自动保存在本浏览器。'), findsOneWidget);
+    expect(find.text('我的黑板'), findsWidgets); // 大标题（过渡期两份）+ 项目名
   });
 
   testWidgets('回收站页：条目渲染 + 恢复/彻底删除确认', (tester) async {
@@ -211,8 +294,7 @@ void main() {
     expect(find.text('彻底删除？'), findsOneWidget); // 确认对话框
     await tester.tap(find
         .descendant(
-            of: find.byType(CupertinoAlertDialog),
-            matching: find.text('删除'))
+            of: find.byType(CupertinoAlertDialog), matching: find.text('删除'))
         .last);
     await tester.pumpAndSettle();
     expect(destroyed, ['a']);

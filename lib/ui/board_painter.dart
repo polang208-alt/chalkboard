@@ -53,7 +53,7 @@ class BackgroundPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(
       ui.Offset.zero & size,
-      ui.Paint()..color = const ui.Color(0xFF26382F),
+      ui.Paint()..color = const ui.Color(0xFF1B2620),
     );
     final tex = ChalkTextures.bgNoise();
     for (var x = 0.0; x < size.width; x += 128) {

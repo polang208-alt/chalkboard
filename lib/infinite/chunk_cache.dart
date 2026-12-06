@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/scheduler.dart';
+
 import '../document/board_document.dart';
 import '../engine/stroke_renderer.dart';
 
@@ -117,22 +119,33 @@ class ChunkCache {
       if (k.cx >= x0 && k.cx <= x1 && k.cy >= y0 && k.cy <= y1) doomed.add(k);
     }
     for (final k in doomed) {
-      _cache.remove(k)?.dispose();
+      _disposeLater(_cache.remove(k));
     }
   }
 
   void invalidateAll() {
-    for (final img in _cache.values) {
-      img.dispose();
-    }
+    final doomed = _cache.values.toList();
     _cache.clear();
+    for (final img in doomed) {
+      _disposeLater(img);
+    }
   }
 
   void _evict() {
     while (_cache.length > maxChunks) {
       final k = _cache.keys.first;
-      _cache.remove(k)?.dispose();
+      _disposeLater(_cache.remove(k));
       evictedCount++;
+    }
+  }
+
+  /// 延后一帧释放：清板/失效时当前帧可能仍在用这张 chunk 图。
+  void _disposeLater(ui.Image? img) {
+    if (img == null) return;
+    try {
+      SchedulerBinding.instance.addPostFrameCallback((_) => img.dispose());
+    } catch (_) {
+      img.dispose();
     }
   }
 }

@@ -1,9 +1,11 @@
 import 'package:flutter/cupertino.dart'
     show CupertinoApp, CupertinoThemeData, DefaultCupertinoLocalizations;
-import 'package:flutter/foundation.dart' show LicenseRegistry, LicenseEntryWithLineBreaks;
+import 'package:flutter/foundation.dart'
+    show LicenseRegistry, LicenseEntryWithLineBreaks;
 import 'package:flutter/material.dart' show DefaultMaterialLocalizations;
 import 'package:flutter/services.dart' show rootBundle;
-import 'package:flutter/widgets.dart' show runApp, Widget, BuildContext, StatelessWidget;
+import 'package:flutter/widgets.dart'
+    show runApp, Widget, BuildContext, StatelessWidget;
 import 'dart:ui' show Brightness, Color, Locale;
 
 import 'ai/ai_storage.dart';
@@ -13,15 +15,35 @@ Future<void> main() async {
   // 描摹模式/AI 配置/服务端点在非 web 平台经 shared_preferences 持久化；
   // 预载入同步缓存，保证首帧 UI 读到已持久化的值。
   await ensureStorageReady();
-  // 笔画中线数据（Arphic 字形派生）的许可随应用展示。
+  // 笔画中线数据（Arphic 字形派生）与拉丁单线字形（Hershey）的许可随应用展示。
   // （誊写已不使用任何字体——此前 LXGW 文楷的 OFL 条目随字体移除。）
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks(
         const ['Hanzi stroke medians · Make Me a Hanzi'],
         await rootBundle.loadString('assets/hanzi/NOTICE.txt'));
-    yield LicenseEntryWithLineBreaks(
-        const ['Arphic Public License 1999'],
+    yield LicenseEntryWithLineBreaks(const ['Arphic Public License 1999'],
         await rootBundle.loadString('assets/hanzi/ARPHIC-1999.txt'));
+    yield LicenseEntryWithLineBreaks(const ['Hershey Simplex · hersheytextjs'],
+        await rootBundle.loadString('assets/hershey/NOTICE.txt'));
+    yield LicenseEntryWithLineBreaks(const ['Hershey Simplex MIT License'],
+        await rootBundle.loadString('assets/hershey/LICENSE-MIT.txt'));
+    yield LicenseEntryWithLineBreaks(
+        const ['Japanese transcription data · kana + KanjiVG'],
+        await rootBundle.loadString('assets/japanese/NOTICE.txt'));
+    yield LicenseEntryWithLineBreaks(const [
+      'KanjiVG CC BY-SA 3.0'
+    ], await rootBundle.loadString('assets/japanese/KANJIVG-CC-BY-SA-3.0.txt'));
+    yield LicenseEntryWithLineBreaks(
+        const ['Hangul stroke data · hangul-writer'],
+        await rootBundle.loadString('assets/hangul/NOTICE.txt'));
+    yield LicenseEntryWithLineBreaks(const ['hangul-writer MIT License'],
+        await rootBundle.loadString('assets/hangul/LICENSE-MIT.txt'));
+    yield LicenseEntryWithLineBreaks(const ['Korean OCR · PaddleOCR PP-OCRv5'],
+        await rootBundle.loadString('assets/ocr/KOREAN-NOTICE.txt'));
+    yield LicenseEntryWithLineBreaks(const ['PaddleOCR Apache License 2.0'],
+        await rootBundle.loadString('assets/ocr/APACHE-2.0.txt'));
+    yield LicenseEntryWithLineBreaks(const ['Quick Draw doodles · CC BY 4.0'],
+        await rootBundle.loadString('assets/doodles/NOTICE.txt'));
   });
   runApp(const ChalkboardApp());
 }

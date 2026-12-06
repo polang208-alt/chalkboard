@@ -47,6 +47,56 @@ class BoardCapture {
 
   static const ui.Color bg = ui.Color(0xFF26382F);
 
+  /// 截取指定区域（世界坐标）——意图「局部放大重读」用。
+  /// 与 [capture] 同样的约定：排除 AI 自己的笔迹、排除橡皮、长边钳制。
+  /// 区域过小则按最小 64px 放大，保证模型看得清。
+  static Future<CapturedBoard?> captureRegion(
+      BoardDocument doc, ui.Rect region) async {
+    var r = region;
+    if (r.width < 64 || r.height < 64) {
+      r = ui.Rect.fromCenter(
+        center: r.center,
+        width: math.max(64.0, r.width),
+        height: math.max(64.0, r.height),
+      );
+    }
+    final longSide = math.max(r.width, r.height);
+    // 局部图要尽量大：短边也保底 320px，否则放大没有意义。
+    final s = longSide > maxSide
+        ? maxSide / longSide
+        : math.max(1.0, 320.0 / math.min(r.width, r.height));
+    final w = math.max(1, (r.width * s).round());
+    final h = math.max(1, (r.height * s).round());
+
+    final rec = ui.PictureRecorder();
+    final c = ui.Canvas(rec);
+    c.drawRect(
+      ui.Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()),
+      ui.Paint()..color = bg,
+    );
+    c.clipRect(ui.Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()));
+    c.scale(w / r.width, h / r.height);
+    c.translate(-r.left, -r.top);
+    for (final st in doc.strokesIn(r)) {
+      if (st.style.eraser) continue;
+      if (st.author == StrokeAuthor.ai) continue; // 防自指
+      StrokeRenderer.paintStroke(c, st, complete: true);
+    }
+    final img = rec.endRecording().toImageSync(w, h);
+    try {
+      final data = await img.toByteData(format: ui.ImageByteFormat.png);
+      if (data == null) return null;
+      return CapturedBoard(
+        base64Png: base64Encode(data.buffer.asUint8List()),
+        worldRect: r,
+        pxW: w,
+        pxH: h,
+      );
+    } finally {
+      img.dispose();
+    }
+  }
+
   /// 截取整块黑板内容（仅人类笔画）。返回 null = 板上没有可看的内容。
   static Future<CapturedBoard?> capture(BoardDocument doc) async {
     final hasHuman = doc.strokes

@@ -1,0 +1,123 @@
+import 'dart:convert';
+import 'dart:ui' as ui;
+
+import 'package:flutter/cupertino.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:chalkboard_mvp/ai/stroke_library.dart';
+import 'package:chalkboard_mvp/trace/svg_to_strokes.dart';
+import 'package:chalkboard_mvp/trace/trace_mode.dart';
+import 'package:chalkboard_mvp/ui/pages/trace_sheet.dart';
+
+final _png1x1 = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=');
+
+SvgTraceResult _result({int n = 2, String label = '临摹'}) => SvgTraceResult(
+      [
+        for (var i = 0; i < n; i++)
+          AiStrokeSpec(
+            color: const ui.Color(0xFFF6F1E4),
+            size: 5,
+            points: [
+              ui.Offset(i * 10, 0),
+              ui.Offset(i * 10 + 5, 10),
+              ui.Offset(i * 10 + 10, 20),
+            ],
+          ),
+      ],
+      ui.Rect.zero,
+      n,
+      modeLabel: label,
+    );
+
+Future<void> _pump(WidgetTester tester, TraceSheet sheet) async {
+  tester.view.physicalSize = const Size(390, 844);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(CupertinoApp(home: sheet));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('默认按设置档位生成，显示笔画数并可放置', (tester) async {
+    final modes = <TraceMode>[];
+    SvgTraceResult? placed;
+    await _pump(
+        tester,
+        TraceSheet(
+          imageBytes: _png1x1,
+          initialMode: TraceMode.lineArt,
+          process: (m) async {
+            modes.add(m);
+            return _result();
+          },
+          onPlace: (r) => placed = r,
+          onClose: () {},
+        ));
+
+    expect(modes, [TraceMode.lineArt]);
+    expect(find.text('临摹'), findsOneWidget);
+    expect(find.text('粉笔预览'), findsOneWidget);
+    expect(find.text('临摹 · 2 笔'), findsOneWidget);
+
+    await tester.tap(find.text('放到当前板'));
+    expect(placed, isNotNull);
+    expect(placed!.strokes.length, 2);
+  });
+
+  testWidgets('切到誊写会按新档位重新生成', (tester) async {
+    final modes = <TraceMode>[];
+    await _pump(
+        tester,
+        TraceSheet(
+          imageBytes: _png1x1,
+          initialMode: TraceMode.lineArt,
+          process: (m) async {
+            modes.add(m);
+            return _result(label: m == TraceMode.transcribe ? '誊写' : '临摹');
+          },
+          onPlace: (_) {},
+          onClose: () {},
+        ));
+
+    await tester.tap(find.text('誊写'));
+    await tester.pumpAndSettle();
+
+    expect(modes, [TraceMode.lineArt, TraceMode.transcribe]);
+    expect(find.text('誊写 · 2 笔'), findsOneWidget);
+  });
+
+  testWidgets('空结果：诚实提示，不提供放置', (tester) async {
+    await _pump(
+        tester,
+        TraceSheet(
+          imageBytes: _png1x1,
+          initialMode: TraceMode.lineArt,
+          process: (_) async => SvgTraceResult(const [], ui.Rect.zero, 0,
+              emptyHint: '这张彩色图暂时只能在 web 上描摹'),
+          onPlace: (_) {},
+          onClose: () {},
+        ));
+
+    expect(find.text('这张彩色图暂时只能在 web 上描摹'), findsOneWidget);
+    final btn = tester.widget<Opacity>(find.byKey(const Key('trace-place')));
+    expect(btn.opacity, lessThan(1)); // 放置按钮置灰
+  });
+
+  testWidgets('取消只关闭，不放置任何笔画', (tester) async {
+    var closed = 0;
+    var placed = 0;
+    await _pump(
+        tester,
+        TraceSheet(
+          imageBytes: _png1x1,
+          initialMode: TraceMode.lineArt,
+          process: (_) async => _result(),
+          onPlace: (_) => placed++,
+          onClose: () => closed++,
+        ));
+
+    await tester.tap(find.text('取消'));
+    expect(closed, 1);
+    expect(placed, 0);
+  });
+}

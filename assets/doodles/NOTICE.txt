@@ -1,0 +1,18 @@
+Quick, Draw! doodle dataset (assets/doodles/library.bin, index.json)
+
+Source: Google "Quick, Draw!" Dataset
+https://github.com/googlecreativelab/quickdraw-dataset
+License: Creative Commons Attribution 4.0 (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Modifications in this app:
+- sampled at most 80 examples per category (27,486 total) from the raw
+  simplified drawings, filtered by stroke/point count and aspect ratio,
+  deduplicated and ranked by a legibility heuristic;
+- coordinates normalized to a 1024-unit grid with 48px padding and packed
+  into the compact DQD1 binary format (scripts in the separate quickdraw_lab
+  experiment, not bundled);
+- original human stroke order is preserved; no generated or redrawn strokes.
+
+The app draws these doodles as chalk strokes on the local canvas. No network
+request is made. The dataset is not endorsed by Google.

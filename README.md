@@ -5,18 +5,25 @@ AI 黑板应用：灵感碰撞 / 草稿 / 演算。
 - **模式2**：无限拼接黑板——平移 + 捏合缩放
 - **模式3**：AI 整板助理——右下角浮钮 → 粗稿整理 / 粗稿美化（真实多模态模型或离线演示）
 
-## 交互（v0.2）
+## 交互（A · 工作室器物感）
 
-工具浮层（顶部菜单栏 + 粉笔盒）**初始不可见**：
+画布是主角：默认只保留顶栏与一条 56pt 工具坞，创作时 chrome 约占 13%：
 
-- **双指轻点**呼出/隐藏：两指同落（间隔 ≤150ms）· 每指位移 <10pt · 快速抬起（≤300ms）
-- 5 秒无操作 → ~260ms 淡出；任何指针活动（书写 / 点工具按钮 / 导航）都会推迟淡出
-- web/桌面：**右键** 呼出/隐藏；`?ui=1` 强制呼出（自动化验收用）
+- 顶栏只保留三层：黑板柜 / 标题+板信息 / 更多。板号、缩放、模式收进标题 sheet。
+- 底部工具坞：当前粉笔（点开粉笔盒）+ 毡面板擦 + 撤销 + 专注 + AI。
+- 七支粉笔默认收起；点当前粉笔或工具坞左侧展开粉笔盒，选完自动收起，
+  点画布空白也收起——不把创作节奏交给计时器。
+- 「更多」收分享 / 照片描摹 / **画一张涂鸦** / 设置 / 渲染基准 / 清空当前板。
+- AI 菜单从工具坞右侧向上弹出，点画布空白收起。
+- **显式专注**：点工具坞的展开图标，隐藏顶栏与工具坞，只留底部一个小「专注」把手；
+  点把手恢复。无计时器、不自动退出，创作节奏完全由用户掌握。
+- 板号/缩放/模式与「适合画面」都在标题 sheet（「黑板与模式」）。
+- web/桌面：无限画布滚轮缩放保留。
 
 | 模式 | 书写 | 双指拖动 | 双指捏合 | 双指轻点 |
 |---|---|---|---|---|
-| 板组 | 单指 / Pencil | 切换黑板 | — | 呼出工具 |
-| 无限画布 | 单指 / Pencil | 平移 | 缩放 | 呼出工具 |
+| 板组 | 单指 / Pencil | 切换黑板 | — | 无 |
+| 无限画布 | 单指 / Pencil | 平移 | 缩放 | 无 |
 
 - 导航（切板/平移/缩放）在任一指位移超过 ~12pt 后才**武装**，武装瞬间以当前位置为
   基线——**画布零跳动**；双指轻点期间画布完全不动（不满足轻点条件也不会误导航）
@@ -24,12 +31,53 @@ AI 黑板应用：灵感碰撞 / 草稿 / 演算。
 - 板擦 = 矢量局部擦除（v0.7）：刷过之处的笔画按几何拆段——擦中间断成两截，
   整条被盖住才整条删（无黑色擦除痕）；撤销一次性还原本次手势的全部拆分
 - 粉笔盒 = 7 支预设粉笔（颜色 × 粗细）+ 刷子 + 📷 图片导入（选图→自动描摹
-  为粉笔笔迹：**临摹**（骨架化）或**誊写**（OCR→板书笔顺重写，无字体依赖）；
+  为粉笔笔迹：**临摹**（骨架化）或**誊写**（OCR→笔画重写；汉字用 Make Me a Hanzi 笔顺，
+  英文/数字/ASCII 标点用内嵌 Hershey 单线字形，不依赖系统字体）；
   iOS/Android 临摹默认应用内 ONNX 推理（离线，INT8 模型随包，
   flutter_onnxruntime 插件；端点可在设置自定义）；
   顶部菜单 = 项目 · 模式切换 · 撤销 ·
   清板 · 基准 · 设置（设置为 AI 配置 + 描摹服务 + 关于）
-- 左下角 **AI 浮钮**（常驻）：单击弹菜单 → 粗稿整理 / 粗稿美化；AI 改过板子后
+- **画一张涂鸦**（纯离线）：更多 → 输入一句中文（如「小猫」「房子」「山」）或点快捷词
+  → 本地别名路由到 345 类 Quick Draw 手绘库 → 按**原始人类笔顺**逐笔写成粉笔笔画。
+  数据随包 `assets/doodles/library.bin`（5.70MB / 27,486 样本 / CC BY 4.0），
+  只解析 DQD1、不搬 Canvas2D 渲染器；粉尘/颗粒由现有 stroke_renderer 提供。
+  抽样只在评分前 12 张里做（人工精选样本在第 0 张），seed 可复现；
+  「画到当前板」是**追加**（不清空用户笔迹）；「换一张」只**替换刚画的那张**，
+  不会叠成一团；整组算**一次撤销**，用户一落笔替换权即失效。
+  全程零网络请求，也不调用模型。
+- **让 AI 接过画笔**（AI 浮钮 → 说一句话）：一句话 → AI 看整板截图 →
+  **先给目标再给动作**（goal-first 契约）→ 本地四只「手」落笔：
+  文字走 `TextStrokes`（中英日韩 + 数学符号真实笔顺）、物体走 Quick Draw 人类笔顺、
+  装饰与移动走既有 `StrokeLibrary` / `BoardTransform`。
+  - 目标分类（封闭枚举）：`draw_object` / `write_text` / `continue_work` / `answer` /
+    `emphasize` / `reorganize` / `correct` / `unclear`。
+  - **一致性闸门**：goal 与 actions 类型必须匹配；读板类目标
+    （续写/解答/纠错）**必须带 `readback`**（AI 把它读到的内容原文写出来，
+    状态条展示）；`unclear` 不许带动作，改为反问一句。不自洽就**整份拒绝、不落笔**。
+  - **坏计划不落本地**：JSON/goal 不对、校验不过 → 明说「无法执行（未落笔）」；
+    只有**传输层失败**（网络/超时/HTTP）才算「AI 不可用」。
+  - **兜底矩阵**：只有「画物体」有本地兜底（`DoodleScenePlanner`）；
+    续写/解答/纠错/强调/整理/写字在 AI 不可用时**明说需要模型**，
+    不许拿物体库顶替。
+  - **受限循环**：读板类目标且模型指出了目标区域时，做**一次**局部放大重读
+    （`BoardCapture.captureRegion`），修订不合法或失败则保留首版。
+  - **感知层**：截图范围 = 允许落笔的区域（**同一个矩形**，坐标系统一）；
+    随请求附**板面结构摘要**（`BoardObservation`：笔画聚类成簇，
+    给出包围盒/笔数/作者/书写先后，坐标为截图像素坐标）。
+  - **消歧策略**：单轮消歧优先——除「读不清板面」外不许反问，
+    模型选最可能理解、在 `understanding` 写明假设后直接画；
+    `unclear` 只留给读不清的场景。
+  **落笔前本地空位规划**（`IntentLayout`）：模型给的位置只是「想画在哪」，真正落笔前
+  按已有笔迹包围盒（含 AI 上一轮的笔迹）把新内容推到空位，优先零重叠、同等条件离原位最近，
+  放不下才缩小（1.0→0.8→0.62）；实在放不下**告警而不静默叠**。装饰与移动指向用户已有内容，
+  不会被挪动。「画一张涂鸦」同样走这套避让。
+  **一步交互**：填需求 → 交给 AI → **弹窗立刻关闭**，AI 自己看板面、规划、落笔，
+  不再有「卡片 + 落笔」二次确认。过程与结果都在顶部状态条：规划中可点状态条取消、
+  落笔中可点状态条停笔，写完显示 AI 自报的理解 + 逐条清单 + 做不到的地方
+  （`warnings` 不静默丢）；整组登记为一次「撤销 AI 修改」。
+  端点由用户在设置里自配（无默认端点）；**未配置时不发任何请求**，
+  失败/超时**只落本地规则**（`DoodleScenePlanner`）并在卡片上明示「已改用本地规则」。
+- 左下角 **AI 浮钮**（常驻）：单击弹菜单 → 粗稿整理 / 粗稿美化 / 说一句话；AI 改过板子后
   菜单里出现「撤销 AI 修改」（原子撤销这一轮全部移动 + 装饰）。
   **按住浮钮**兼手势助手（v0.7）：无限画布模式下，另一根手指拖画布 = 平移、
   再落一根手指可捏合缩放（按住期间画布触点不落笔）
@@ -65,7 +113,7 @@ lib/ai/ai_collaborator.dart         模式3 = 整板任务协作者（transport 
 lib/ai/ai_task.dart                 任务定义 + 变换指令模型（模型↔本地契约）
 lib/ai/board_transform.dart         指令执行：分组平移 + 装饰生成 + 原子撤销
 lib/ai/stroke_library.dart          本地装饰笔画库（框/下划线/箭头/虚线）
-lib/ui/*                            壳：模式切换/工具栏/AI 助理浮钮（只做路由）
+lib/ui/*                            壳：顶栏/紧凑工具坞/按需粉笔盒/AI 菜单（只做路由）
 ```
 
 **四条耦合规则：**
@@ -105,8 +153,8 @@ flutter test                 # 引擎/文档/相机/AI 机制单测
 ```
 
 web 预览查询参数（自动化验收）：
-- `?ui=1` 强制呼出工具浮层
 - `?settings=1` 直达设置页（AI 配置表单）
+- `?tracesheet=/testimg/testimg.jpg` 打开描摹任务 sheet（只预览，不写入）
 - `?mode=infinite` 进入无限画布（预置三簇涂鸦 + 适配缩放）
 - `?bench=1` / `?bench=2` 跑模式1/模式2渲染基准
 - `?ai=1` 自动跑一次「粗稿整理」（未配置真实 AI 时为 Mock）
@@ -131,13 +179,34 @@ lib/ai/stroke_library.dart        本地装饰笔画库（框/下划线/箭头/�
 lib/ai/ai_config.dart             真实 AI 配置（端点/密钥/模型，本机持久化）
 lib/ai/board_capture.dart         黑板离屏截图（AI 的“眼睛”，防自指）
 lib/ai/http_ai_transport.dart     OpenAI 兼容真实通道（纯函数可测）
-lib/ui/studio_mode.dart           模式枚举
-lib/ui/overlay_controller.dart    工具浮层可见性（5 秒无操作淡出）
-lib/ui/top_bar.dart               顶部菜单栏
-lib/ui/chalk_tray.dart            粉笔盒（7 预设 + 刷子）
-lib/ui/pages/…                    项目列表 / 设置（占位页）
-lib/ui/…                          壳：home / board_page / painter / bench
-test/…                             engine / document / camera / ai / chunk / overlay 测试
+lib/ui/chalk_theme.dart            A 方案色板（单一真源）
+lib/ui/studio_mode.dart            模式枚举
+lib/ui/top_bar.dart                安静顶栏（黑板柜 / 标题+板信息 / 更多）
+lib/ui/compact_dock.dart           紧凑工具坞（当前粉笔 / 板擦 / 撤销 / 专注 / AI）
+lib/ui/chalk_tray.dart             按需粉笔盒（七支粉笔，选完收起）
+lib/ui/pages/board_sheet.dart      「黑板与模式」sheet（板导航 / 模式 / 适合画面）
+lib/ui/pages/trace_sheet.dart      照片描摹 sheet（临摹/誊写 · 预览 · 放到当前板）
+lib/ui/pages/doodle_sheet.dart     「画一张」输入 sheet（本地类别路由 / 换一张）
+lib/draw/doodle_library.dart       DQD1 紧凑库解析（按需单样本）
+lib/draw/doodle_router.dart        中文别名 → 类别 + 可复现 seed
+lib/draw/doodle_player.dart        样本 → AiStrokeSpec（taper 压感 / 镜像 / 微旋转）
+lib/draw/doodle_scene.dart         本地场景规划（一句 → 多元素 + 槽位，AI 兜底）
+lib/ai/intent_plan.dart            意图计划契约（write/draw/装饰/移动）+ 归一化告警
+lib/ai/intent_transport.dart       意图通道（可取消；失败只落本地，不重试远程）
+lib/ai/intent_executor.dart        意图执行器：语义动作 → 本地四只手
+lib/ai/intent_layout.dart          落笔前空位规划（避开用户笔迹与上一轮 AI 笔迹）
+lib/trace/math_strokes.dart        数学符号单线字形（× ÷ √ ² ³ ≤ ≥ ≠ ≈ ± π ∑ ∫ ∞ ° ％）
+lib/trace/math_layout.dart         数学式二维排版（LaTeX 子集：\frac/^/_/\sqrt，盒模型）
+lib/ai/board_observation.dart      板面观察：截图 + 笔画簇结构摘要
+lib/ui/pages/intent_sheet.dart     「说一句话」输入 / 清单卡片 / 落笔确认
+lib/trace/latin_extended.dart      重音/特殊拉丁字母（NFD 分解 + 手绘记号）
+lib/trace/japanese_*.dart          假名/常用汉字笔顺（Hershey + KanjiVG）
+lib/trace/hangul_*.dart            韩文音节笔顺（hangul-writer）
+lib/trace/ocr_language.dart        誊写 OCR 语言偏好
+lib/ui/pages/projects_page.dart    项目柜（双列缩略图 / 底部新建 / 回收站）
+lib/ui/pages/settings_page.dart    设置（描摹 / 笔宽 / AI）
+lib/ui/…                           壳：home / board_page / painter / bench
+test/…                             engine / document / camera / ai / chunk / 项目柜与紧凑工具坞测试
 lib/trace/…                        v0.6 图片描摹：SVG path 解析 → 粉笔笔画 + VTracer WASM 桥
 web/vtracer/…                      VTracer 1.0 WASM 产物（426KB，MIT）
 web/vtracer_glue.js                wasm 加载胶水（window.vtracerVectorize / vtracerReady）
@@ -155,7 +224,7 @@ ssh 后运行: /data/home/bin/deploy-demo.sh
 
 粉笔盒 photo 图标 → 选图 → 本地 WASM 描摹（毫秒~秒级，零服务器）→ 色块轮廓
 逐笔写成粉笔笔画。参数：poster 预设 + spline + simplify 1.2 + max_colors 5。
-自动化验收：`?traceimg=testimg/testimg.jpg`（同源图直接走管线；
+自动化验收：`?traceimg=testimg/testimg.jpg`、`?qa_text=你好|Hello`（文本直接走字形管线；
 serve_web.py 把 `/testimg/` 前缀映射到 `test/web_images/`，不随构建打包）。
 引擎：visioncortex/vtracer 1.0（MIT），自建包装 crate `vtracer-web`
 （RGBA + JSON 参数 → SVG），wasm-pack web target 编译。
@@ -169,5 +238,26 @@ serve_web.py 把 `/testimg/` 前缀映射到 `test/web_images/`，不随构建�
 - 真实 AI 通道 `HttpAiTransport` 已实现：截图 → chat/completions → 变换指令
   JSON（区域级坐标，容错解析；不接受图片的端点自动退化为纯文本请求）
 - 整理/美化的"分组判定"按区域交集 ≥55% 认领笔画；内容严重重叠时可能漏分组
-- 无持久化（`snapshot()` 口径已定，随时可接文件/后端）；项目/设置为占位页
-- 双指翻板在 web 鼠标环境不可用（右键呼出工具 + 滚轮缩放代替）
+- 本机持久化已实现（项目柜 / 回收站 / 自动保存）；没有云同步，也不会上传内容。
+- 双指翻板在 web 鼠标环境不可用；滚轮缩放保留（工具坞常驻，粉笔盒按需展开）
+- 模式是项目级数据：新建时二选一，切换会写入当前项目；旧记录没有 mode 时沿用全局偏好。
+  模式切换不转换笔迹，两种模式各自保存画面。
+- 誊写语言：中文（Make Me a Hanzi 笔顺）、英文/数字/标点（Hershey 单线 +
+  重音分解合成）、日文（Hershey 单线假名 + KanjiVG 常用汉字笔顺）、
+  韩文（hangul-writer Jamo medians + 11172 音节组合）。
+  设置页可切换 OCR 语言：默认模型覆盖中/英/日，韩文用随包 PP-OCRv5 韩文模型。
+  西里尔、阿拉伯、印地、泰文尚未支持，检测到会跳过并记录（不伪造）。
+- 涂鸦仅移植了实验的「数据 + 回放」，没有移植 WebView / `serve.py` / 模型规划 /
+  视觉复查；AI 场景规划与 environment/primitives 留待后续阶段，默认不联网。
+- 数学：符号字形 + **二维排版**（`$...$` 内支持 `\frac{}{}`、`^{}`、`_{}`、
+  `\sqrt{}`、`\sqrt[n]{}` 与符号宏），与普通文本按基线混排；
+  子集之外的宏会**降级为普通文本并告警**。竖式（长除/长乘）、坐标系、
+  几何图仍不支持。
+- **擦除痕迹无法标注**：`BoardDocument` 不保留橡皮笔画（`endStroke` 直接
+  `_applyErase` 后返回 null），所以 AI 不知道某处曾有内容被擦掉；
+  要支持得改文档 + 持久化编解码。
+- 结构摘要只看**包围盒**：簇是「外接矩形相交」的粗聚类，一个字被拆成两簇、
+  或两个字被并成一簇都可能发生。
+- 拉丁/假名字形按字体定义顺序绘制（font-defined），不是真实手写笔顺；
+  中文（Make Me a Hanzi）与日文汉字（KanjiVG）使用有来源的书写笔顺，
+  韩文使用 hangul-writer 的标准笔顺中心线。

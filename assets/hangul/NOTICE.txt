@@ -1,0 +1,9 @@
+Hangul stroke data (lib/trace/hangul_data.dart, hangul_syllable.dart)
+
+Source: hangul-writer (https://github.com/mirodn/hangul-writer)
+Copyright (c) 2014 David Chanin (Hanzi Writer)
+Copyright (c) 2026 Miro (Hangul Writer)
+License: MIT
+
+Jamo medians and the syllable layout algorithm were ported to Dart from the
+MIT-licensed source. Full license text: assets/hangul/LICENSE-MIT.txt.

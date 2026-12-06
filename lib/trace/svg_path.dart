@@ -55,15 +55,23 @@ class SvgPathParser {
       cur.add(ui.Offset(x, y));
     }
 
-    ui.Offset sampleCubic(ui.Offset p0, ui.Offset p1, ui.Offset p2, ui.Offset p3) {
-      final approx = (p1 - p0).distance + (p2 - p1).distance + (p3 - p2).distance;
+    ui.Offset sampleCubic(
+        ui.Offset p0, ui.Offset p1, ui.Offset p2, ui.Offset p3) {
+      final approx =
+          (p1 - p0).distance + (p2 - p1).distance + (p3 - p2).distance;
       final n = (approx / sampleStep).ceil().clamp(4, 32);
       var last = p0;
       for (var s = 1; s <= n; s++) {
         final t = s / n;
         final mt = 1 - t;
-        final x = mt * mt * mt * p0.dx + 3 * mt * mt * t * p1.dx + 3 * mt * t * t * p2.dx + t * t * t * p3.dx;
-        final y = mt * mt * mt * p0.dy + 3 * mt * mt * t * p1.dy + 3 * mt * t * t * p2.dy + t * t * t * p3.dy;
+        final x = mt * mt * mt * p0.dx +
+            3 * mt * mt * t * p1.dx +
+            3 * mt * t * t * p2.dx +
+            t * t * t * p3.dx;
+        final y = mt * mt * mt * p0.dy +
+            3 * mt * mt * t * p1.dy +
+            3 * mt * t * t * p2.dy +
+            t * t * t * p3.dy;
         final np = ui.Offset(x, y);
         if ((np - last).distance > 0.01) cur.add(np);
         last = np;
@@ -89,14 +97,16 @@ class SvgPathParser {
 
     while (i < tokens.length) {
       final t = tokens[i];
-      final isCmd = _isCommand(t);
+      // tokens 混有命令字符串与数字；数字不是命令。
+      final isCmd = t is String && _isCommand(t);
       if (isCmd) {
         cmd = t;
         i++;
         if (cmd == 'Z' || cmd == 'z') {
           if (started) {
             // 闭合：补回起点
-            if (cur.isNotEmpty && (cur.last - ui.Offset(sx, sy)).distance > 0.01) {
+            if (cur.isNotEmpty &&
+                (cur.last - ui.Offset(sx, sy)).distance > 0.01) {
               cur.add(ui.Offset(sx, sy));
             }
             flush(true);
@@ -143,34 +153,39 @@ class SvgPathParser {
           cy = y;
           addPt(cx, y);
         case 'C':
-          final (x1, y1) = pair(dx: rel ? cx : null, dy: rel ? cy : null);
-          final (x2, y2) = pair();
-          final (x, y) = pair();
-          final p0 = ui.Offset(cx, cy);
+          final sx0 = cx, sy0 = cy;
+          final (x1, y1) = pair(dx: rel ? sx0 : null, dy: rel ? sy0 : null);
+          final (x2, y2) = pair(dx: rel ? sx0 : null, dy: rel ? sy0 : null);
+          final (x, y) = pair(dx: rel ? sx0 : null, dy: rel ? sy0 : null);
+          final p0 = ui.Offset(sx0, sy0);
           cx = x;
           cy = y;
           lastC2x = x2;
           lastC2y = y2;
           hadCurve = true;
-          final np = sampleCubic(p0, ui.Offset(x1, y1), ui.Offset(x2, y2), ui.Offset(x, y));
+          final np = sampleCubic(
+              p0, ui.Offset(x1, y1), ui.Offset(x2, y2), ui.Offset(x, y));
           addPt(np.dx, np.dy);
         case 'S':
-          final (x2, y2) = pair(dx: rel ? cx : null, dy: rel ? cy : null);
-          final (x, y) = pair();
-          final x1 = hadCurve ? 2 * cx - lastC2x : cx;
-          final y1 = hadCurve ? 2 * cy - lastC2y : cy;
-          final p0 = ui.Offset(cx, cy);
+          final sx0 = cx, sy0 = cy;
+          final (x2, y2) = pair(dx: rel ? sx0 : null, dy: rel ? sy0 : null);
+          final (x, y) = pair(dx: rel ? sx0 : null, dy: rel ? sy0 : null);
+          final x1 = hadCurve ? 2 * sx0 - lastC2x : sx0;
+          final y1 = hadCurve ? 2 * sy0 - lastC2y : sy0;
+          final p0 = ui.Offset(sx0, sy0);
           cx = x;
           cy = y;
           lastC2x = x2;
           lastC2y = y2;
           hadCurve = true;
-          final np = sampleCubic(p0, ui.Offset(x1, y1), ui.Offset(x2, y2), ui.Offset(x, y));
+          final np = sampleCubic(
+              p0, ui.Offset(x1, y1), ui.Offset(x2, y2), ui.Offset(x, y));
           addPt(np.dx, np.dy);
         case 'Q':
-          final (x1, y1) = pair(dx: rel ? cx : null, dy: rel ? cy : null);
-          final (x, y) = pair();
-          final p0 = ui.Offset(cx, cy);
+          final sx0 = cx, sy0 = cy;
+          final (x1, y1) = pair(dx: rel ? sx0 : null, dy: rel ? sy0 : null);
+          final (x, y) = pair(dx: rel ? sx0 : null, dy: rel ? sy0 : null);
+          final p0 = ui.Offset(sx0, sy0);
           cx = x;
           cy = y;
           lastQx = x1;
@@ -179,10 +194,11 @@ class SvgPathParser {
           final np = sampleQuad(p0, ui.Offset(x1, y1), ui.Offset(x, y));
           addPt(np.dx, np.dy);
         case 'T':
-          final (x, y) = pair(dx: rel ? cx : null, dy: rel ? cy : null);
-          final x1 = hadQuad ? 2 * cx - lastQx : cx;
-          final y1 = hadQuad ? 2 * cy - lastQy : cy;
-          final p0 = ui.Offset(cx, cy);
+          final sx0 = cx, sy0 = cy;
+          final (x, y) = pair(dx: rel ? sx0 : null, dy: rel ? sy0 : null);
+          final x1 = hadQuad ? 2 * sx0 - lastQx : sx0;
+          final y1 = hadQuad ? 2 * sy0 - lastQy : sy0;
+          final p0 = ui.Offset(sx0, sy0);
           cx = x;
           cy = y;
           lastQx = x1;
@@ -224,7 +240,9 @@ class SvgPathParser {
       if (_letters.contains(c)) {
         out.add(c);
         i++;
-      } else if (c == '-' || c == '.' || (c.codeUnitAt(0) >= 0x30 && c.codeUnitAt(0) <= 0x39)) {
+      } else if (c == '-' ||
+          c == '.' ||
+          (c.codeUnitAt(0) >= 0x30 && c.codeUnitAt(0) <= 0x39)) {
         final start = i;
         // 数字：可选负号、整数、小数、指数；SVG 允许省略分隔符（如 1-2、1.5.5）
         i++;
@@ -238,12 +256,17 @@ class SvgPathParser {
             i++;
           } else if ((ch == 'e' || ch == 'E') && i + 1 < d.length) {
             final nx = d[i + 1];
-            if (nx == '-' || nx == '+' || (nx.codeUnitAt(0) >= 0x30 && nx.codeUnitAt(0) <= 0x39)) {
+            if (nx == '-' ||
+                nx == '+' ||
+                (nx.codeUnitAt(0) >= 0x30 && nx.codeUnitAt(0) <= 0x39)) {
               i += 2;
               continue;
             }
             break;
-          } else if (ch == '-' && i > start && d[i - 1] != 'e' && d[i - 1] != 'E') {
+          } else if (ch == '-' &&
+              i > start &&
+              d[i - 1] != 'e' &&
+              d[i - 1] != 'E') {
             break; // 新负数
           } else {
             break;
