@@ -204,10 +204,12 @@ Map<String, dynamic> buildChatBody(AiConfig config, AiRequest request) {
           },
         ]
       : userText.toString();
+  final thinking = thinkingRequestFields(config.thinking);
   return <String, dynamic>{
     'model': config.model,
-    'max_tokens': 2048,
+    'max_tokens': config.thinking == ThinkingMode.on ? 4096 : 2048,
     'temperature': 0.4,
+    ...thinking,
     'messages': <Map<String, dynamic>>[
       {'role': 'system', 'content': systemPromptFor(request)},
       {'role': 'user', 'content': userContent},

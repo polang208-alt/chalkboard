@@ -23,6 +23,7 @@ class _SettingsPageState extends State<SettingsPage> {
   late final TextEditingController _endpoint;
   late final TextEditingController _apiKey;
   late final TextEditingController _model;
+  ThinkingMode _thinking = ThinkingMode.auto;
   AiConfig? _saved;
   TraceMode _traceMode = TraceMode.lineArt;
   OcrLanguage _ocrLanguage = OcrLanguage.general;
@@ -43,6 +44,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _endpoint = TextEditingController(text: _saved?.endpoint ?? '');
     _apiKey = TextEditingController(text: _saved?.apiKey ?? '');
     _model = TextEditingController(text: _saved?.model ?? '');
+    _thinking = _saved?.thinking ?? ThinkingMode.auto;
     _skelUrl = TextEditingController(text: skeletonEndpointSaved());
     _ocrUrl = TextEditingController(text: ocrEndpointSaved());
   }
@@ -61,6 +63,7 @@ class _SettingsPageState extends State<SettingsPage> {
         endpoint: _endpoint.text.trim(),
         apiKey: _apiKey.text.trim(),
         model: _model.text.trim(),
+        thinking: _thinking,
       );
 
   void _save() {
@@ -240,6 +243,20 @@ class _SettingsPageState extends State<SettingsPage> {
                                 setState(() => _obscure = !_obscure)),
                         _field('模型 · 需多模态', _model,
                             hint: 'google/gemini-2.5-flash'),
+                        const SizedBox(height: 12),
+                        const Text('思考（reasoning）',
+                            style: TextStyle(
+                                color: Color(0xFFD7DDCE), fontSize: 13)),
+                        const SizedBox(height: 4),
+                        _info(
+                          '推理型模型（nemotron / o 系列 / Qwen3-thinking / GLM 等）'
+                          '常把 token 花在推理上，正文为空——此时会提示「只返回了推理」。'
+                          '选「关闭」会发 reasoning.enabled=false 与 '
+                          'chat_template_kwargs.enable_thinking=false；'
+                          '端点忽略这两项时仍然无效，那就换个非推理模型。',
+                        ),
+                        const SizedBox(height: 8),
+                        _thinkingSegment(),
                         const SizedBox(height: 10),
                         Row(
                           children: [
@@ -471,6 +488,27 @@ class _SettingsPageState extends State<SettingsPage> {
               saveTraceMode(TraceMode.transcribe);
             }),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _thinkingSegment() {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: const Color(0xFF18281F),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          for (final m in ThinkingMode.values)
+            Expanded(
+              child: _modeButton(m.label, _thinking == m, () {
+                HapticFeedback.selectionClick();
+                setState(() => _thinking = m);
+              }),
+            ),
         ],
       ),
     );

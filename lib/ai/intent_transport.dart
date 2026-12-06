@@ -26,6 +26,10 @@ class IntentRequest {
   /// 重述模式：上一次输出不是 JSON，这次只要求 JSON（上限 1 次）。
   final bool repair;
 
+  /// 本次请求的思考开关（null = 用配置里的设置）。
+  /// 用于「模型只给推理」时自动关掉思考重试一次。
+  final ThinkingMode? thinkingOverride;
+
   const IntentRequest({
     required this.userText,
     required this.categories,
@@ -34,9 +38,11 @@ class IntentRequest {
     this.zoom = false,
     this.structure,
     this.repair = false,
+    this.thinkingOverride,
   });
 
-  IntentRequest copyWith({bool? repair}) => IntentRequest(
+  IntentRequest copyWith({bool? repair, ThinkingMode? thinkingOverride}) =>
+      IntentRequest(
         userText: userText,
         categories: categories,
         image: image,
@@ -44,6 +50,7 @@ class IntentRequest {
         zoom: zoom,
         structure: structure,
         repair: repair ?? this.repair,
+        thinkingOverride: thinkingOverride ?? this.thinkingOverride,
       );
 }
 
@@ -114,17 +121,36 @@ class HttpIntentTransport implements IntentTransport {
     _cancelled = false;
     final client = _client = clientFactory();
     try {
+      // 端点能力不一：依次退让（每次只在 400/415/422/501 时继续）：
+      // 1) json + 思考字段  2) 去掉 response_format  3) 再去掉思考字段
+      final mode = request.thinkingOverride ?? config.thinking;
+      final variants = <(bool json, ThinkingMode thinking)>[
+        (true, mode),
+        (false, mode),
+        (false, ThinkingMode.auto),
+      ];
+      (bool, ThinkingMode)? last;
       try {
         try {
-          return await _attempt(client, request, jsonMode: true);
-        } on AiHttpException catch (e) {
-          // 端点不接受 response_format / 图片：去掉这些字段重试**一次**（同一端点）。
-          final bad = e.status == 400 ||
-              e.status == 415 ||
-              e.status == 422 ||
-              e.status == 501;
-          if (!bad) rethrow;
-          return await _attempt(client, request, jsonMode: false);
+          AiHttpException? lastErr;
+          for (final v in variants) {
+            if (last == v) continue;
+            last = v;
+            try {
+              return await _attempt(client, request,
+                  jsonMode: v.$1, thinking: v.$2);
+            } on AiHttpException catch (e) {
+              final bad = e.status == 400 ||
+                  e.status == 415 ||
+                  e.status == 422 ||
+                  e.status == 501;
+              if (!bad) rethrow;
+              lastErr = e;
+            }
+          }
+          throw lastErr ?? const AiHttpException(-1, '端点拒绝了所有请求变体');
+        } on AiHttpException {
+          rethrow;
         }
       } on TimeoutException {
         if (_cancelled) throw const IntentCancelled();
@@ -143,13 +169,14 @@ class HttpIntentTransport implements IntentTransport {
     http.Client client,
     IntentRequest request, {
     required bool jsonMode,
+    required ThinkingMode thinking,
   }) async {
     final res = await client
         .post(
           Uri.parse(normalizeChatUrl(config.endpoint)),
           headers: _headers,
-          body:
-              jsonEncode(buildIntentBody(config, request, jsonMode: jsonMode)),
+          body: jsonEncode(buildIntentBody(config, request,
+              jsonMode: jsonMode, thinking: thinking)),
         )
         .timeout(timeout);
     if (_cancelled) throw const IntentCancelled();
@@ -177,8 +204,12 @@ class HttpIntentTransport implements IntentTransport {
 ///
 /// [jsonMode] = true 时带 `response_format: json_object`——没有它模型很容易
 /// 回散文而不是 JSON。端点不支持时由调用方去掉后重试一次。
-Map<String, dynamic> buildIntentBody(AiConfig config, IntentRequest request,
-    {bool jsonMode = true}) {
+Map<String, dynamic> buildIntentBody(
+  AiConfig config,
+  IntentRequest request, {
+  bool jsonMode = true,
+  ThinkingMode? thinking,
+}) {
   final img = request.image;
   final userText = StringBuffer()
     ..writeln('用户的话：${request.userText}')
@@ -201,11 +232,14 @@ Map<String, dynamic> buildIntentBody(AiConfig config, IntentRequest request,
           },
         ]
       : userText.toString();
+  final mode = thinking ?? request.thinkingOverride ?? config.thinking;
   return <String, dynamic>{
     'model': config.model,
-    'max_tokens': 1536,
+    // 推理型模型会把 token 全吃在推理上：留足预算，否则正文为空。
+    'max_tokens': mode == ThinkingMode.on ? 4096 : 3072,
     'temperature': request.repair ? 0.0 : 0.2,
     if (jsonMode) 'response_format': <String, String>{'type': 'json_object'},
+    ...thinkingRequestFields(mode),
     'messages': <Map<String, dynamic>>[
       {
         'role': 'system',

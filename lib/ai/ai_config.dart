@@ -2,6 +2,47 @@ import 'dart:convert';
 
 import 'ai_storage.dart';
 
+/// 思考（reasoning）开关。
+///
+/// 推理型模型（nemotron / o-series / Qwen3-thinking / GLM 等）常把 token 全花在
+/// 推理上，`content` 为空、只有 `reasoning_content`——JSON 契约必然不满足。
+enum ThinkingMode {
+  /// 不干预（默认）：不发任何思考相关字段。
+  auto('自动'),
+
+  /// 关闭思考：按常见约定发 `reasoning.enabled=false`，
+  /// 并同时带 `chat_template_kwargs.enable_thinking=false`（vLLM/Qwen 系）。
+  off('关闭'),
+
+  /// 显式开启：`reasoning.enabled=true`。
+  on('开启');
+
+  final String label;
+  const ThinkingMode(this.label);
+
+  static ThinkingMode parse(String? raw) => switch ((raw ?? '').toLowerCase()) {
+        'off' || 'false' || 'disabled' => ThinkingMode.off,
+        'on' || 'true' || 'enabled' => ThinkingMode.on,
+        _ => ThinkingMode.auto,
+      };
+}
+
+/// 思考开关对应的请求字段（两条通道共用）。
+///
+/// 不同端点约定不同：OpenRouter 用 `reasoning.enabled`，vLLM/Qwen 系用
+/// `chat_template_kwargs.enable_thinking`。两个都带，端点忽略未知字段即可；
+/// 若端点直接 400，由调用方去掉后重试。
+Map<String, dynamic> thinkingRequestFields(ThinkingMode mode) => switch (mode) {
+      ThinkingMode.auto => const {},
+      ThinkingMode.off => const {
+          'reasoning': {'enabled': false},
+          'chat_template_kwargs': {'enable_thinking': false},
+        },
+      ThinkingMode.on => const {
+          'reasoning': {'enabled': true},
+        },
+    };
+
 /// 真实 AI 配置（OpenAI 兼容 chat/completions 端点）。
 ///
 /// - endpoint：基地址或完整 URL。示例：
@@ -18,21 +59,37 @@ class AiConfig {
   final String apiKey;
   final String model;
 
+  /// 思考开关：默认不干预。关掉后端点若忽略该字段，仍可能在正文外给推理。
+  final ThinkingMode thinking;
+
   const AiConfig({
     required this.endpoint,
     required this.apiKey,
     required this.model,
+    this.thinking = ThinkingMode.auto,
   });
+
+  AiConfig copyWith({ThinkingMode? thinking}) => AiConfig(
+        endpoint: endpoint,
+        apiKey: apiKey,
+        model: model,
+        thinking: thinking ?? this.thinking,
+      );
 
   bool get isUsable => endpoint.trim().isNotEmpty && model.trim().isNotEmpty;
 
-  Map<String, dynamic> toJson() =>
-      {'endpoint': endpoint, 'apiKey': apiKey, 'model': model};
+  Map<String, dynamic> toJson() => {
+        'endpoint': endpoint,
+        'apiKey': apiKey,
+        'model': model,
+        'thinking': thinking.name,
+      };
 
   factory AiConfig.fromJson(Map<String, dynamic> j) => AiConfig(
         endpoint: (j['endpoint'] ?? '') as String,
         apiKey: (j['apiKey'] ?? '') as String,
         model: (j['model'] ?? '') as String,
+        thinking: ThinkingMode.parse(j['thinking'] as String?),
       );
 
   static const _key = 'chalkboard_ai_config';

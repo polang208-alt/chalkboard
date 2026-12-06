@@ -1792,38 +1792,46 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final obs = BoardObservation.build(doc: doc, area: area, image: image);
 
     final transport = _intentTransport = HttpIntentTransport(cfg);
-    try {
-      IntentPlan plan;
-      try {
-        plan = await transport.planFor(IntentRequest(
+    IntentRequest req({bool repair = false, ThinkingMode? thinking}) =>
+        IntentRequest(
           userText: text,
           categories: router.catalog,
           image: obs.image,
           bounds: area,
           structure: obs.summary,
-        ));
+          repair: repair,
+          thinkingOverride: thinking,
+        );
+    try {
+      IntentPlan plan;
+      try {
+        plan = await transport.planFor(req());
       } on IntentCancelled {
         rethrow;
       } on FormatException catch (first) {
-        // 模型没按 JSON 回答 → 先要求重述**一次**（同一端点，不是换服务）。
         debugPrint('[intent] 首次输出不合格式：$first');
-        _setTrace('AI 没按格式回答，正在要求重述…', holdSeconds: 30);
-        try {
-          plan = await transport.planFor(
-            IntentRequest(
-              userText: text,
-              categories: router.catalog,
-              image: obs.image,
-              bounds: area,
-              structure: obs.summary,
-              repair: true,
-            ),
-          );
-        } on FormatException catch (second) {
-          debugPrint('[intent] 重述仍不合格式：$second');
-          // 两次都不行 → 拒绝，**不落本地**：本地规则只会画物体，
-          // 用它顶替「续写」等于画了用户没要求的东西。
-          throw IntentRejected(_formatFailureText(second));
+        final reasoningOnly = first is IntentOutputError &&
+            first.kind == IntentOutputKind.reasoningOnly;
+        if (reasoningOnly && cfg.thinking != ThinkingMode.off) {
+          // 推理型模型把 token 花在推理上：先关掉思考重试一次（同一端点）。
+          _setTrace('模型只给了推理，正在关闭思考重试…', holdSeconds: 30);
+          try {
+            plan = await transport.planFor(req(thinking: ThinkingMode.off));
+          } on FormatException catch (second) {
+            debugPrint('[intent] 关闭思考后仍不合格式：$second');
+            throw IntentRejected(_formatFailureText(second));
+          }
+        } else {
+          // 其它格式问题 → 要求重述一次（同一端点，不是换服务）。
+          _setTrace('AI 没按格式回答，正在要求重述…', holdSeconds: 30);
+          try {
+            plan = await transport.planFor(req(repair: true));
+          } on FormatException catch (second) {
+            debugPrint('[intent] 重述仍不合格式：$second');
+            // 两次都不行 → 拒绝，**不落本地**：本地规则只会画物体，
+            // 用它顶替「续写」等于画了用户没要求的东西。
+            throw IntentRejected(_formatFailureText(second));
+          }
         }
       } catch (e) {
         // 传输层失败 = AI 不可用 → 按目标决定有没有本地兜底。
@@ -1882,8 +1890,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   String _formatFailureText(Object e) {
     if (e is IntentOutputError) {
       return switch (e.kind) {
-        IntentOutputKind.reasoningOnly =>
-          '模型只返回了推理过程、没有正文——换个非推理模型，或关掉 thinking',
+        IntentOutputKind.reasoningOnly => '模型只返回了推理过程、没有正文——在设置里把「思考」设为「关闭」，'
+            '或换个非推理模型（有的端点会忽略该开关）',
         IntentOutputKind.noJson => '模型没有输出 JSON',
         IntentOutputKind.badJson => '模型输出的 JSON 不合法',
         IntentOutputKind.badGoal => '模型没给出可识别的 goal',

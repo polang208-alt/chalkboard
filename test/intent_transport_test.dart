@@ -106,6 +106,61 @@ void main() {
     expect(off.containsKey('response_format'), isFalse);
   });
 
+  test('思考开关：off 带 reasoning/chat_template_kwargs，auto 不带', () {
+    const off = AiConfig(
+        endpoint: 'e', apiKey: '', model: 'm', thinking: ThinkingMode.off);
+    final b1 = buildIntentBody(off, req);
+    expect((b1['reasoning'] as Map)['enabled'], false);
+    expect((b1['chat_template_kwargs'] as Map)['enable_thinking'], false);
+
+    const auto = AiConfig(endpoint: 'e', apiKey: '', model: 'm');
+    final b2 = buildIntentBody(auto, req);
+    expect(b2.containsKey('reasoning'), isFalse);
+    expect(b2.containsKey('chat_template_kwargs'), isFalse);
+  });
+
+  test('请求级 thinkingOverride 覆盖配置（用于「只给推理」时自动重试）', () {
+    const auto = AiConfig(endpoint: 'e', apiKey: '', model: 'm');
+    final b =
+        buildIntentBody(auto, req.copyWith(thinkingOverride: ThinkingMode.off));
+    expect((b['reasoning'] as Map)['enabled'], false);
+  });
+
+  test('开启思考时给足 token 预算（避免正文被推理吃光）', () {
+    const on = AiConfig(
+        endpoint: 'e', apiKey: '', model: 'm', thinking: ThinkingMode.on);
+    expect(buildIntentBody(on, req)['max_tokens'], 4096);
+    expect(
+        buildIntentBody(const AiConfig(endpoint: 'e', apiKey: '', model: 'm'),
+            req)['max_tokens'],
+        3072);
+  });
+
+  test('端点拒绝思考字段（400）→ 去掉后仍能成功', () async {
+    final t = HttpIntentTransport(cfg,
+        clientFactory: () => _FakeClient((r) async {
+              final body =
+                  jsonDecode((r as http.Request).body) as Map<String, dynamic>;
+              if (body.containsKey('reasoning') ||
+                  body.containsKey('chat_template_kwargs')) {
+                return _json('bad', status: 400);
+              }
+              return _json(jsonEncode({
+                'choices': [
+                  {
+                    'message': {
+                      'content':
+                          '{"goal":"draw_object","actions":[{"type":"draw","category":"cat","rect":[0,0,50,50]}]}'
+                    }
+                  }
+                ]
+              }));
+            }));
+    final plan =
+        await t.planFor(req.copyWith(thinkingOverride: ThinkingMode.off));
+    expect(plan.actions.single.kind, IntentKind.draw);
+  });
+
   test('端点拒绝 response_format（400）→ 去掉后重试一次，仍失败则抛', () async {
     var calls = 0;
     final t = HttpIntentTransport(cfg,
