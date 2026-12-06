@@ -215,7 +215,8 @@ class ProjectSession {
       meta: m.copyWith(updatedAt: now, boardCount: _boards.length),
       page: _page,
       boards: [
-        for (final d in _boards) BoardData(List<Stroke>.of(d.strokes)),
+        for (final d in _boards)
+          BoardData(List<Stroke>.of(d.strokes), revision: d.revision),
       ],
       infinite: _infiniteDoc == null
           ? null
@@ -223,6 +224,7 @@ class ProjectSession {
               List<Stroke>.of(_infiniteDoc!.strokes),
               _camera?.pan ?? ui.Offset.zero,
               _camera?.scale ?? 1.0,
+              revision: _infiniteDoc!.revision,
             ),
       infiniteMode: _infiniteMode,
     );

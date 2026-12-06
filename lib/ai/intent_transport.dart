@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import 'ai_config.dart';
 import 'board_capture.dart';
+import 'board_observation.dart' show BoardSnapshot;
 import 'http_ai_transport.dart'
     show AiHttpException, extractAssistantText, normalizeChatUrl;
 import 'intent_plan.dart';
@@ -23,6 +24,9 @@ class IntentRequest {
   /// 板面结构摘要（笔画簇），让模型不必只靠视觉猜「这段」是哪几笔。
   final String? structure;
 
+  /// v2：结构化板面快照（稳定区域 id + 修订号）。摘要由它派生。
+  final BoardSnapshot? board;
+
   /// 重述模式：上一次输出不是 JSON，这次只要求 JSON（上限 1 次）。
   final bool repair;
 
@@ -37,6 +41,7 @@ class IntentRequest {
     this.bounds,
     this.zoom = false,
     this.structure,
+    this.board,
     this.repair = false,
     this.thinkingOverride,
   });
@@ -49,6 +54,7 @@ class IntentRequest {
         bounds: bounds,
         zoom: zoom,
         structure: structure,
+        board: board,
         repair: repair ?? this.repair,
         thinkingOverride: thinkingOverride ?? this.thinkingOverride,
       );
@@ -218,11 +224,15 @@ Map<String, dynamic> buildIntentBody(
             ? '附图是你上一轮指出的区域的**局部放大**，请重新读并修订。'
             : '当前黑板截图见附图（已有内容请避开）。')
         : '本次没有截图。')
-    ..writeln(request.structure ?? '板面结构：未提供')
-    ..writeln(request.repair
-        ? '**你上一次的输出不是 JSON 对象。** 这次只输出一个 JSON 对象，'
-            '不要任何解释、前后缀或 markdown 围栏。'
-        : '请按系统指令输出语义动作 JSON。');
+    ..writeln(request.structure ?? '板面结构：未提供');
+  if (request.board != null) {
+    userText.writeln('板面快照：rev ${request.board!.revision}，'
+        '${request.board!.regions.length} 个区域（id 见上方摘要）');
+  }
+  userText.writeln(request.repair
+      ? '**你上一次的输出不是 JSON 对象。** 这次只输出一个 JSON 对象，'
+          '不要任何解释、前后缀或 markdown 围栏。'
+      : '请按系统指令输出语义动作 JSON。');
   final dynamic userContent = img != null
       ? <Map<String, dynamic>>[
           {'type': 'text', 'text': userText.toString()},

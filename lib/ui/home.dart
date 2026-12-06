@@ -1063,10 +1063,10 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   }
 
   _StartupInk _snapshotStartupInk() => _StartupInk(
-        boards: [
-          for (final e in _engines) List<Stroke>.of(e.doc.strokes),
-        ],
+        boards: [for (final e in _engines) List<Stroke>.of(e.doc.strokes)],
+        boardRevisions: [for (final e in _engines) e.doc.revision],
         infinite: List<Stroke>.of(_infinite.doc.strokes),
+        infiniteRevision: _infinite.doc.revision,
         page: _page,
         mode: _mode,
       );
@@ -1084,16 +1084,24 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     for (var i = 0; i < n; i++) {
       final base =
           i < rec.boards.length ? rec.boards[i].strokes : const <Stroke>[];
-      final extra =
-          keep != null && i < keep.boards.length ? keep.boards[i] : const <Stroke>[];
-      final doc = BoardDocument()..restoreStrokes([...base, ...extra]);
+      final extra = keep != null && i < keep.boards.length
+          ? keep.boards[i]
+          : const <Stroke>[];
+      final rev = math.max(
+        i < rec.boards.length ? rec.boards[i].revision : 0,
+        keep != null && i < keep.boardRevisions.length
+            ? keep.boardRevisions[i]
+            : 0,
+      );
+      final doc = BoardDocument()..restoreStrokes([...base, ...extra],
+          revision: rev);
       _engines.add(BoardEngine(id: i, document: doc));
     }
     final inf = rec.infinite;
     _infinite.doc.restoreStrokes([
       ...(inf?.strokes ?? const <Stroke>[]),
       ...(keep?.infinite ?? const <Stroke>[]),
-    ]);
+    ], revision: math.max(inf?.revision ?? 0, keep?.infiniteRevision ?? 0));
     if (inf != null) {
       _infinite.camera.restore(inf.pan, inf.scale);
     }
@@ -1915,6 +1923,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           image: obs.image,
           bounds: area,
           structure: obs.summary,
+          board: obs.snapshot,
           repair: repair,
           thinkingOverride: thinking,
         );
@@ -2048,6 +2057,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         bounds: zoomArea,
         zoom: true,
         structure: zoomObs.summary,
+        board: zoomObs.snapshot,
       ));
       if (validateIntentPlan(refined) != null) return plan;
       return refined;
@@ -2759,13 +2769,17 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 /// 启动恢复前用户已经落下的笔迹（按板快照；合并而不是覆盖）。
 class _StartupInk {
   final List<List<Stroke>> boards;
+  final List<int> boardRevisions;
   final List<Stroke> infinite;
+  final int infiniteRevision;
   final int page;
   final StudioMode mode;
 
   const _StartupInk({
     required this.boards,
+    required this.boardRevisions,
     required this.infinite,
+    required this.infiniteRevision,
     required this.page,
     required this.mode,
   });

@@ -45,7 +45,11 @@ class ProjectMeta {
 /// 不含视口/缓存（那些由引擎按屏幕现算）。
 class BoardData {
   final List<Stroke> strokes;
-  const BoardData(this.strokes);
+
+  /// 该板保存时的文档修订号（v2 起；v1 数据为 0）。
+  final int revision;
+
+  const BoardData(this.strokes, {this.revision = 0});
 }
 
 /// 无限画布数据：同一 BoardDocument 口径的笔画 + 相机状态。
@@ -53,7 +57,9 @@ class InfiniteData {
   final List<Stroke> strokes;
   final ui.Offset pan;
   final double scale;
-  const InfiniteData(this.strokes, this.pan, this.scale);
+  final int revision;
+
+  const InfiniteData(this.strokes, this.pan, this.scale, {this.revision = 0});
 }
 
 /// 完整项目（project.json 的内存形态）。

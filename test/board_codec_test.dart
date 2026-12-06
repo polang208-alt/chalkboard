@@ -55,6 +55,7 @@ class Lcg {
 }
 
 void expectStrokeEq(Stroke a, Stroke b) {
+  expect(a.id, b.id, reason: '稳定 id');
   expect(a.style.color.toARGB32(), b.style.color.toARGB32(), reason: '颜色');
   expect(a.style.size, b.style.size, reason: '笔宽');
   expect(a.style.eraser, b.style.eraser, reason: '板擦标记');
@@ -113,12 +114,13 @@ void main() {
 
   test('完整项目往返：板组 + 无限画布 + 相机', () {
     final boards = [
-      BoardData(randomStrokes(12)),
-      BoardData(randomStrokes(3)),
+      BoardData(randomStrokes(12), revision: 17),
+      BoardData(randomStrokes(3), revision: 4),
       const BoardData([]),
     ];
     final inf = InfiniteData(
-        randomStrokes(30, 7), const ui.Offset(-123.456, 789.012), 0.375);
+        randomStrokes(30, 7), const ui.Offset(-123.456, 789.012), 0.375,
+        revision: 9);
     final meta = ProjectMeta(
         id: 'pabc_0001',
         name: '测试项目',
@@ -141,6 +143,9 @@ void main() {
     expect(back.infinite!.pan.dx, inf.pan.dx);
     expect(back.infinite!.pan.dy, inf.pan.dy);
     expect(back.infinite!.scale, inf.scale);
+    expect(back.infinite!.revision, 9);
+    expect(back.boards[0].revision, 17);
+    expect(back.boards[1].revision, 4);
     for (var i = 0; i < boards.length; i++) {
       expect(back.boards[i].strokes.length, boards[i].strokes.length);
       for (var j = 0; j < boards[i].strokes.length; j++) {
@@ -211,5 +216,42 @@ void main() {
       }),
       throwsFormatException,
     );
+  });
+
+  test('v1 旧数据无损读入：补稳定 id，revision 归零，下次写 v2', () {
+    final v1 = <String, dynamic>{
+      'fmt': 1,
+      'id': 'legacy',
+      'name': '旧项目',
+      'createdAt': 1732800000000,
+      'updatedAt': 1732800000000,
+      'boards': [
+        {
+          'strokes': [
+            {
+              'c': 0xFFF6F1E4,
+              'w': 7.0,
+              'e': false,
+              't': 0.65,
+              's': 0.5,
+              'p': true,
+              'a': 'human',
+              'pts': [1.0, 2.0, 0.5, 3.0, 4.0, 0.5],
+            },
+          ],
+        },
+      ],
+    };
+    final rec = BoardCodec.recordFromJson(v1);
+    final stroke = rec.boards.single.strokes.single;
+    expect(stroke.id, isNotEmpty);
+    expect(rec.boards.single.revision, 0);
+
+    final v2 = BoardCodec.recordToJson(rec);
+    expect(v2['fmt'], BoardCodec.fmt);
+    final board = (v2['boards'] as List).single as Map<String, dynamic>;
+    expect(board['rev'], 0);
+    final s = (board['strokes'] as List).single as Map<String, dynamic>;
+    expect(s['id'], stroke.id);
   });
 }

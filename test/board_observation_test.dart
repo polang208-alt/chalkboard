@@ -71,6 +71,38 @@ void main() {
     expect(obs.summary.contains('已擦除'), isTrue);
   });
 
+  test('区域 id 稳定：同一组笔画重建不变；成员变化才变', () {
+    final doc = docWith([
+      [const ui.Offset(10, 10), const ui.Offset(60, 10)],
+      [const ui.Offset(12, 14), const ui.Offset(58, 16)],
+    ]);
+    final a = BoardObservation.build(doc: doc, area: area);
+    final b = BoardObservation.build(doc: doc, area: area);
+    expect(a.snapshot.regions, hasLength(1));
+    expect(a.snapshot.regions.single.id, b.snapshot.regions.single.id);
+    expect(a.summary.contains(a.snapshot.regions.single.id), isTrue);
+
+    // 新增一笔归入同一簇 → 成员集合变了，id 必须变（缓存不会串）。
+    doc.beginStroke(const ui.Offset(14, 20), 0.5,
+        const StrokeStyle(color: ui.Color(0xFFFFFFFF), size: 3),
+        simulatedPressure: false);
+    doc.extendStroke(const ui.Offset(56, 22), 0.5);
+    doc.endStroke();
+    final c = BoardObservation.build(doc: doc, area: area);
+    expect(c.snapshot.regions.single.id,
+        isNot(a.snapshot.regions.single.id));
+  });
+
+  test('快照带修订号，且与文档一致', () {
+    final doc = docWith([
+      [const ui.Offset(10, 10), const ui.Offset(60, 10)],
+    ]);
+    final obs = BoardObservation.build(doc: doc, area: area);
+    expect(obs.snapshot.revision, doc.revision);
+    expect(obs.snapshot.regions.single.strokeIds, isNotEmpty);
+    expect(obs.snapshot.toJson()['rev'], doc.revision);
+  });
+
   test('有截图时摘要坐标换成截图像素坐标', () {
     final doc = docWith([
       [const ui.Offset(0, 0), const ui.Offset(200, 100)],

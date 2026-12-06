@@ -27,10 +27,15 @@ class BoardObservation {
   /// 结构摘要（坐标为截图像素坐标；无截图时为世界坐标）。
   final String summary;
 
+  /// 机器可读的板面快照：稳定 region id + 笔画 id + 修订号。
+  /// AI 请求与后续的 OCR/公式标注都挂在它上面。
+  final BoardSnapshot snapshot;
+
   const BoardObservation({
     required this.image,
     required this.area,
     required this.summary,
+    required this.snapshot,
   });
 
   /// 簇数量上限（超出按面积从大到小截断，并在摘要里说明）。
@@ -47,12 +52,45 @@ class BoardObservation {
     int maxClusters = BoardObservation.maxClusters,
   }) {
     final clusters = _cluster(doc, area);
+    final regions = _regions(clusters);
     return BoardObservation(
       image: image,
       area: area,
-      summary:
-          _summary(clusters, image, maxClusters, _erasedRects(doc, area)),
+      summary: _summary(regions, image, maxClusters, _erasedRects(doc, area)),
+      snapshot: BoardSnapshot(
+        revision: doc.revision,
+        area: area,
+        regions: regions,
+        image: image,
+      ),
     );
+  }
+
+  static List<BoardRegion> _regions(List<_Cluster> clusters) => [
+        for (final c in clusters)
+          BoardRegion(
+            id: _regionId(c.strokeIds),
+            rect: c.rect,
+            strokeIds: c.strokeIds.toList()..sort(),
+            strokeCount: c.count,
+            hasAi: c.authors.contains(StrokeAuthor.ai),
+            order: c.order,
+          ),
+      ];
+
+  /// FNV-1a over sorted stroke ids：同一组成员 → 同一 id（跨重启稳定）。
+  static String _regionId(Iterable<String> ids) {
+    final sorted = ids.toList()..sort();
+    var h = 0x811c9dc5;
+    for (final id in sorted) {
+      for (final c in id.codeUnits) {
+        h ^= c;
+        h = (h * 0x01000193) & 0xffffffff;
+      }
+      h ^= 0x1f;
+      h = (h * 0x01000193) & 0xffffffff;
+    }
+    return 'r-${h.toRadixString(16).padLeft(8, '0')}';
   }
 
   /// 擦除区域：把最近的手势轨迹合并成若干块（重叠即并），最多 8 块。
@@ -113,11 +151,12 @@ class BoardObservation {
         }
       }
       if (hit == null) {
-        clusters.add(_Cluster(b, 1, {s.author}, clusters.length));
+        clusters.add(_Cluster(b, 1, {s.author}, clusters.length, {s.id}));
       } else {
         hit.rect = hit.rect.expandToInclude(b);
         hit.count++;
         hit.authors.add(s.author);
+        hit.strokeIds.add(s.id);
       }
     }
     // 链式合并：簇之间也可能因后续笔画而相交。
@@ -132,6 +171,7 @@ class BoardObservation {
             a.rect = a.rect.expandToInclude(b.rect);
             a.count += b.count;
             a.authors.addAll(b.authors);
+            a.strokeIds.addAll(b.strokeIds);
             a.order = a.order < b.order ? a.order : b.order;
             clusters.removeAt(j);
             merged = true;
@@ -145,7 +185,7 @@ class BoardObservation {
   }
 
   static String _summary(
-    List<_Cluster> clusters,
+    List<BoardRegion> regions,
     CapturedBoard? img,
     int maxClusters,
     List<ui.Rect> erased,
@@ -174,12 +214,12 @@ class BoardObservation {
     }
 
     final b = StringBuffer();
-    if (clusters.isEmpty) {
+    if (regions.isEmpty) {
       b.write('板面结构：这块区域是空的（没有已有笔迹）。');
     } else {
-      final shown = clusters.length <= maxClusters
-          ? clusters
-          : ([...clusters]..sort((a, b) {
+      final shown = regions.length <= maxClusters
+          ? regions
+          : ([...regions]..sort((a, b) {
                   final aa = a.rect.width * a.rect.height;
                   final bb = b.rect.width * b.rect.height;
                   return bb.compareTo(aa);
@@ -191,12 +231,13 @@ class BoardObservation {
             '[x,y,宽,高]；按书写先后排序）：');
       var i = 1;
       for (final c in shown) {
-        final who = c.authors.contains(StrokeAuthor.ai) ? 'AI' : '用户';
-        b.writeln('- 内容簇 $i：${fmt(c.rect)}，${c.count} 笔（$who）');
+        final who = c.hasAi ? 'AI' : '用户';
+        b.writeln(
+            '- 内容簇 $i（${c.id}）：${fmt(c.rect)}，${c.strokeCount} 笔（$who）');
         i++;
       }
-      if (clusters.length > maxClusters) {
-        b.writeln('- …另有 ${clusters.length - maxClusters} 个较小的簇未列出');
+      if (regions.length > maxClusters) {
+        b.writeln('- …另有 ${regions.length - maxClusters} 个较小的簇未列出');
       }
     }
     if (erased.isNotEmpty) {
@@ -209,10 +250,62 @@ class BoardObservation {
   }
 }
 
+/// 一块语义区域：由笔画簇派生，id 只随**成员笔画 id 集合**变化。
+///
+/// 这是 v2 的关键：区域不是临时 UI 概念，而是后续 OCR、公式识别、AI 引用
+/// 都能挂靠的稳定身份。rect 只是快照，真实来源是 [strokeIds]。
+class BoardRegion {
+  final String id;
+  final ui.Rect rect;
+  final List<String> strokeIds;
+  final int strokeCount;
+  final bool hasAi;
+  final int order;
+
+  const BoardRegion({
+    required this.id,
+    required this.rect,
+    required this.strokeIds,
+    required this.strokeCount,
+    required this.hasAi,
+    required this.order,
+  });
+}
+
+/// 板面快照：AI 请求、语义缓存、未来的增量识别共用这一份结构。
+class BoardSnapshot {
+  final int revision;
+  final ui.Rect area;
+  final List<BoardRegion> regions;
+  final CapturedBoard? image;
+
+  const BoardSnapshot({
+    required this.revision,
+    required this.area,
+    required this.regions,
+    this.image,
+  });
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'rev': revision,
+        'area': [area.left, area.top, area.width, area.height],
+        'regions': [
+          for (final r in regions)
+            {
+              'id': r.id,
+              'rect': [r.rect.left, r.rect.top, r.rect.width, r.rect.height],
+              'strokes': r.strokeIds,
+              'author': r.hasAi ? 'ai' : 'human',
+            },
+        ],
+      };
+}
+
 class _Cluster {
   ui.Rect rect;
   int count;
   final Set<StrokeAuthor> authors;
   int order;
-  _Cluster(this.rect, this.count, this.authors, this.order);
+  final Set<String> strokeIds;
+  _Cluster(this.rect, this.count, this.authors, this.order, this.strokeIds);
 }

@@ -57,6 +57,11 @@ class BoardDocument extends ChangeNotifier {
   final double cellSize;
 
   final List<Stroke> strokes = [];
+
+  /// 文档修订号：任何影响内容/撤销栈的变更都单调 +1。
+  /// 语义缓存、AI 快照、journal 都以它为失效/排序依据。
+  int revision = 0;
+
   Stroke? active;
   double activeLen = 0; // 活跃笔画累计长度（双指手势"误触放弃"判据）
   ui.Offset? eraserCursor;
@@ -107,6 +112,7 @@ class BoardDocument extends ChangeNotifier {
         author: author);
     activeLen = 0;
     if (style.eraser) eraserCursor = p;
+    revision++;
     notifyListeners();
   }
 
@@ -116,6 +122,7 @@ class BoardDocument extends ChangeNotifier {
     activeLen += (p - a.points.last.pos).distance;
     a.points.add(StrokePoint(p, pressure));
     if (a.style.eraser) eraserCursor = p;
+    revision++;
     notifyListeners();
   }
 
@@ -131,6 +138,7 @@ class BoardDocument extends ChangeNotifier {
 
     if (a.style.eraser) {
       _applyErase(a);
+      revision++;
       notifyListeners();
       return null;
     }
@@ -144,6 +152,7 @@ class BoardDocument extends ChangeNotifier {
       _ops.add(_UndoOp.commit(a));
     }
     onStrokeCommitted?.call(a);
+    revision++;
     notifyListeners();
     return a;
   }
@@ -151,6 +160,7 @@ class BoardDocument extends ChangeNotifier {
   void cancelActive() {
     active = null;
     eraserCursor = null;
+    revision++;
     notifyListeners();
   }
 
@@ -191,6 +201,7 @@ class BoardDocument extends ChangeNotifier {
       }
       if (removed.isEmpty) return null;
       onStrokesRemoved?.call(removed);
+      revision++;
       notifyListeners();
       return RemovedStroke(removed.first, cells);
     }
@@ -200,6 +211,7 @@ class BoardDocument extends ChangeNotifier {
       if (i >= 0) strokes.removeAt(i);
       final cells = _unregister(committed);
       onStrokesRemoved?.call([committed]);
+      revision++;
       notifyListeners();
       return RemovedStroke(committed, cells);
     }
@@ -232,6 +244,7 @@ class BoardDocument extends ChangeNotifier {
       onStrokesRemoved?.call(removedParts);
       onStrokesRestored?.call(restored);
       if (op.trail != null) eraseTrails.remove(op.trail);
+      revision++;
       notifyListeners();
       return null;
     }
@@ -251,6 +264,7 @@ class BoardDocument extends ChangeNotifier {
     _ops.clear();
     _batchStrokes = null;
     onCleared?.call();
+    revision++;
     notifyListeners();
     return old;
   }
@@ -262,7 +276,8 @@ class BoardDocument extends ChangeNotifier {
   /// - 通知走 onCleared + onStrokesRestored 一次批量——两种引擎对 restored
   ///   都是全量重放缓存，避免逐笔烘焙；
   /// - 输入 list 不拷贝、直接持有（调用方应传入自建列表，不与活动笔画共享引用）。
-  void restoreStrokes(List<Stroke> list) {
+  void restoreStrokes(List<Stroke> list, {int revision = 0}) {
+    this.revision = revision;
     strokes.clear();
     active = null;
     eraserCursor = null;
@@ -304,6 +319,7 @@ class BoardDocument extends ChangeNotifier {
     }
     if (moved.isEmpty) return;
     onStrokesTransformed?.call(moved, oldBounds);
+    revision++;
     notifyListeners();
   }
 
@@ -324,6 +340,7 @@ class BoardDocument extends ChangeNotifier {
     }
     if (moved.isEmpty) return;
     onStrokesTransformed?.call(moved, oldBounds);
+    revision++;
     notifyListeners();
   }
 
@@ -339,6 +356,7 @@ class BoardDocument extends ChangeNotifier {
     }
     if (removed.isEmpty) return;
     onStrokesRemoved?.call(removed);
+    revision++;
     notifyListeners();
   }
 

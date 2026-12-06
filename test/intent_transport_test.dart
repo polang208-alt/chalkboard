@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:chalkboard_mvp/ai/ai_config.dart';
 import 'package:chalkboard_mvp/ai/board_capture.dart';
+import 'package:chalkboard_mvp/ai/board_observation.dart' show BoardRegion, BoardSnapshot;
 import 'package:chalkboard_mvp/ai/http_ai_transport.dart' show AiHttpException;
 import 'package:chalkboard_mvp/ai/intent_plan.dart';
 import 'package:chalkboard_mvp/ai/intent_transport.dart';
@@ -78,6 +79,36 @@ void main() {
         ));
     final content = (body['messages'] as List)[1]['content'] as List;
     expect(content.any((p) => (p as Map)['type'] == 'image_url'), isTrue);
+  });
+
+  test('带 BoardSnapshot：prompt 写明修订号与区域数', () {
+    final body = buildIntentBody(
+        cfg,
+        const IntentRequest(
+          userText: '3x+6=?',
+          categories: [('cat', '猫')],
+          board: BoardSnapshot(
+            revision: 7,
+            area: Rect.fromLTWH(0, 0, 100, 100),
+            regions: [
+              BoardRegion(
+                id: 'r-abc12345',
+                rect: Rect.fromLTWH(10, 10, 60, 30),
+                strokeIds: ['s1', 's2'],
+                strokeCount: 2,
+                hasAi: false,
+                order: 0,
+              ),
+            ],
+          ),
+        ));
+    final text = (() {
+      final msgs = body['messages'] as List;
+      final content = (msgs[1] as Map)['content'];
+      return content is String ? content : jsonEncode(content);
+    })();
+    expect(text.contains('板面快照：rev 7'), isTrue);
+    expect(text.contains('1 个区域'), isTrue);
   });
 
   test('放大重读请求：提示与 user 文本都说明是局部放大', () {

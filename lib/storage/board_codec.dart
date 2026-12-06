@@ -17,11 +17,12 @@ import 'project_record.dart';
 class BoardCodec {
   BoardCodec._();
 
-  static const int fmt = 1;
+  static const int fmt = 2;
 
   // ---------------- 笔画 ----------------
 
   static Map<String, dynamic> strokeToJson(Stroke s) => <String, dynamic>{
+        'id': s.id,
         'c': s.style.color.toARGB32(),
         'w': q3(s.style.size),
         'e': s.style.eraser,
@@ -61,13 +62,16 @@ class BoardCodec {
       points,
       j['p'] != false, // 防御默认：老数据缺字段按"模拟压力"处理
       author: j['a'] == 'ai' ? StrokeAuthor.ai : StrokeAuthor.human,
+      id: j['id'] as String?, // v1 缺失时构造器补新 id
     );
   }
 
   // ---------------- 文档（一组笔画） ----------------
 
-  static Map<String, dynamic> docToJson(List<Stroke> strokes) =>
+  static Map<String, dynamic> docToJson(List<Stroke> strokes,
+          {int revision = 0}) =>
       <String, dynamic>{
+        'rev': revision,
         'strokes': [for (final s in strokes) strokeToJson(s)],
       };
 
@@ -91,26 +95,30 @@ class BoardCodec {
         if (r.infiniteMode != null)
           'mode': r.infiniteMode! ? 'infinite' : 'paged',
         'boards': [
-          for (final b in r.boards) docToJson(b.strokes),
+          for (final b in r.boards)
+            docToJson(b.strokes, revision: b.revision),
         ],
         'infinite': r.infinite == null
             ? null
             : {
                 'pan': [q3(r.infinite!.pan.dx), q3(r.infinite!.pan.dy)],
                 'scale': q3(r.infinite!.scale),
-                ...docToJson(r.infinite!.strokes),
+                ...docToJson(r.infinite!.strokes,
+                    revision: r.infinite!.revision),
               },
       };
 
   static ProjectRecord recordFromJson(Map<String, dynamic> j) {
     final v = (j['fmt'] as num?)?.toInt() ?? 0;
-    if (v != fmt) {
-      throw FormatException('未知格式版本: $v（当前支持 $fmt）');
+    // v1（无 stroke id / 无 revision）可无损读入；下次保存自动写 v2。
+    if (v != 1 && v != fmt) {
+      throw FormatException('未知格式版本: $v（当前支持 1..$fmt）');
     }
     final id = j['id'] as String;
     final boards = [
       for (final b in (j['boards'] as List? ?? const []))
-        BoardData(docFromJson(b as Map<String, dynamic>)),
+        BoardData(docFromJson(b as Map<String, dynamic>),
+            revision: (b['rev'] as num?)?.toInt() ?? 0),
     ];
     final inf = j['infinite'] as Map<String, dynamic>?;
     final infinite = inf == null
@@ -122,6 +130,7 @@ class BoardCodec {
               ((inf['pan'] as List?)?[1] as num?)?.toDouble() ?? 0,
             ),
             (inf['scale'] as num?)?.toDouble() ?? 1.0,
+            revision: (inf['rev'] as num?)?.toInt() ?? 0,
           );
     final meta = ProjectMeta(
       id: id,

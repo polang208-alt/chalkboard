@@ -38,12 +38,24 @@ class StrokeStyle {
 }
 
 /// 一条笔画。points 可变（活跃笔画持续追加），提交后不可再改。
+///
+/// [id] 是文档层语义引用的稳定身份：区域、journal、AI 快照都按 id 指代，
+/// 不依赖列表下标（下标会因擦除/撤销/排序漂移）。新建时自动生成，
+/// 反序列化时必须原样带回；旧数据缺失则现场补一个。
 class Stroke {
   final StrokeStyle style;
   final List<StrokePoint> points;
   /// true = 无硬件压力（手指/鼠标），用速度模拟；false = 使用真实压感（Apple Pencil）。
   final bool simulatedPressure;
   final StrokeAuthor author;
+  final String id;
+
+  static int _seq = 0;
+  static String newId() =>
+      's${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}'
+      '-${(_seq++).toRadixString(36)}';
+
   Stroke(this.style, this.points, this.simulatedPressure,
-      {this.author = StrokeAuthor.human});
+      {this.author = StrokeAuthor.human, String? id})
+      : id = id ?? newId();
 }
