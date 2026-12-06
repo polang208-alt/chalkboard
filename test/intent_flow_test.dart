@@ -54,6 +54,29 @@ void main() {
     expect(board(tester).engine.doc.strokes, isEmpty);
   });
 
+  testWidgets('键盘弹出时输入框抬到键盘上方（不被遮挡）', (tester) async {
+    AiConfig.save(const AiConfig(
+        endpoint: 'http://127.0.0.1:9/v1', apiKey: '', model: 'm'));
+    await boot(tester);
+    await tester.tap(find.byKey(const Key('ai-fab')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('说一句话'));
+    await tester.pumpAndSettle();
+
+    tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+
+    final field = tester.getRect(find.byKey(const Key('intent-input')));
+    // 逻辑尺寸 390x844，键盘从 y=524 开始。
+    expect(field.bottom, lessThanOrEqualTo(844 - 320));
+    expect(field.top, greaterThanOrEqualTo(0));
+    // 提交按钮也要在键盘上方，否则用户提交不了。
+    final submit = tester.getRect(
+        find.byKey(const Key('intent-primary-交给 AI')));
+    expect(submit.bottom, lessThanOrEqualTo(844 - 320));
+  });
+
   testWidgets('提交即关弹窗 → AI 落笔 → 状态条说明 → 一次撤销', (tester) async {
     // 必然连不上的端点：验证失败链只落本地，且界面明示。
     AiConfig.save(const AiConfig(

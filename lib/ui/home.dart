@@ -18,7 +18,7 @@ import 'package:flutter/cupertino.dart'
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart'
-    show kIsWeb, kDebugMode, defaultTargetPlatform, TargetPlatform, debugPrint;
+    show kIsWeb, kDebugMode, defaultTargetPlatform, TargetPlatform, debugPrint, visibleForTesting;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -86,6 +86,10 @@ import 'top_bar.dart';
 class ChalkboardHome extends StatefulWidget {
   const ChalkboardHome({super.key});
 
+  /// 测试注入：替换默认项目仓库（用于"启动恢复前落笔"等回归）。
+  @visibleForTesting
+  static Future<ProjectRepo> Function()? debugRepoOpener;
+
   @override
   State<ChalkboardHome> createState() => _ChalkboardHomeState();
 }
@@ -146,6 +150,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   // ---- 会话持久化（M2）：自动保存 + 杀 App 重启恢复 ----
   ProjectSession? _session;
+  bool _sessionInitializing = false;
+  int _sessionAttempts = 0;
   DateTime _lastThumbAt = DateTime.fromMillisecondsSinceEpoch(0);
   late final AppLifecycleListener _lifecycle = AppLifecycleListener(
     onStateChange: (s) {
@@ -1006,47 +1012,99 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   /// 启动恢复：打开仓库 → 选定项目 → 重建引擎/相机。仓库不可用则静默
   /// 降级（本次会话不持久化，功能照常）。
   Future<void> _sessionInit() async {
-    final ProjectRepo repo;
+    if (_session != null || _sessionInitializing) return;
+    _sessionInitializing = true;
     try {
-      repo = await openDefaultRepo();
+      final ProjectRepo repo;
+      try {
+        repo = await (ChalkboardHome.debugRepoOpener ?? openDefaultRepo)();
+      } catch (e) {
+        debugPrint('[session] 仓库打开失败: $e');
+        _scheduleSessionRetry();
+        return;
+      }
+      final session = ProjectSession(repo);
+      session.onSaved = _onSessionSaved;
+      final rec = await session.bootstrap(newBoardCount: 5);
+      if (rec == null) {
+        debugPrint('[session] 启动恢复失败，稍后重试');
+        _scheduleSessionRetry();
+        return;
+      }
+      _session = session;
+      // 启动窗口内用户可能已经落笔：先快照，再恢复，最后合并回去并立刻落盘。
+      // 否则这些笔画会被磁盘记录覆盖——首启时表现为「写了却没保存」。
+      final pending = _snapshotStartupInk();
+      _restoreProject(rec, pending: pending);
+      if (pending.hasInk) {
+        session.markDirty();
+        unawaited(session.flush());
+      }
+      if (mounted) setState(() {}); // 触发 PageView 重建到新引擎集
     } catch (e) {
-      debugPrint('[session] 仓库打开失败(不持久化): $e');
+      // 插件/磁盘异常同样不能静默：重试，最终给出可见提示。
+      debugPrint('[session] 启动异常: $e');
+      _scheduleSessionRetry();
+    } finally {
+      _sessionInitializing = false;
+    }
+  }
+
+  /// 启动恢复失败（磁盘/插件瞬时不可用）时重试几次，避免整个会话静默不保存。
+  void _scheduleSessionRetry() {
+    if (_sessionAttempts >= 3) {
+      _setTrace('项目保存暂不可用（多次恢复失败），请重启 App', holdSeconds: 8);
       return;
     }
-    final session = ProjectSession(repo);
-    session.onSaved = _onSessionSaved;
-    final rec = await session.bootstrap(newBoardCount: 5);
-    if (rec == null) return;
-    _session = session;
-    _restoreProject(rec);
-    if (mounted) setState(() {}); // 触发 PageView 重建到新引擎集
+    _sessionAttempts++;
+    Future<void>.delayed(const Duration(seconds: 2), () {
+      if (mounted && _session == null) unawaited(_sessionInit());
+    });
   }
+
+  _StartupInk _snapshotStartupInk() => _StartupInk(
+        boards: [
+          for (final e in _engines) List<Stroke>.of(e.doc.strokes),
+        ],
+        infinite: List<Stroke>.of(_infinite.doc.strokes),
+        page: _page,
+        mode: _mode,
+      );
 
   /// 把磁盘记录应用到引擎集：重建板组（数量以记录为准，≥1 块），
   /// 恢复无限画布笔画与相机、回到上次停的板，并恢复这块黑板的模式。
-  void _restoreProject(ProjectRecord rec) {
+  void _restoreProject(ProjectRecord rec, {_StartupInk? pending}) {
+    final keep = (pending != null && pending.hasInk) ? pending : null;
     for (final e in _engines) {
       e.dispose();
     }
     _engines.clear();
-    final n = math.max(1, rec.boards.length);
+    final n = math.max(
+        1, math.max(rec.boards.length, keep?.boards.length ?? 0));
     for (var i = 0; i < n; i++) {
-      final doc = BoardDocument()
-        ..restoreStrokes(
-            i < rec.boards.length ? rec.boards[i].strokes : const <Stroke>[]);
+      final base =
+          i < rec.boards.length ? rec.boards[i].strokes : const <Stroke>[];
+      final extra =
+          keep != null && i < keep.boards.length ? keep.boards[i] : const <Stroke>[];
+      final doc = BoardDocument()..restoreStrokes([...base, ...extra]);
       _engines.add(BoardEngine(id: i, document: doc));
     }
     final inf = rec.infinite;
-    _infinite.doc.restoreStrokes(inf?.strokes ?? const <Stroke>[]);
+    _infinite.doc.restoreStrokes([
+      ...(inf?.strokes ?? const <Stroke>[]),
+      ...(keep?.infinite ?? const <Stroke>[]),
+    ]);
     if (inf != null) {
       _infinite.camera.restore(inf.pan, inf.scale);
     }
     // 旧记录没有 mode：沿用全局偏好；新记录以项目自己的模式为准。
-    _mode = (rec.infiniteMode ?? (loadStudioMode() == StudioMode.infinite))
-        ? StudioMode.infinite
-        : StudioMode.paged;
+    // 启动窗口里用户切过模式/翻过板：以用户的现场状态为准。
+    _mode = keep?.mode ??
+        ((rec.infiniteMode ?? (loadStudioMode() == StudioMode.infinite))
+            ? StudioMode.infinite
+            : StudioMode.paged);
     saveStudioMode(_mode);
-    _page = rec.page.clamp(0, n - 1);
+    _page = (keep?.page ?? rec.page).clamp(0, n - 1);
     if (_pages.hasClients) {
       _pages.jumpToPage(_page);
     } else {
@@ -2696,4 +2754,22 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       ),
     );
   }
+}
+
+/// 启动恢复前用户已经落下的笔迹（按板快照；合并而不是覆盖）。
+class _StartupInk {
+  final List<List<Stroke>> boards;
+  final List<Stroke> infinite;
+  final int page;
+  final StudioMode mode;
+
+  const _StartupInk({
+    required this.boards,
+    required this.infinite,
+    required this.page,
+    required this.mode,
+  });
+
+  bool get hasInk =>
+      infinite.isNotEmpty || boards.any((b) => b.isNotEmpty);
 }

@@ -79,6 +79,10 @@ class ProjectSession {
 
   void _onDocChange() => _markDirty();
 
+  /// 启动恢复时把「用户在会话就绪前画的笔迹」合并进项目后，显式标脏。
+  /// 这些笔画没有经过 listener（watch 之前就存在），不标脏会被 flush 跳过。
+  void markDirty() => _markDirty();
+
   /// 视图态变化（翻板）也算编辑——重启要回到上次停的板。
   void onPageChanged(int page) {
     if (_page == page) return;

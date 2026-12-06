@@ -266,6 +266,7 @@ void main() {
       expect(s.contains('不要为了谨慎而反问'), isTrue);
       expect(s.contains(r'\frac'), isTrue);
       expect(s.contains('读不清板面'), isTrue);
+      expect(s.contains('逐字符'), isTrue);
       expect(s.contains('画只猫'), isTrue);
     });
 

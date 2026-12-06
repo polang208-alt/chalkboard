@@ -53,7 +53,18 @@ class _IntentSheetState extends State<IntentSheet> {
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.paddingOf(context).bottom;
-    return Container(
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    // showCupertinoModalPopup 不会自己避开键盘：整体抬到键盘上方，
+    // 并限制高度，让内部 SingleChildScrollView 接管（小屏/横屏也可用）。
+    final maxHeight =
+        MediaQuery.sizeOf(context).height - keyboard - 24;
+    return AnimatedPadding(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOut,
+      padding: EdgeInsets.only(bottom: keyboard),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        child: Container(
       decoration: const BoxDecoration(
         color: ChalkColors.sheet,
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
@@ -147,6 +158,8 @@ class _IntentSheetState extends State<IntentSheet> {
               ),
             ],
           ],
+        ),
+      ),
         ),
       ),
     );
