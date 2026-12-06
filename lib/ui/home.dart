@@ -27,6 +27,7 @@ import '../ai/ai_config.dart';
 import '../ai/ai_task.dart';
 import '../ai/board_capture.dart';
 import '../ai/board_observation.dart';
+import '../ai/readback_guard.dart';
 import '../ai/board_transform.dart';
 import '../ai/http_ai_transport.dart';
 import '../ai/intent_executor.dart';
@@ -2035,9 +2036,14 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     DoodleRouter router,
     HttpIntentTransport transport,
   ) async {
-    if (!shouldZoomReadback(plan)) return plan;
-    final t = plan.targets.first.rect!;
-    _setTrace('AI 放大重读中…（点此取消）', holdSeconds: 60);
+    final strictMath = needsStrictMathReadback(plan: plan, userText: text);
+    if (!shouldZoomReadback(plan) && !strictMath) return plan;
+    final t = plan.targets.isNotEmpty
+        ? plan.targets.first.rect
+        : _activeDoc.contentBounds;
+    if (t == null) return plan;
+    _setTrace(strictMath ? 'AI 逐字符重读算式…（点此取消）' : 'AI 放大重读中…（点此取消）',
+        holdSeconds: 60);
     CapturedBoard? zoomImg;
     try {
       zoomImg = await BoardCapture.captureRegion(_activeDoc, t.inflate(24))
@@ -2051,7 +2057,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       final zoomObs = BoardObservation.build(
           doc: _activeDoc, area: zoomArea, image: zoomImg);
       final refined = await transport.planFor(IntentRequest(
-        userText: text,
+        userText: strictMath ? '$text${strictReadbackSuffix()}' : text,
         categories: router.catalog,
         image: zoomImg,
         bounds: zoomArea,
