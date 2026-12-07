@@ -148,6 +148,9 @@ lib/ui/*                            壳：顶栏/紧凑工具坞/按需粉笔盒
 
 ## 性能模型（手感地基，两模式共享）
 
+- 重绘链路：`BoardPainter/Infinite*Painter` 直接 `repaint: engine`，
+  pointer 事件只触发重绘，不再逐事件重建 widget/painter；
+  粉笔 ImageShader 按颜色缓存（不再每帧新建）
 - 活跃笔画：每帧矢量重绘（模式2为 1 次相机变换 + drawPath）
 - 模式1抬笔：`PictureRecorder → toImageSync` 增量烘焙进整屏位图
 - 模式2提交：相交 chunk 失效 → 下帧懒重建（每帧预算 2 块，超出矢量兜底，
@@ -156,6 +159,11 @@ lib/ui/*                            壳：顶栏/紧凑工具坞/按需粉笔盒
 - 粉笔质感：实心底 + ImageShader 颗粒两遍；**矢量擦除**：板擦抬起时删除整条被碰到的
   笔画（不依赖任何混合模式——Impeller 对离屏位图 dstOut 的支持有缺陷，会画出黑块，
   v0.2.0 真机翻车点，v0.2.1 修复）；撤销擦除 = 恢复被删笔画（操作栈 LIFO）
+- 启动：会话恢复排在首帧之后（首帧不读盘、不 JSON 解码）；恢复前落的
+  笔迹照常合并，不会被磁盘记录覆盖
+- OCR 预热：只在 AI 输入框打开且弹窗动画结束后触发，不占首帧；
+  打开设置/画布不会加载 OCR 模型
+- 缩略图：保存后延迟 350ms，用户正在落笔时跳过，避免书写中途抢 GPU
 - 笔迹几何：vendored [perfect-freehand-dart](https://github.com/steveruizok/perfect-freehand-dart)（MIT）
 
 ## 运行

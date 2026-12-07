@@ -9,7 +9,9 @@ import '../engine/textures.dart';
 /// shouldRepaint 恒 true —— 引擎每次 notify 才会触发 paint，事件频率=帧率。
 class BoardPainter extends CustomPainter {
   final BoardEngine engine;
-  BoardPainter(this.engine);
+
+  /// 直接监听引擎：pointer 事件只触发重绘，不重建 widget/painter。
+  BoardPainter(this.engine) : super(repaint: engine);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -42,7 +44,8 @@ class BoardPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant BoardPainter oldDelegate) => true;
+  bool shouldRepaint(covariant BoardPainter oldDelegate) =>
+      oldDelegate.engine != engine;
 }
 
 /// 黑板底：深绿石板 + 磨砂噪点。const painter + 独立 RepaintBoundary，永不重绘。

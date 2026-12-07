@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 
 import '../document/board_document.dart';
+import '../perf/perf_trace.dart';
 import 'stroke.dart';
 import 'stroke_renderer.dart';
 
@@ -199,6 +200,7 @@ class BoardEngine extends ChangeNotifier {
 
   void _rebuildRaster() {
     if (size == ui.Size.zero) return;
+    PerfTrace.mark('raster.start');
     final rec = ui.PictureRecorder();
     final c = ui.Canvas(rec);
     c.drawRect(
@@ -210,6 +212,8 @@ class BoardEngine extends ChangeNotifier {
       StrokeRenderer.paintStroke(c, s, complete: true);
     }
     _setRaster(rec.endRecording().toImageSync(_pxW, _pxH));
+    PerfTrace.mark('raster.done');
+    PerfTrace.report('raster');
   }
 
   /// 替换位图并释放旧图：每次提交/撤销都会换图，不 dispose 会把全视口

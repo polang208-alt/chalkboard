@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 /// 每个颜色一份缓存，beginStroke（事件上下文）里预热，画布上零生成成本。
 class ChalkTextures {
   static final Map<int, ui.Image> _speckles = {};
+  static final Map<int, ui.ImageShader> _shaders = {};
   static ui.Image? _bgNoise;
 
   static ui.Image speckleFor(ui.Color color) {
@@ -30,13 +31,19 @@ class ChalkTextures {
     });
   }
 
+  /// 每个颜色只建一个 ImageShader。
+  /// 活跃笔画每帧都会走 paintStroke，重复创建 shader 在真机/CanvasKit 上
+  /// 都是白白的原生对象分配；颜色是有限预设，缓存不会膨胀。
   static ui.ImageShader shaderFor(ui.Color color) {
-    return ui.ImageShader(
-      speckleFor(color),
-      ui.TileMode.repeated,
-      ui.TileMode.repeated,
-      Float64List.fromList(
-        [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+    return _shaders.putIfAbsent(
+      color.toARGB32(),
+      () => ui.ImageShader(
+        speckleFor(color),
+        ui.TileMode.repeated,
+        ui.TileMode.repeated,
+        Float64List.fromList(
+          [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+        ),
       ),
     );
   }

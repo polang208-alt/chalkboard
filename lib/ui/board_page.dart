@@ -33,10 +33,8 @@ class BoardPage extends StatelessWidget {
               child: RepaintBoundary(child: CustomPaint(painter: const BackgroundPainter())),
             ),
             Positioned.fill(
-              child: ListenableBuilder(
-                listenable: engine,
-                builder: (_, __) => CustomPaint(painter: BoardPainter(engine)),
-              ),
+              // painter 自己监听引擎（repaint），这里不再逐事件重建 widget。
+              child: CustomPaint(painter: BoardPainter(engine)),
             ),
           ],
         ),

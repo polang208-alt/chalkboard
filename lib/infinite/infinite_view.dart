@@ -241,21 +241,16 @@ class _InfiniteViewState extends State<InfiniteView> {
               // 石板底（独立层）：世界空间平铺，随相机滑动
               Positioned.fill(
                 child: RepaintBoundary(
-                  child: ListenableBuilder(
-                    listenable: widget.engine,
-                    builder: (_, __) => CustomPaint(
-                        painter: InfiniteBackgroundPainter(widget.engine)),
-                  ),
+                  // painter 直接监听引擎，平移/书写时零 widget 重建。
+                  child: CustomPaint(
+                      painter: InfiniteBackgroundPainter(widget.engine)),
                 ),
               ),
               // 内容层：chunk blit + 矢量兜底 + 活跃笔画 + 板擦光标
               Positioned.fill(
                 child: RepaintBoundary(
-                  child: ListenableBuilder(
-                    listenable: widget.engine,
-                    builder: (_, __) => CustomPaint(
-                        painter: InfiniteContentPainter(widget.engine)),
-                  ),
+                  child: CustomPaint(
+                      painter: InfiniteContentPainter(widget.engine)),
                 ),
               ),
             ],
@@ -269,7 +264,7 @@ class _InfiniteViewState extends State<InfiniteView> {
 /// 无限石板底：深绿 + 磨砂噪点按世界 128 网格平铺（不随平移"游动"）。
 class InfiniteBackgroundPainter extends CustomPainter {
   final InfiniteEngine engine;
-  InfiniteBackgroundPainter(this.engine);
+  InfiniteBackgroundPainter(this.engine) : super(repaint: engine);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -277,6 +272,11 @@ class InfiniteBackgroundPainter extends CustomPainter {
     canvas.drawRect(
         Offset.zero & size, Paint()..color = const ui.Color(0xFF1B2620));
     final vw = cam.visibleWorld(size);
+    // 缩得很小时，128 世界单位的噪点块会变成上千次 drawImageRect；
+    // 此时颗粒已不可辨，直接保留纯色底。
+    final cols = ((vw.right - vw.left) / 128).ceil();
+    final rows = ((vw.bottom - vw.top) / 128).ceil();
+    if (cols * rows > 400) return;
     final tex = ChalkTextures.bgNoise();
     final src = const ui.Rect.fromLTWH(0, 0, 128, 128);
     final paint = Paint()..filterQuality = ui.FilterQuality.none;
@@ -290,13 +290,14 @@ class InfiniteBackgroundPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant InfiniteBackgroundPainter oldDelegate) => true;
+  bool shouldRepaint(covariant InfiniteBackgroundPainter oldDelegate) =>
+      oldDelegate.engine != engine;
 }
 
 /// 内容层：可见 chunk（缓存 blit / 预算外矢量兜底）+ 活跃笔画（含板擦实时预览）。
 class InfiniteContentPainter extends CustomPainter {
   final InfiniteEngine engine;
-  InfiniteContentPainter(this.engine);
+  InfiniteContentPainter(this.engine) : super(repaint: engine);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -361,5 +362,6 @@ class InfiniteContentPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant InfiniteContentPainter oldDelegate) => true;
+  bool shouldRepaint(covariant InfiniteContentPainter oldDelegate) =>
+      oldDelegate.engine != engine;
 }

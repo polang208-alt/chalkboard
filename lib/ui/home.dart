@@ -30,6 +30,7 @@ import '../ai/board_annotations.dart';
 import '../ai/board_observation.dart';
 import '../ai/readback_guard.dart';
 import '../ai/region_ocr.dart';
+import '../perf/perf_trace.dart';
 import '../ai/board_transform.dart';
 import '../ai/http_ai_transport.dart';
 import '../ai/intent_executor.dart';
@@ -185,6 +186,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   @override
   void initState() {
     super.initState();
+    PerfTrace.mark('initState');
     for (var i = 0; i < 5; i++) {
       _engines.add(BoardEngine(id: i));
     }
@@ -200,10 +202,12 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         }
       }
     });
-    // 会话恢复（异步）：首次帧空板 → 磁盘记录就绪后重建引擎/相机。
-    // 启动窗口极短（索引+正文一次读），期间落笔的笔画会被恢复覆盖——
-    // 人手速达不到（<100ms），风险接受（后续版本可改 main 里预载）。
-    unawaited(_sessionInit());
+    // 会话恢复必须排在首帧之后：磁盘读取/JSON 解码再快，也不该和首帧
+    // 抢同一帧。恢复是异步的，启动窗口内用户落的笔迹会被合并而不是覆盖。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      PerfTrace.firstFrame();
+      if (mounted && _session == null) unawaited(_sessionInit());
+    });
     // web 预览自动化：?mode=infinite / ?bench=1|2 / ?ai=1
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await Future<void>.delayed(const Duration(milliseconds: 600));
@@ -997,12 +1001,15 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   /// 启动恢复：打开仓库 → 选定项目 → 重建引擎/相机。仓库不可用则静默
   /// 降级（本次会话不持久化，功能照常）。
   Future<void> _sessionInit() async {
+    PerfTrace.mark('session.start');
     await _sessionCtl.start(
       openRepo: ChalkboardHome.debugRepoOpener ?? openDefaultRepo,
       onSaved: (rec) => unawaited(_onSessionSaved(rec)),
       snapshotInk: _snapshotStartupInk,
       onRestore: (rec, ink) {
         _restoreProject(rec, pending: ink);
+        PerfTrace.mark('session.restored');
+        PerfTrace.report('session');
         if (mounted) setState(() {}); // 触发 PageView 重建
       },
       onError: (msg) => _setTrace(msg, holdSeconds: 8),
@@ -1092,8 +1099,12 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     if (now.difference(_lastThumbAt).inMilliseconds < 5000) return;
     _lastThumbAt = now;
     try {
+      // 缩略图是后台产物：等一小段静默时间；用户已经在落笔就跳过，
+      // 不在书写中途抢 GPU/主线程。
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      if (!mounted) return;
       final doc = _firstNonEmptyDoc();
-      if (doc == null) return;
+      if (doc == null || doc.active != null) return;
       final png = await BoardThumb.render(doc);
       if (png != null) await _session?.repo.writeThumb(rec.meta.id, png);
     } catch (e) {
@@ -1765,9 +1776,17 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     _dismissFloating();
     final cfg = AiConfig.load();
     final ready = cfg != null && cfg.isUsable;
-    // 打开输入框就预热本地 OCR：等用户打完字，模型通常已就绪，AI 请求路径
-    // 不再现等会话创建（原生端；web 无本地 OCR，会自动跳过）。
-    if (ready) unawaited(LocalOcr.instance.warmUp(lang: loadOcrLanguage()));
+    // 预热本地 OCR，但避开弹窗进场动画：动画结束后再做（原生端）。
+    // 首帧/字体加载已经完成，模型加载只影响接下来这一小段时间。
+    if (ready) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        Future<void>.delayed(const Duration(milliseconds: 380), () {
+          if (mounted) {
+            unawaited(LocalOcr.instance.warmUp(lang: loadOcrLanguage()));
+          }
+        });
+      });
+    }
     await showCupertinoModalPopup<void>(
       context: context,
       builder: (ctx) => IntentSheet(

@@ -63,6 +63,11 @@ v2 的目标不是再修一个 bug，而是让**下一个能力不需要改核�
 - **本地 OCR 区域标注生产者**：整板一次 OCR（反相后识别），按行归属到区域，
   写成 `RegionAnnotation(source: local_ocr)`；只作提示、按 revision 失效；
   打开 AI 输入框时预热模型，未就绪/超时/无文字则跳过，不阻塞主流程。
+- **性能收口**：painter 直接监听引擎（不再逐 pointer 事件重建 widget）；
+  ImageShader 按颜色缓存；会话恢复推迟到首帧之后；OCR 预热避开弹窗动画；
+  缩略图渲染延迟到静默期；无限画布低倍缩放跳过逐块噪点贴图。
+  `PerfTrace` 输出 `main → storageReady → runApp → initState → firstFrame →
+  session.restored → raster.done`，用于真机/网页定位启动瓶颈。
 - 395 个测试通过。
 
 ## 下一批（同一里程碑，不插新功能）

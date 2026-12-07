@@ -9,12 +9,15 @@ import 'package:flutter/widgets.dart'
 import 'dart:ui' show Brightness, Color, Locale;
 
 import 'ai/ai_storage.dart';
+import 'perf/perf_trace.dart';
 import 'ui/home.dart';
 
 Future<void> main() async {
+  PerfTrace.mark('main');
   // 描摹模式/AI 配置/服务端点在非 web 平台经 shared_preferences 持久化；
   // 预载入同步缓存，保证首帧 UI 读到已持久化的值。
   await ensureStorageReady();
+  PerfTrace.mark('storageReady');
   // 笔画中线数据（Arphic 字形派生）与拉丁单线字形（Hershey）的许可随应用展示。
   // （誊写已不使用任何字体——此前 LXGW 文楷的 OFL 条目随字体移除。）
   LicenseRegistry.addLicense(() async* {
@@ -45,6 +48,7 @@ Future<void> main() async {
     yield LicenseEntryWithLineBreaks(const ['Quick Draw doodles · CC BY 4.0'],
         await rootBundle.loadString('assets/doodles/NOTICE.txt'));
   });
+  PerfTrace.mark('runApp');
   runApp(const ChalkboardApp());
 }
 
