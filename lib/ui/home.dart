@@ -1967,7 +1967,11 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       if (validateIntentPlan(refined) != null) return plan;
       // 把这次读到的原文挂到区域上：下一轮 prompt 会带上，避免重复读错。
       final readback = refined.readback?.trim();
-      if (readback != null && readback.isNotEmpty) {
+      // 不要把「仍然只有数字」的读法写进缓存，否则下一轮会被错误标注带偏。
+      final trustworthy = readback != null &&
+          readback.isNotEmpty &&
+          (!strictMath || RegExp(r'[+\-×÷=xXyY?]').hasMatch(readback));
+      if (trustworthy) {
         final zr = zoomObs.snapshot.regionAt(t) ?? region;
         if (zr != null) {
           _annotations.put(
