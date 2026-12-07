@@ -1,4 +1,7 @@
-import '../../ai/intent_transport.dart' show HttpIntentTransport;
+import '../../ai/intent_executor.dart' show IntentOutcome;
+import '../../ai/intent_plan.dart';
+import '../../ai/intent_transport.dart'
+    show HttpIntentTransport, IntentCancelled, IntentNeedsModel, IntentRejected;
 
 /// AI 意图执行状态（规划/落笔/取消/传输句柄）。
 ///
@@ -32,6 +35,63 @@ class AiIntentController {
   }
 
   /// 取消：置位并断开传输；无论请求是否已经返回都生效。
+  /// 一步式意图流程：规划 → 取消检查 → 落笔。错误/取消策略都在这里，
+  /// Home 只提供 plan/commit/trace 三个能力。
+  Future<void> run(
+    String text, {
+    required Future<IntentOutcome> Function(String) plan,
+    required Future<void> Function(IntentOutcome) commit,
+    required void Function(String message, int holdSeconds) trace,
+  }) async {
+    if (busy) return;
+    beginPlanning();
+    trace('AI 正在看板面…（点此取消）', 60);
+
+    IntentOutcome outcome;
+    try {
+      outcome = await plan(text);
+    } on IntentCancelled {
+      endPlanning();
+      trace('已取消', 2);
+      return;
+    } on IntentRejected catch (e) {
+      endPlanning();
+      trace('${e.reason}，未落笔；可以再说一次或换个说法', 8);
+      return;
+    } on IntentNeedsModel catch (e) {
+      endPlanning();
+      trace('「${e.goalLabel}」需要模型读板面，本地做不了', 8);
+      return;
+    } catch (e) {
+      endPlanning();
+      trace('AI 失败：$e', 6);
+      return;
+    }
+
+    // 规划结束：此后取消按钮改为「停笔」。
+    endPlanning();
+    if (cancelRequested) {
+      trace('已取消', 2);
+      return;
+    }
+    if (outcome.goal == IntentGoal.unclear) {
+      trace(
+        'AI 读不清板面：${outcome.question ?? '能指出是哪一块吗？'}'
+        '（也可以直接说「写 …」或「画 …」）',
+        10,
+      );
+      return;
+    }
+    if (outcome.isEmpty) {
+      trace(
+        outcome.fromLocal ? 'AI 不可用，本地规则也没认出可画的东西' : 'AI 没给出可落笔的动作',
+        6,
+      );
+      return;
+    }
+    await commit(outcome);
+  }
+
   void requestCancel() {
     cancelRequested = true;
     transport?.cancel();

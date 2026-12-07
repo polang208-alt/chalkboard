@@ -1744,57 +1744,12 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   /// 一步式意图流程：规划 → 避让 → 落笔 → 状态条说明。
   /// 全程在弹窗关闭后进行，用户不用在弹窗里等。
-  Future<void> _runIntent(String text) async {
-    if (_aiIntent.planning || _aiIntent.writing) return;
-    _aiIntent.cancelRequested = false;
-    _ai.clearNote();
-    _aiIntent.planning = true;
-    _setTrace('AI 正在看板面…（点此取消）', holdSeconds: 60);
-
-    IntentOutcome outcome;
-    try {
-      outcome = await _planIntent(text);
-    } on IntentCancelled {
-      _aiIntent.planning = false;
-      _setTrace('已取消', holdSeconds: 2);
-      return;
-    } on IntentRejected catch (e) {
-      _aiIntent.planning = false;
-      _setTrace('${e.reason}，未落笔；可以再说一次或换个说法', holdSeconds: 8);
-      return;
-    } on IntentNeedsModel catch (e) {
-      _aiIntent.planning = false;
-      _setTrace('「${e.goalLabel}」需要模型读板面，本地做不了', holdSeconds: 8);
-      return;
-    } catch (e) {
-      _aiIntent.planning = false;
-      _setTrace('AI 失败：$e', holdSeconds: 6);
-      return;
-    }
-    // 规划阶段结束：此后取消按钮改为「停笔」，不再允许取消规划。
-    _aiIntent.planning = false;
-    if (_aiIntent.cancelRequested) {
-      _setTrace('已取消', holdSeconds: 2);
-      return;
-    }
-    if (outcome.goal == IntentGoal.unclear) {
-      // 策略：只有「读不清板面」才允许反问；其余情况模型应选最可能理解直接画。
-      _setTrace(
-        'AI 读不清板面：${outcome.question ?? '能指出是哪一块吗？'}'
-        '（也可以直接说「写 …」或「画 …」）',
-        holdSeconds: 10,
+  Future<void> _runIntent(String text) => _aiIntent.run(
+        text,
+        plan: _planIntent,
+        commit: _commitIntent,
+        trace: (m, s) => _setTrace(m, holdSeconds: s),
       );
-      return;
-    }
-    if (outcome.isEmpty) {
-      _setTrace(
-        outcome.fromLocal ? 'AI 不可用，本地规则也没认出可画的东西' : 'AI 没给出可落笔的动作',
-        holdSeconds: 6,
-      );
-      return;
-    }
-    await _commitIntent(outcome);
-  }
 
   Future<void> _openIntentSheet({String initialText = ''}) async {
     setState(() {

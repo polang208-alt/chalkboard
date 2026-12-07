@@ -58,6 +58,7 @@ v2 的目标不是再修一个 bug，而是让**下一个能力不需要改核�
 - **区域标注缓存**：`RegionAnnotation` 挂 `BoardRegion`，按 revision 整体失效；快照/prompt 可带标注文本。
 - **`AiIntentController`**：规划/落笔/取消/传输句柄从 Home 移出；Home 不再直接持有这 4 个字段。
 - **AI 意图取消**收进控制器（transport 断开 + 取消永远生效）；规划/执行流程仍在 Home。
+- **AI 一步式流程**（规划/取消检查/落笔）已搬进控制器；`_planIntent/_commitIntent` 作为服务回调保留在 Home。
 - 386 个测试通过。
 
 ## 下一批（同一里程碑，不插新功能）
@@ -65,7 +66,7 @@ v2 的目标不是再修一个 bug，而是让**下一个能力不需要改核�
 1. Home 拆 3 个 controller（先会话与导出，再 AI）。
 2. 数学区域裁剪 + 读板一致性检查。
 3. 语义区域上的 OCR/公式标注缓存。
-4. Home 拆 controller：导出 → `ExportController`；会话生命周期 → `SessionController`（重试/合并/落盘）；AI 状态已收进 `AiIntentController`，执行流程仍待搬。
+4. Home 拆 controller：导出 → `ExportController`；会话生命周期 → `SessionController`（重试/合并/落盘）；AI 状态与一步式执行流程已收进 `AiIntentController`；Home 只注入 plan/commit/trace。
 
 ## 明确不做（本阶段）
 
