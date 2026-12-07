@@ -82,6 +82,7 @@ void main() {
     expect(rec, isNotNull);
     final doc = BoardDocument();
     session.watch(boards: [doc], page: 0);
+    await session.flush(full: true); // watch 后首次必须写全量快照
 
     for (var i = 0; i < 3; i++) {
       doc.beginStroke(ui.Offset(i * 20.0, 10), .5,
@@ -99,5 +100,33 @@ void main() {
     expect(await store.readJournal(session.currentId!), isEmpty);
     expect((await store.load(session.currentId!)).boards.first.strokes.length,
         3);
+  });
+
+  test('watch 丢弃待落盘事件后必须写全量快照（加板不丢已有笔迹）', () async {
+    final dir = await Directory.systemTemp.createTemp('chalk-watch-');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = await ProjectStore.open(dir);
+    final session = ProjectSession(store);
+    await session.bootstrap(newBoardCount: 1);
+
+    final a = BoardDocument();
+    session.watch(boards: [a], page: 0);
+    a.beginStroke(const ui.Offset(0, 0), .5,
+        const StrokeStyle(color: ui.Color(0xFFF6F1E4), size: 7),
+        simulatedPressure: false);
+    a.endStroke();
+
+    // 模拟「加一块板」：watch 重新订阅并清空 pending journal。
+    final b = BoardDocument();
+    session.watch(boards: [a, b], page: 0);
+    b.beginStroke(const ui.Offset(10, 10), .5,
+        const StrokeStyle(color: ui.Color(0xFFF6F1E4), size: 7),
+        simulatedPressure: false);
+    b.endStroke();
+
+    await session.flush();
+    final loaded = await store.load(session.currentId!);
+    expect(loaded.boards[0].strokes.length, 1, reason: 'a 的笔迹不能丢');
+    expect(loaded.boards[1].strokes.length, 1);
   });
 }

@@ -45,6 +45,7 @@ class ProjectSession {
   Future<void> _flushChain = Future<void>.value();
   final List<JournalEntry> _pendingJournal = [];
   int _journalSaves = 0;
+  bool _needsFullSnapshot = false;
 
   List<BoardDocument> _boards = const [];
   BoardDocument? _infiniteDoc;
@@ -70,8 +71,11 @@ class ProjectSession {
     _camera = camera;
     _page = page;
     _infiniteMode = infiniteMode;
+    // watch 会丢弃上一组文档的待落盘索引（加板/切项目）；下一次必须写
+    // 完整快照，否则这些已提交笔迹只存在于内存，journal 里没有。
     _pendingJournal.clear();
     _journalSaves = 0;
+    _needsFullSnapshot = true;
     for (final d in _followed()) {
       d.addListener(_onDocChange);
     }
@@ -259,10 +263,11 @@ class ProjectSession {
   Future<void> _doFlush({bool full = false}) async {
     _timer?.cancel();
     if (_disposed || currentId == null) return;
-    if (!_dirty && _pendingJournal.isEmpty) return;
+    if (!full && !_dirty && _pendingJournal.isEmpty) return;
     final rec = capture();
     _pendingJournal.addAll(_drainAll());
     final compact = full ||
+        _needsFullSnapshot ||
         !repo.supportsJournal ||
         _pendingJournal.isEmpty ||
         _journalSaves >= 8 ||
@@ -272,6 +277,7 @@ class ProjectSession {
         await repo.save(rec);
         _pendingJournal.clear();
         _journalSaves = 0;
+        _needsFullSnapshot = false;
       } else {
         await repo.appendJournal(
             currentId!, List<JournalEntry>.of(_pendingJournal), rec.meta);
