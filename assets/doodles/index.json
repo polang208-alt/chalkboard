@@ -62,7 +62,7 @@
       "aliases": [
         "红苹果"
       ],
-      "samples": 72
+      "samples": 80
     },
     {
       "name": "arm",
@@ -503,7 +503,7 @@
       "name": "circle",
       "zh": "圆",
       "aliases": [],
-      "samples": 50
+      "samples": 80
     },
     {
       "name": "clarinet",
@@ -678,7 +678,7 @@
       "aliases": [
         "大门"
       ],
-      "samples": 72
+      "samples": 80
     },
     {
       "name": "dragon",
@@ -727,7 +727,7 @@
       "aliases": [
         "耳朵"
       ],
-      "samples": 69
+      "samples": 80
     },
     {
       "name": "elbow",
@@ -1266,7 +1266,7 @@
       "name": "lipstick",
       "zh": "口红",
       "aliases": [],
-      "samples": 77
+      "samples": 80
     },
     {
       "name": "lobster",
@@ -1555,7 +1555,7 @@
       "aliases": [
         "梨子"
       ],
-      "samples": 67
+      "samples": 80
     },
     {
       "name": "peas",
@@ -2020,7 +2020,7 @@
       "aliases": [
         "方块"
       ],
-      "samples": 55
+      "samples": 80
     },
     {
       "name": "squiggle",
@@ -2336,7 +2336,7 @@
       "name": "triangle",
       "zh": "三角形",
       "aliases": [],
-      "samples": 64
+      "samples": 80
     },
     {
       "name": "trombone",
