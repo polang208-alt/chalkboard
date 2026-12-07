@@ -61,6 +61,7 @@ import '../session/project_session.dart';
 import '../storage/project_record.dart';
 import '../storage/repo_factory.dart' show openDefaultRepo, ProjectRepo;
 import 'controllers/export_controller.dart';
+import 'controllers/session_controller.dart';
 import 'board_thumb.dart';
 import 'bench.dart';
 import 'board_page.dart';
@@ -150,9 +151,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   bool _infiniteSeeded = false;
 
   // ---- 会话持久化（M2）：自动保存 + 杀 App 重启恢复 ----
-  ProjectSession? _session;
-  bool _sessionInitializing = false;
-  int _sessionAttempts = 0;
+  final SessionController _sessionCtl = SessionController();
+  ProjectSession? get _session => _sessionCtl.session;
   static const _export = ExportController();
   DateTime _lastThumbAt = DateTime.fromMillisecondsSinceEpoch(0);
   late final AppLifecycleListener _lifecycle = AppLifecycleListener(
@@ -992,57 +992,19 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   /// 启动恢复：打开仓库 → 选定项目 → 重建引擎/相机。仓库不可用则静默
   /// 降级（本次会话不持久化，功能照常）。
   Future<void> _sessionInit() async {
-    if (_session != null || _sessionInitializing) return;
-    _sessionInitializing = true;
-    try {
-      final ProjectRepo repo;
-      try {
-        repo = await (ChalkboardHome.debugRepoOpener ?? openDefaultRepo)();
-      } catch (e) {
-        debugPrint('[session] 仓库打开失败: $e');
-        _scheduleSessionRetry();
-        return;
-      }
-      final session = ProjectSession(repo);
-      session.onSaved = _onSessionSaved;
-      final rec = await session.bootstrap(newBoardCount: 5);
-      if (rec == null) {
-        debugPrint('[session] 启动恢复失败，稍后重试');
-        _scheduleSessionRetry();
-        return;
-      }
-      _session = session;
-      // 启动窗口内用户可能已经落笔：先快照，再恢复，最后合并回去并立刻落盘。
-      // 否则这些笔画会被磁盘记录覆盖——首启时表现为「写了却没保存」。
-      final pending = _snapshotStartupInk();
-      _restoreProject(rec, pending: pending);
-      if (pending.hasInk) {
-        session.markDirty();
-        unawaited(session.flush());
-      }
-      if (mounted) setState(() {}); // 触发 PageView 重建到新引擎集
-    } catch (e) {
-      // 插件/磁盘异常同样不能静默：重试，最终给出可见提示。
-      debugPrint('[session] 启动异常: $e');
-      _scheduleSessionRetry();
-    } finally {
-      _sessionInitializing = false;
-    }
+    await _sessionCtl.start(
+      openRepo: ChalkboardHome.debugRepoOpener ?? openDefaultRepo,
+      onSaved: (rec) => unawaited(_onSessionSaved(rec)),
+      snapshotInk: _snapshotStartupInk,
+      onRestore: (rec, ink) {
+        _restoreProject(rec, pending: ink);
+        if (mounted) setState(() {}); // 触发 PageView 重建
+      },
+      onError: (msg) => _setTrace(msg, holdSeconds: 8),
+    );
   }
 
-  /// 启动恢复失败（磁盘/插件瞬时不可用）时重试几次，避免整个会话静默不保存。
-  void _scheduleSessionRetry() {
-    if (_sessionAttempts >= 3) {
-      _setTrace('项目保存暂不可用（多次恢复失败），请重启 App', holdSeconds: 8);
-      return;
-    }
-    _sessionAttempts++;
-    Future<void>.delayed(const Duration(seconds: 2), () {
-      if (mounted && _session == null) unawaited(_sessionInit());
-    });
-  }
-
-  _StartupInk _snapshotStartupInk() => _StartupInk(
+  StartupInk _snapshotStartupInk() => StartupInk(
         boards: [for (final e in _engines) List<Stroke>.of(e.doc.strokes)],
         boardRevisions: [for (final e in _engines) e.doc.revision],
         infinite: List<Stroke>.of(_infinite.doc.strokes),
@@ -1053,7 +1015,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   /// 把磁盘记录应用到引擎集：重建板组（数量以记录为准，≥1 块），
   /// 恢复无限画布笔画与相机、回到上次停的板，并恢复这块黑板的模式。
-  void _restoreProject(ProjectRecord rec, {_StartupInk? pending}) {
+  void _restoreProject(ProjectRecord rec, {StartupInk? pending}) {
     final keep = (pending != null && pending.hasInk) ? pending : null;
     for (final e in _engines) {
       e.dispose();
@@ -2749,26 +2711,4 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       ),
     );
   }
-}
-
-/// 启动恢复前用户已经落下的笔迹（按板快照；合并而不是覆盖）。
-class _StartupInk {
-  final List<List<Stroke>> boards;
-  final List<int> boardRevisions;
-  final List<Stroke> infinite;
-  final int infiniteRevision;
-  final int page;
-  final StudioMode mode;
-
-  const _StartupInk({
-    required this.boards,
-    required this.boardRevisions,
-    required this.infinite,
-    required this.infiniteRevision,
-    required this.page,
-    required this.mode,
-  });
-
-  bool get hasInk =>
-      infinite.isNotEmpty || boards.any((b) => b.isNotEmpty);
 }
