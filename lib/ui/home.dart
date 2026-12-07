@@ -1822,11 +1822,10 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   /// 取消：规划中放弃请求；落笔中立刻停笔（已写的那部分仍算一次可撤销的 AI 编辑）。
   void _cancelIntent() {
-    if (!_aiIntent.planning && !_aiIntent.writing) return;
-    _aiIntent.cancelRequested = true;
-    _aiIntent.transport?.cancel();
-    _aiIntent.transport = null;
-    _setTrace(_aiIntent.planning ? '已取消' : '正在停笔…', holdSeconds: 2);
+    if (!_aiIntent.busy) return;
+    final wasPlanning = _aiIntent.planning;
+    _aiIntent.requestCancel();
+    _setTrace(wasPlanning ? '已取消' : '正在停笔…', holdSeconds: 2);
   }
 
   /// 规划：AI 看整板截图给语义动作；失败**只**落本地规则，不换服务再试。
