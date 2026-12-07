@@ -60,7 +60,7 @@ import '../trace/vtracer_bridge.dart';
 import '../session/project_session.dart';
 import '../storage/project_record.dart';
 import '../storage/repo_factory.dart' show openDefaultRepo, ProjectRepo;
-import '../export/board_export.dart';
+import 'controllers/export_controller.dart';
 import 'board_thumb.dart';
 import 'bench.dart';
 import 'board_page.dart';
@@ -153,6 +153,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   ProjectSession? _session;
   bool _sessionInitializing = false;
   int _sessionAttempts = 0;
+  static const _export = ExportController();
   DateTime _lastThumbAt = DateTime.fromMillisecondsSinceEpoch(0);
   late final AppLifecycleListener _lifecycle = AppLifecycleListener(
     onStateChange: (s) {
@@ -709,31 +710,23 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   Future<void> _exportSingle() async {
     _setTrace('正在导出…', holdSeconds: 8);
-    final png = await BoardExport.renderDoc(_activeDoc);
-    if (png == null) {
-      _toast('这块板还没有内容');
-      return;
-    }
     final name =
         _mode == StudioMode.paged ? '粉笔黑板-板${_page + 1}.png' : '粉笔黑板-画布.png';
-    final ok = await BoardExport.shareImages([png], [name]);
+    final r = await _export.single(_activeDoc, name: name);
     if (!mounted) return;
-    if (!ok) _toast('分享未能完成（检查系统分享是否可用）');
+    if (r.error == 'empty') _toast('这块板还没有内容');
+    if (r.error == 'share') _toast('分享未能完成（检查系统分享是否可用）');
   }
 
   Future<void> _exportTransparent() async {
     _setTrace('正在导出…', holdSeconds: 8);
-    final png = await BoardExport.renderDoc(_activeDoc, transparent: true);
-    if (png == null) {
-      _toast('这块板还没有内容');
-      return;
-    }
     final name = _mode == StudioMode.paged
         ? '粉笔黑板-板${_page + 1}-透明.png'
         : '粉笔黑板-画布-透明.png';
-    final ok = await BoardExport.shareImages([png], [name]);
+    final r = await _export.single(_activeDoc, name: name, transparent: true);
     if (!mounted) return;
-    if (!ok) _toast('分享未能完成（检查系统分享是否可用）');
+    if (r.error == 'empty') _toast('这块板还没有内容');
+    if (r.error == 'share') _toast('分享未能完成（检查系统分享是否可用）');
   }
 
   /// 全部非空板合成一份 PDF：一板一页，页尺寸随内容比例。
@@ -747,21 +740,11 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       return;
     }
     _setTrace('正在合成 PDF（${docs.length} 页）…', holdSeconds: 20);
-    final sw = Stopwatch()..start();
-    final pngs = await BoardExport.renderBoards(docs);
-    debugPrint('[export] render ${pngs.length} 页 ${sw.elapsedMilliseconds}ms');
-    if (pngs.isEmpty) {
-      _toast('导出失败：没有可用的页面');
-      return;
-    }
-    sw.reset();
-    final bytes = await BoardExport.buildPdf(pngs);
-    debugPrint('[export] pdf ${bytes.length}B ${sw.elapsedMilliseconds}ms');
-    sw.reset();
-    final ok = await BoardExport.sharePdf(bytes, '粉笔黑板.pdf');
-    debugPrint('[export] share ok=$ok ${sw.elapsedMilliseconds}ms');
+    final r = await _export.pdf(docs);
     if (!mounted) return;
-    if (!ok) _toast('分享未能完成（检查系统分享是否可用）');
+    if (r.error == 'empty') _toast('所有板都是空的');
+    if (r.error == 'render') _toast('导出失败：没有可用的页面');
+    if (r.error == 'share') _toast('分享未能完成（检查系统分享是否可用）');
   }
 
   Future<void> _exportAllBoards() async {
@@ -774,29 +757,25 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       return;
     }
     _setTrace('正在导出 ${nonEmpty.length} 块板…', holdSeconds: 12);
-    final pngs = await BoardExport.renderBoards(
-        [for (final i in nonEmpty) _engines[i].doc]);
-    if (pngs.length != nonEmpty.length) return; // 防御
-    final names = [for (final i in nonEmpty) '粉笔黑板-板${i + 1}.png'];
-    final ok = await BoardExport.shareImages(pngs, names);
+    final r = await _export.all(
+      [for (final i in nonEmpty) _engines[i].doc],
+      [for (final i in nonEmpty) '粉笔黑板-板${i + 1}.png'],
+    );
     if (!mounted) return;
-    if (!ok) _toast('分享未能完成（检查系统分享是否可用）');
+    if (r.error == 'share') _toast('分享未能完成（检查系统分享是否可用）');
   }
 
   Future<void> _exportSavePhotos() async {
     _setTrace('正在导出…', holdSeconds: 8);
-    final png = await BoardExport.renderDoc(_activeDoc);
-    if (png == null) {
-      _toast('这块板还没有内容');
-      return;
-    }
-    final ok = await BoardExport.saveToPhotos(png);
+    final r = await _export.savePhotos(_activeDoc);
     if (!mounted) return;
-    if (ok) {
+    if (r.error == 'empty') {
+      _toast('这块板还没有内容');
+    } else if (r.error == 'photos') {
+      _toast('存入照片失败（可能没有相册权限）');
+    } else if (r.ok) {
       HapticFeedback.selectionClick();
       _toast('已存入「照片」');
-    } else {
-      _toast('存入照片失败（可能没有相册权限）');
     }
   }
 

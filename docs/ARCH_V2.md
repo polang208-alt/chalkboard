@@ -53,14 +53,15 @@ v2 的目标不是再修一个 bug，而是让**下一个能力不需要改核�
   导致 bootstrap 失败、整场不保存；已加空仓库回归测试。
 - **数学读板守卫**：readback 只有数字没有运算符 / 用“两个数字”描述时，
   自动触发逐字符局部重读（strict hint），不再直接执行。
-- 381 个测试通过。
+- **导出编排** 已从 Home 抽到 `ui/controllers/export_controller.dart`（渲染/命名/分享/相册）。
+- 382 个测试通过。
 
 ## 下一批（同一里程碑，不插新功能）
 
 1. Home 拆 3 个 controller（先会话与导出，再 AI）。
 2. 数学区域裁剪 + 读板一致性检查。
 3. 语义区域上的 OCR/公式标注缓存。
-4. Home 拆 controller（进行中；已先做读板策略层）。
+4. Home 拆 controller：导出已抽成 `ExportController`；会话/AI 仍在 Home。
 
 ## 明确不做（本阶段）
 
