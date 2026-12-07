@@ -1,4 +1,5 @@
 import 'dart:async' show unawaited;
+import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
 
@@ -28,7 +29,10 @@ class DoodleSheet extends StatefulWidget {
 
 class _DoodleSheetState extends State<DoodleSheet> {
   late final TextEditingController _ctrl = TextEditingController(text: '猫');
-  int _roll = 0;
+
+  /// 每次打开 sheet 用不同的种子起点：同一句反复画才不会再出同一张。
+  /// 上限压在一百万以内，保证 web（int 只有 2^53 精度）上 hash 仍有效。
+  int _roll = math.Random().nextInt(1 << 20);
   bool _busy = false;
 
   @override
@@ -144,7 +148,7 @@ class _DoodleSheetState extends State<DoodleSheet> {
             ],
             const SizedBox(height: 2),
             const Text(
-              '「换一张」替换刚画的那张；同一句 + 同一种子可复现。',
+              '「换一张」替换刚画的那张；每次打开都会换一批样本，不会老是同一张。',
               textAlign: TextAlign.center,
               style: TextStyle(color: Color(0xFF8FA08A), fontSize: 11.5),
             ),

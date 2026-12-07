@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/material.dart' show DefaultMaterialLocalizations;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart'
-    show runApp, Widget, BuildContext, StatelessWidget;
+    show WidgetsFlutterBinding, runApp, Widget, BuildContext, StatelessWidget;
 import 'dart:ui' show Brightness, Color, Locale;
 
 import 'ai/ai_storage.dart';
@@ -13,6 +13,9 @@ import 'perf/perf_trace.dart';
 import 'ui/home.dart';
 
 Future<void> main() async {
+  // 必须先初始化绑定：ensureStorageReady 会走 shared_preferences 的平台通道，
+  // 未初始化时调用会抛异常并被静默吞掉，导致每次冷启动都读不回已保存的配置。
+  WidgetsFlutterBinding.ensureInitialized();
   PerfTrace.mark('main');
   // 描摹模式/AI 配置/服务端点在非 web 平台经 shared_preferences 持久化；
   // 预载入同步缓存，保证首帧 UI 读到已持久化的值。

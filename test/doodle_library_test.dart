@@ -77,10 +77,25 @@ void main() {
       expect(a.pickSample(80), b.pickSample(80));
       expect(a.tiltDegrees.abs(), lessThanOrEqualTo(5));
       expect(c.value, isNot(a.value));
-      // 长尾歪图不应被抽到：始终落在评分前 12 张。
+      // 长尾歪图不应被抽到：始终落在评分前 24 张。
       for (var roll = 0; roll < 200; roll++) {
         final d = DoodleSeed(DoodleSeed.hash(q, roll: roll));
-        expect(d.pickSample(80), lessThan(12));
+        expect(d.pickSample(80), lessThan(24));
+      }
+    });
+
+    test('连续抽 40 次能落到多张样本上，且 avoid 会跳过最近画过的', () {
+      const q = '小猫';
+      final seen = <int>{};
+      for (var roll = 0; roll < 40; roll++) {
+        seen.add(DoodleSeed(DoodleSeed.hash(q, roll: roll)).pickSample(80));
+      }
+      expect(seen.length, greaterThanOrEqualTo(10));
+
+      final avoid = {for (var i = 0; i < 5; i++) i};
+      for (var roll = 0; roll < 100; roll++) {
+        final d = DoodleSeed(DoodleSeed.hash(q, roll: roll));
+        expect(d.pickSample(80, avoid: avoid), greaterThanOrEqualTo(5));
       }
     });
   });

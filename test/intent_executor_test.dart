@@ -52,6 +52,42 @@ void main() {
     }
   });
 
+  test('recentSamples：同一 seed 连跑两次会换样本', () async {
+    const plan = IntentPlan(
+      goal: IntentGoal.drawObject,
+      understanding: 'u',
+      note: 'n',
+      actions: [
+        IntentAction(
+          kind: IntentKind.draw,
+          category: 'cat',
+          rect: ui.Rect.fromLTWH(100, 100, 200, 200),
+        ),
+      ],
+    );
+    final recent = <String, Set<int>>{};
+    List<ui.Offset> flatten(IntentExecution e) =>
+        [for (final s in e.strokes) for (final p in s.points) p];
+
+    final a = await IntentExecutor.resolve(
+        plan: plan,
+        router: router,
+        library: lib,
+        seed: 7,
+        recentSamples: recent);
+    final b = await IntentExecutor.resolve(
+        plan: plan,
+        router: router,
+        library: lib,
+        seed: 7,
+        recentSamples: recent);
+
+    expect(a.strokes, isNotEmpty);
+    expect(b.strokes, isNotEmpty);
+    expect(recent['cat'], hasLength(2));
+    expect(flatten(b), isNot(equals(flatten(a))));
+  });
+
   test('write：文字写成真实字形笔画，不越出矩形', () async {
     final e = await run(const IntentPlan(
       goal: IntentGoal.writeText,

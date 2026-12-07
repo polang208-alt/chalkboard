@@ -103,6 +103,7 @@ class IntentExecutor {
     required DoodleLibrary library,
     required int seed,
     ui.Color color = aiColor,
+    Map<String, Set<int>>? recentSamples,
   }) async {
     final warnings = <String>[...plan.warnings];
     final summary = <String>[];
@@ -154,7 +155,14 @@ class IntentExecutor {
           }
           final count = library.sampleCount(match.name);
           final ds = DoodleSeed(DoodleSeed.hash(match.name, roll: seed));
-          final sample = library.sample(match.name, ds.pickSample(count));
+          // 与「画一张」共用最近画过的样本表：连续让 AI 画同一句也会换图。
+          final recent = recentSamples?.putIfAbsent(match.name, () => <int>{});
+          final index = ds.pickSample(count, avoid: recent ?? const <int>{});
+          if (recent != null) {
+            recent.add(index);
+            if (recent.length > 24) recent.remove(recent.first);
+          }
+          final sample = library.sample(match.name, index);
           if (sample == null || sample.strokes.isEmpty) {
             warnings.add('「${match.zh}」的样本是空的，已跳过');
             continue;

@@ -1,8 +1,34 @@
+import 'dart:math' as math;
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:chalkboard_mvp/engine/stroke.dart' show StrokePoint;
 import 'package:chalkboard_mvp/ui/board_page.dart';
 import 'package:chalkboard_mvp/ui/home.dart';
 import 'package:chalkboard_mvp/ui/studio_mode.dart';
+
+/// 与落点、缩放无关的形状签名：平移到原点、按最长边归一化后取点。
+String _shapeSignature(List<List<StrokePoint>> group) {
+  final points = [for (final s in group) ...s];
+  if (points.isEmpty) return '';
+  var minX = points.first.pos.dx, maxX = minX;
+  var minY = points.first.pos.dy, maxY = minY;
+  for (final p in points) {
+    minX = math.min(minX, p.pos.dx);
+    maxX = math.max(maxX, p.pos.dx);
+    minY = math.min(minY, p.pos.dy);
+    maxY = math.max(maxY, p.pos.dy);
+  }
+  final span = math.max(maxX - minX, maxY - minY);
+  if (span <= 0) return '';
+  return group
+      .map((s) => s
+          .map((p) =>
+              '${((p.pos.dx - minX) / span).toStringAsFixed(4)},'
+              '${((p.pos.dy - minY) / span).toStringAsFixed(4)}')
+          .join(';'))
+      .join('|');
+}
 
 void main() {
   testWidgets('更多 → 画一张 → 逐笔写入当前板（不清空已有笔迹）',
@@ -89,5 +115,45 @@ void main() {
     expect(board().engine.doc.strokes.length, before);
     await tester.pump(const Duration(seconds: 31));
 
+  });
+
+  testWidgets('同一句连画两次：样本/姿态不再完全相同', (tester) async {
+    saveStudioMode(StudioMode.paged);
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const CupertinoApp(home: ChalkboardHome()));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 700));
+    BoardPage board() =>
+        tester.widget<BoardPage>(find.byType(BoardPage).first);
+
+    Future<void> drawOnce() async {
+      await tester.tap(find.byKey(const Key('top-more')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('画一张涂鸦'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('doodle-draw')));
+      await tester.pumpAndSettle();
+    }
+
+    await drawOnce();
+    final firstCount = board().engine.doc.strokes.length;
+    expect(firstCount, greaterThan(0));
+    final firstSig = _shapeSignature(
+        board().engine.doc.strokes.take(firstCount).map((s) => s.points).toList());
+
+    await drawOnce();
+    final all = board().engine.doc.strokes;
+    expect(all.length, greaterThan(firstCount));
+    final secondSig = _shapeSignature(
+        all.skip(firstCount).map((s) => s.points).toList());
+
+    expect(firstSig, isNotEmpty);
+    expect(secondSig, isNotEmpty);
+    expect(secondSig, isNot(firstSig));
+    await tester.pump(const Duration(seconds: 31));
   });
 }

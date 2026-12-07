@@ -225,13 +225,24 @@ class DoodleSeed {
     return (h ^ (roll * 0x9E3779B9)) & 0xFFFFFFFF;
   }
 
-  /// 只在评分前 12 张里做幂律偏置；构建时 FEATURED 已把人工精选样本放到第 0 张。
+  /// 只在评分前 24 张里做幂律偏置；构建时 FEATURED 已把人工精选样本放到第 0 张。
   /// 与 quickdraw_lab 的 web 抽样口径一致，避免抽到长尾里的歪图。
-  int pickSample(int count) {
+  ///
+  /// [avoid] 传本类别最近画过的序号：先剔除再抽，连续画同一类不会撞回同一张。
+  int pickSample(int count, {Set<int> avoid = const {}}) {
     if (count <= 0) return 0;
-    final top = math.min(count, 12);
+    final top = math.min(count, 24);
+    final pool = <int>[
+      for (var i = 0; i < top; i++)
+        if (!avoid.contains(i)) i,
+    ];
     final r = _rng.nextDouble();
-    return (math.pow(r, 2.2) * top).floor().clamp(0, top - 1);
+    if (pool.isEmpty) {
+      return (math.pow(r, 1.8) * top).floor().clamp(0, top - 1);
+    }
+    final at =
+        (math.pow(r, 1.8) * pool.length).floor().clamp(0, pool.length - 1);
+    return pool[at];
   }
 
   /// ±5° 微旋转；水平镜像。

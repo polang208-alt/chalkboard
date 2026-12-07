@@ -468,6 +468,12 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   /// 最近一次涂鸦的查询词（「让 AI 排场景」预填用）。
   String _doodleLastQuery = '';
 
+  /// 每个类别最近画过的样本序号：连续画同一类时避开，别让用户总看到同一张。
+  final Map<String, Set<int>> _doodleRecent = {};
+
+  /// 「让 AI 排场景」每次执行的种子序号：同一句连发几次也不会拿到同一张。
+  int _intentSceneRoll = math.Random().nextInt(1 << 20);
+
   /// 「画一张」输入 sheet。关闭/换一张由 sheet 自己管理，这里只负责落笔。
   Future<void> _openDoodleSheet() async {
     _dismissFloating();
@@ -513,7 +519,11 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     }
     final seed = DoodleSeed(DoodleSeed.hash(query, roll: roll));
     final count = lib.sampleCount(match.name);
-    final sample = lib.sample(match.name, seed.pickSample(count));
+    final recent = _doodleRecent.putIfAbsent(match.name, () => <int>{});
+    final index = seed.pickSample(count, avoid: recent);
+    recent.add(index);
+    if (recent.length > 24) recent.remove(recent.first);
+    final sample = lib.sample(match.name, index);
     if (sample == null || sample.strokes.isEmpty) {
       _setTrace('这张样本是空的，换一张试试', holdSeconds: 5);
       return;
@@ -1813,6 +1823,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   /// 规划：AI 看整板截图给语义动作；失败**只**落本地规则，不换服务再试。
   Future<IntentOutcome> _planIntent(String text) async {
+    // 同一句话每次执行都换一批涂鸦样本与姿态（不再固定成一张）；
+    // 单次请求内 planner 与 executor 共用这个种子，场景本身仍然自洽。
+    final sceneSeed = DoodleSeed.hash(text, roll: _intentSceneRoll++);
     final cfg = AiConfig.load();
     if (cfg == null || !cfg.isUsable) {
       throw const IntentNeedsModel('AI');
@@ -1897,7 +1910,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       } catch (e) {
         // 传输层失败 = AI 不可用 → 按目标决定有没有本地兜底。
         debugPrint('[intent] AI 不可用：$e');
-        return await _localOutcome(text, router, lib, reason: '$e');
+        return await _localOutcome(text, router, lib,
+            reason: '$e', seed: sceneSeed);
       }
 
       // 局部放大重读：只对需要读板的目标、且模型指出了区域；硬上限 1 次。
@@ -1918,7 +1932,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
             plan: plan,
             router: router,
             library: lib,
-            seed: DoodleSeed.hash(text),
+            seed: sceneSeed,
+            recentSamples: _doodleRecent,
           ),
           readback: plan.readback,
           question: plan.question ?? '没太看懂，能说得具体一点吗？',
@@ -1931,7 +1946,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         plan: plan,
         router: router,
         library: lib,
-        seed: DoodleSeed.hash(text),
+        seed: sceneSeed,
+        recentSamples: _doodleRecent,
       );
       return IntentOutcome(
         goal: plan.goal,
@@ -2039,12 +2055,13 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     DoodleRouter router,
     DoodleLibrary lib, {
     required String reason,
+    required int seed,
   }) async {
     final guess = localGoalGuess(text);
     if (guess != null && !guess.hasLocalFallback) {
       throw IntentNeedsModel(guess.label);
     }
-    final raw = _localIntentPlan(text, router);
+    final raw = _localIntentPlan(text, router, seed: seed);
     if (raw.actions.isEmpty) {
       throw IntentNeedsModel(guess?.label ?? '这个需求');
     }
@@ -2054,7 +2071,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       plan: plan,
       router: router,
       library: lib,
-      seed: DoodleSeed.hash(text),
+      seed: seed,
+      recentSamples: _doodleRecent,
     );
     return IntentOutcome(
       goal: IntentGoal.drawObject,
@@ -2068,7 +2086,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   }
 
   /// 本地兜底：把一句话按本地别名拆成多个物体，落在当前可见画布。
-  IntentPlan _localIntentPlan(String text, DoodleRouter router) {
+  IntentPlan _localIntentPlan(String text, DoodleRouter router,
+      {required int seed}) {
     final size = _traceContentBox();
     final items = DoodleScenePlanner.plan(
       query: text,
@@ -2078,7 +2097,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         width: size.width,
         height: size.height,
       ),
-      seed: DoodleSeed.hash(text),
+      seed: seed,
     );
     if (items.isEmpty) {
       return IntentPlan(
