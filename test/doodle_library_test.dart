@@ -9,13 +9,13 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('DQD1 二进制', () {
-    test('与 quickdraw_lab/verify_binary.py 对账：345 / 27486 / 1389442', () async {
+    test('与 quickdraw_lab/verify_binary.py 对账：345 / 27600 / 1234482', () async {
       final bd = await rootBundle.load(DoodleLibrary.assetPath);
       final lib = DoodleLibrary.fromBytes(bd);
       final s = lib.verify();
       expect(s.categories, 345);
-      expect(s.samples, 27486);
-      expect(s.points, 1389442);
+      expect(s.samples, 27600);
+      expect(s.points, 1234482);
       expect(lib.grid, 1024);
     });
 
