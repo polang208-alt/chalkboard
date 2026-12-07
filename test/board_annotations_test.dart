@@ -37,4 +37,11 @@ void main() {
         BoardObservation.build(doc: doc, area: area, annotations: cache);
     expect(again.snapshot.annotationSummary.contains('3x+6=28'), isTrue);
   });
+
+  test('regionAt 选交集最大的区域（裁剪用真实笔画区域）', () {
+    final obs = BoardObservation.build(doc: doc, area: area);
+    final r = obs.snapshot.regions.single;
+    expect(obs.snapshot.regionAt(r.rect)?.id, r.id);
+    expect(obs.snapshot.regionAt(const ui.Rect.fromLTWH(300, 300, 10, 10)), isNull);
+  });
 }

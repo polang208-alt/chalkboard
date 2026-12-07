@@ -1858,7 +1858,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       }
 
       // 局部放大重读：只对需要读板的目标、且模型指出了区域；硬上限 1 次。
-      plan = await _refineByZoom(plan, text, router, transport);
+      plan = await _refineByZoom(
+          plan, text, router, transport, obs.snapshot);
 
       final reason = validateIntentPlan(plan);
       if (reason != null) throw IntentRejected('AI 给的计划不自洽：$reason');
@@ -1927,6 +1928,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     String text,
     DoodleRouter router,
     HttpIntentTransport transport,
+    BoardSnapshot board,
   ) async {
     final strictMath = needsStrictMathReadback(plan: plan, userText: text);
     if (!shouldZoomReadback(plan) && !strictMath) return plan;
@@ -1934,18 +1936,20 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         ? plan.targets.first.rect
         : _activeDoc.contentBounds;
     if (t == null) return plan;
+    // 优先按真实笔画区域裁剪，而不是模型给的矩形：区域来自笔画簇，更贴内容。
+    final region = board.regionAt(t);
+    final zoomArea = (region?.rect ?? t).inflate(24);
     _setTrace(strictMath ? 'AI 逐字符重读算式…（点此取消）' : 'AI 放大重读中…（点此取消）',
         holdSeconds: 60);
     CapturedBoard? zoomImg;
     try {
-      zoomImg = await BoardCapture.captureRegion(_activeDoc, t.inflate(24))
+      zoomImg = await BoardCapture.captureRegion(_activeDoc, zoomArea)
           .timeout(const Duration(seconds: 3));
     } catch (_) {
       return plan;
     }
     if (zoomImg == null) return plan;
     try {
-      final zoomArea = t.inflate(24);
       final zoomObs = BoardObservation.build(
           doc: _activeDoc,
           area: zoomArea,
@@ -1961,6 +1965,15 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         board: zoomObs.snapshot,
       ));
       if (validateIntentPlan(refined) != null) return plan;
+      // 把这次读到的原文挂到区域上：下一轮 prompt 会带上，避免重复读错。
+      final readback = refined.readback?.trim();
+      if (readback != null && readback.isNotEmpty) {
+        final zr = zoomObs.snapshot.regionAt(t) ?? region;
+        if (zr != null) {
+          _annotations.put(
+              zr, RegionAnnotation(text: readback, source: 'vlm_readback'));
+        }
+      }
       return refined;
     } on IntentCancelled {
       rethrow;

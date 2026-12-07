@@ -293,6 +293,22 @@ class BoardSnapshot {
     this.annotations = const {},
   });
 
+  /// 与 [r] 交集最大的区域（没有交集返回 null）。
+  BoardRegion? regionAt(ui.Rect r) {
+    BoardRegion? best;
+    var bestArea = 0.0;
+    for (final region in regions) {
+      final hit = region.rect.intersect(r);
+      if (hit.width <= 0 || hit.height <= 0) continue;
+      final a = hit.width * hit.height;
+      if (a > bestArea) {
+        bestArea = a;
+        best = region;
+      }
+    }
+    return best;
+  }
+
   /// 给 prompt 用的一行摘要（没有标注返回空串）。
   String get annotationSummary {
     if (annotations.isEmpty) return '';
