@@ -312,8 +312,12 @@ class BoardSnapshot {
   /// 给 prompt 用的一行摘要（没有标注返回空串）。
   String get annotationSummary {
     if (annotations.isEmpty) return '';
+    // 只输出当前快照里真实存在的区域：缓存跨板/跨项目保留时，
+    // 旧区域的标注不能混进这一块的 prompt。
+    final ids = {for (final r in regions) r.id};
     final parts = <String>[];
     for (final e in annotations.entries) {
+      if (!ids.contains(e.key)) continue;
       final a = e.value;
       final v = a.latex ?? a.text;
       if (v == null || v.trim().isEmpty) continue;

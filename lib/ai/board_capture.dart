@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -26,6 +27,30 @@ class CapturedBoard {
     required this.pxW,
     required this.pxH,
   });
+
+  /// 解码回原始 RGBA（本地 OCR 用；PNG 只是传输格式）。
+  /// 渲染时背景不透明，rawRgba 的预乘 alpha 不影响识别。
+  Future<Uint8List?> rawRgba() async {
+    try {
+      final bytes = base64Decode(base64Png);
+      final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+      final desc = await ui.ImageDescriptor.encoded(buffer);
+      final codec = await desc.instantiateCodec();
+      final frame = await codec.getNextFrame();
+      try {
+        final bd =
+            await frame.image.toByteData(format: ui.ImageByteFormat.rawRgba);
+        return bd?.buffer.asUint8List();
+      } finally {
+        frame.image.dispose();
+        codec.dispose();
+        desc.dispose();
+        buffer.dispose();
+      }
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// 图片像素坐标 → 世界坐标。
   ui.Offset toWorld(ui.Offset px) => ui.Offset(

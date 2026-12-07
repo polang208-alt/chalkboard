@@ -43,6 +43,24 @@ class LocalOcr {
   bool? _failed;
   bool _busy = false;
 
+  /// 指定语言的模型是否已经加载好（用于决定 AI 请求要不要现等 OCR）。
+  bool isLoadedFor(OcrLanguage lang) =>
+      _det != null && (lang == OcrLanguage.korean ? _recKo : _rec) != null;
+
+  /// 预加载模型（打开 AI 输入框时调用）：把首次推理的会话创建挪出请求路径。
+  Future<void> warmUp({OcrLanguage lang = OcrLanguage.general}) async {
+    if (kIsWeb || _failed == true || _busy || isLoadedFor(lang)) return;
+    _busy = true;
+    try {
+      await _ensureLoaded(lang);
+    } catch (e) {
+      debugPrint('[ocr] 预加载失败: $e');
+      _failed = true;
+    } finally {
+      _busy = false;
+    }
+  }
+
   /// [rgba]/[w]/[h] 为主图（≤1600，誊写流程的反相/原图均可）。
   /// 返回行列表（坐标在输入图坐标系）；失败/不可用返回 null。
   Future<List<OcrLine>?> recognize(Uint8List rgba, int w, int h,

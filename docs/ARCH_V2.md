@@ -60,14 +60,17 @@ v2 的目标不是再修一个 bug，而是让**下一个能力不需要改核�
 - **AI 意图取消**收进控制器（transport 断开 + 取消永远生效）；规划/执行流程仍在 Home。
 - **AI 一步式流程**（规划/取消检查/落笔）已搬进控制器；`_planIntent/_commitIntent` 作为服务回调保留在 Home。
 - **数学区域裁剪**：重读按真实区域（笔画簇）裁剪，不再用模型矩形；AI readback 写入区域标注，下一轮 prompt 复用。
-- 387 个测试通过。
+- **本地 OCR 区域标注生产者**：整板一次 OCR（反相后识别），按行归属到区域，
+  写成 `RegionAnnotation(source: local_ocr)`；只作提示、按 revision 失效；
+  打开 AI 输入框时预热模型，未就绪/超时/无文字则跳过，不阻塞主流程。
+- 395 个测试通过。
 
 ## 下一批（同一里程碑，不插新功能）
 
 1. Home 拆 3 个 controller（先会话与导出，再 AI）。
 2. 数学区域裁剪 + 读板一致性检查。
-3. 语义区域上的 OCR/公式标注缓存。
-4. Home 拆 controller：导出 → `ExportController`；会话生命周期 → `SessionController`（重试/合并/落盘）；AI 状态与一步式执行流程已收进 `AiIntentController`；Home 只注入 plan/commit/trace。
+3. Home 拆 controller：导出 → `ExportController`；会话生命周期 → `SessionController`（重试/合并/落盘）；AI 状态与一步式执行流程已收进 `AiIntentController`；Home 只注入 plan/commit/trace。
+4. 内置涂鸦/画图质量、本地 OCR 对中文以外的语种覆盖。
 
 ## 明确不做（本阶段）
 

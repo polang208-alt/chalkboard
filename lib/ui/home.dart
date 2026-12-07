@@ -29,6 +29,7 @@ import '../ai/board_capture.dart';
 import '../ai/board_annotations.dart';
 import '../ai/board_observation.dart';
 import '../ai/readback_guard.dart';
+import '../ai/region_ocr.dart';
 import '../ai/board_transform.dart';
 import '../ai/http_ai_transport.dart';
 import '../ai/intent_executor.dart';
@@ -157,6 +158,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   ProjectSession? get _session => _sessionCtl.session;
   static const _export = ExportController();
   final BoardAnnotationCache _annotations = BoardAnnotationCache();
+  final RegionOcrProducer _regionOcr = RegionOcrProducer();
   DateTime _lastThumbAt = DateTime.fromMillisecondsSinceEpoch(0);
   late final AppLifecycleListener _lifecycle = AppLifecycleListener(
     onStateChange: (s) {
@@ -1019,6 +1021,10 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   /// 把磁盘记录应用到引擎集：重建板组（数量以记录为准，≥1 块），
   /// 恢复无限画布笔画与相机、回到上次停的板，并恢复这块黑板的模式。
   void _restoreProject(ProjectRecord rec, {StartupInk? pending}) {
+    // 换项目后旧区域标注一律作废：新文档的 revision 可能恰好相同，
+    // 只靠 revision 判断会跨项目串内容。
+    _annotations.clear();
+    _regionOcr.reset();
     final keep = (pending != null && pending.hasInk) ? pending : null;
     for (final e in _engines) {
       e.dispose();
@@ -1759,6 +1765,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     _dismissFloating();
     final cfg = AiConfig.load();
     final ready = cfg != null && cfg.isUsable;
+    // 打开输入框就预热本地 OCR：等用户打完字，模型通常已就绪，AI 请求路径
+    // 不再现等会话创建（原生端；web 无本地 OCR，会自动跳过）。
+    if (ready) unawaited(LocalOcr.instance.warmUp(lang: loadOcrLanguage()));
     await showCupertinoModalPopup<void>(
       context: context,
       builder: (ctx) => IntentSheet(
@@ -1805,8 +1814,23 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     } catch (_) {
       image = null;
     }
-    final obs = BoardObservation.build(
+    var obs = BoardObservation.build(
         doc: doc, area: area, image: image, annotations: _annotations);
+    // 本地 OCR 只补「区域标注」提示，不改变主流程：未加载/超时/没文字都继续。
+    if (image != null && LocalOcr.instance.isLoadedFor(loadOcrLanguage())) {
+      _setTrace('AI 正在读板面文字…', holdSeconds: 30);
+      final added = await _regionOcr.enrich(
+        image: image,
+        snapshot: obs.snapshot,
+        cache: _annotations,
+      );
+      if (added > 0) {
+        // 标注已写入：重建观察，让请求带上区域标注（同一修订号，区域 id 不变）。
+        obs = BoardObservation.build(
+            doc: doc, area: area, image: image, annotations: _annotations);
+      }
+      _setTrace('AI 正在看板面…', holdSeconds: 60);
+    }
 
     final transport = _aiIntent.transport = HttpIntentTransport(cfg);
     IntentRequest req({bool repair = false, ThinkingMode? thinking}) =>

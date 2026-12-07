@@ -38,6 +38,18 @@ class BoardAnnotationCache {
     _byRegion[region.id] = annotation;
   }
 
+  /// 只在 [revision] 仍是当前修订号时写入。
+  ///
+  /// OCR 是异步的：识别期间用户可能又写了一笔。旧修订号的结果不能写进
+  /// 新快照，否则 prompt 会把上一版内容当成当前内容。
+  void putIfCurrent(
+      int revision, BoardRegion region, RegionAnnotation annotation) {
+    if (revision != _revision) return;
+    _byRegion[region.id] = annotation;
+  }
+
+  int get revision => _revision;
+
   Map<String, RegionAnnotation> snapshot(int revision) {
     beginRevision(revision);
     return Map<String, RegionAnnotation>.unmodifiable(_byRegion);

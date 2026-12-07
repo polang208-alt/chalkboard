@@ -44,4 +44,20 @@ void main() {
     expect(obs.snapshot.regionAt(r.rect)?.id, r.id);
     expect(obs.snapshot.regionAt(const ui.Rect.fromLTWH(300, 300, 10, 10)), isNull);
   });
+
+  test('annotationSummary 只输出当前快照里的区域（跨板缓存不串）', () {
+    final obs = BoardObservation.build(doc: doc, area: area);
+    final r = obs.snapshot.regions.single;
+    final snap = BoardSnapshot(
+      revision: obs.snapshot.revision,
+      area: area,
+      regions: obs.snapshot.regions,
+      annotations: {
+        r.id: const RegionAnnotation(text: '当前这块', source: 'local_ocr'),
+        'r-stale': const RegionAnnotation(text: '上一块板', source: 'local_ocr'),
+      },
+    );
+    expect(snap.annotationSummary.contains('当前这块'), isTrue);
+    expect(snap.annotationSummary.contains('上一块板'), isFalse);
+  });
 }
