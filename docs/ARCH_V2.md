@@ -56,6 +56,7 @@ v2 的目标不是再修一个 bug，而是让**下一个能力不需要改核�
 - **导出编排** 已从 Home 抽到 `ui/controllers/export_controller.dart`（渲染/命名/分享/相册）。
 - **`SessionController`**：仓库打开、bootstrap、启动笔迹合并、失败重试收进控制器；Home 只注入回调。
 - **区域标注缓存**：`RegionAnnotation` 挂 `BoardRegion`，按 revision 整体失效；快照/prompt 可带标注文本。
+- **`AiIntentController`**：规划/落笔/取消/传输句柄从 Home 移出；Home 不再直接持有这 4 个字段。
 - 384 个测试通过。
 
 ## 下一批（同一里程碑，不插新功能）
@@ -63,7 +64,7 @@ v2 的目标不是再修一个 bug，而是让**下一个能力不需要改核�
 1. Home 拆 3 个 controller（先会话与导出，再 AI）。
 2. 数学区域裁剪 + 读板一致性检查。
 3. 语义区域上的 OCR/公式标注缓存。
-4. Home 拆 controller：导出 → `ExportController`；会话生命周期 → `SessionController`（重试/合并/落盘）；AI 仍待拆。
+4. Home 拆 controller：导出 → `ExportController`；会话生命周期 → `SessionController`（重试/合并/落盘）；AI 状态已收进 `AiIntentController`，执行流程仍待搬。
 
 ## 明确不做（本阶段）
 

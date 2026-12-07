@@ -62,6 +62,7 @@ import '../session/project_session.dart';
 import '../storage/project_record.dart';
 import '../storage/repo_factory.dart' show openDefaultRepo, ProjectRepo;
 import 'controllers/export_controller.dart';
+import 'controllers/ai_intent_controller.dart';
 import 'controllers/session_controller.dart';
 import 'board_thumb.dart';
 import 'bench.dart';
@@ -1739,47 +1740,40 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   // ================= 意图：让 AI 接过画笔（方案 1） =================
 
-  HttpIntentTransport? _intentTransport;
-  bool _intentWriting = false;
-
-  /// 正在规划（状态条此时可点 = 取消）。
-  bool _intentPlanning = false;
-
-  /// 用户点过取消：即使请求刚好已经返回，也不再落笔——取消必须永远生效。
-  bool _intentCancelRequested = false;
+  final AiIntentController _aiIntent = AiIntentController();
 
   /// 一步式意图流程：规划 → 避让 → 落笔 → 状态条说明。
   /// 全程在弹窗关闭后进行，用户不用在弹窗里等。
   Future<void> _runIntent(String text) async {
-    if (_intentPlanning || _intentWriting) return;
-    _intentCancelRequested = false;
+    if (_aiIntent.planning || _aiIntent.writing) return;
+    _aiIntent.cancelRequested = false;
     _ai.clearNote();
-    _intentPlanning = true;
+    _aiIntent.planning = true;
     _setTrace('AI 正在看板面…（点此取消）', holdSeconds: 60);
 
     IntentOutcome outcome;
     try {
       outcome = await _planIntent(text);
     } on IntentCancelled {
-      _intentPlanning = false;
+      _aiIntent.planning = false;
       _setTrace('已取消', holdSeconds: 2);
       return;
     } on IntentRejected catch (e) {
-      _intentPlanning = false;
+      _aiIntent.planning = false;
       _setTrace('${e.reason}，未落笔；可以再说一次或换个说法', holdSeconds: 8);
       return;
     } on IntentNeedsModel catch (e) {
-      _intentPlanning = false;
+      _aiIntent.planning = false;
       _setTrace('「${e.goalLabel}」需要模型读板面，本地做不了', holdSeconds: 8);
       return;
     } catch (e) {
-      _intentPlanning = false;
+      _aiIntent.planning = false;
       _setTrace('AI 失败：$e', holdSeconds: 6);
       return;
     }
     // 规划阶段结束：此后取消按钮改为「停笔」，不再允许取消规划。
-    _intentPlanning = false;
-    if (_intentCancelRequested) {
+    _aiIntent.planning = false;
+    if (_aiIntent.cancelRequested) {
       _setTrace('已取消', holdSeconds: 2);
       return;
     }
@@ -1828,11 +1822,11 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   /// 取消：规划中放弃请求；落笔中立刻停笔（已写的那部分仍算一次可撤销的 AI 编辑）。
   void _cancelIntent() {
-    if (!_intentPlanning && !_intentWriting) return;
-    _intentCancelRequested = true;
-    _intentTransport?.cancel();
-    _intentTransport = null;
-    _setTrace(_intentPlanning ? '已取消' : '正在停笔…', holdSeconds: 2);
+    if (!_aiIntent.planning && !_aiIntent.writing) return;
+    _aiIntent.cancelRequested = true;
+    _aiIntent.transport?.cancel();
+    _aiIntent.transport = null;
+    _setTrace(_aiIntent.planning ? '已取消' : '正在停笔…', holdSeconds: 2);
   }
 
   /// 规划：AI 看整板截图给语义动作；失败**只**落本地规则，不换服务再试。
@@ -1860,7 +1854,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final obs = BoardObservation.build(
         doc: doc, area: area, image: image, annotations: _annotations);
 
-    final transport = _intentTransport = HttpIntentTransport(cfg);
+    final transport = _aiIntent.transport = HttpIntentTransport(cfg);
     IntentRequest req({bool repair = false, ThinkingMode? thinking}) =>
         IntentRequest(
           userText: text,
@@ -1952,7 +1946,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         question: plan.question,
       );
     } finally {
-      _intentTransport = null;
+      _aiIntent.transport = null;
     }
   }
 
@@ -2157,8 +2151,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   /// 落笔：移动 → 装饰 → 内容笔画；整组登记为一次可撤销的 AI 编辑。
   Future<int> _commitIntent(IntentOutcome outcome) async {
-    if (_intentWriting) return 0;
-    _intentWriting = true;
+    if (_aiIntent.writing) return 0;
+    _aiIntent.writing = true;
     try {
       final doc = _activeDoc;
       final exec = outcome.execution;
@@ -2175,14 +2169,14 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       _ai.adoptEdit(
         doc,
         record,
-        note: _intentCancelRequested
+        note: _aiIntent.cancelRequested
             ? '已停笔：写入 ${added.length} 笔（可撤销）'
             : outcome.statusText,
       );
       HapticFeedback.selectionClick();
       return added.length;
     } finally {
-      _intentWriting = false;
+      _aiIntent.writing = false;
     }
   }
 
@@ -2197,7 +2191,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     if (_mode == StudioMode.paged) _engines[_page].beginImport();
     try {
       for (final spec in specs) {
-        if (_intentCancelRequested) break; // 用户喊停：立刻收笔
+        if (_aiIntent.cancelRequested) break; // 用户喊停：立刻收笔
         // 用户正执笔 → 让笔，最多等 ~8 秒。
         var waited = 0;
         while (doc.hasActive && waited < 200) {
@@ -2224,7 +2218,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     } finally {
       if (_mode == StudioMode.paged) _engines[_page].endImport();
     }
-    _setTrace(_intentCancelRequested
+    _setTrace(_aiIntent.cancelRequested
         ? '已停笔：写入 ${out.length}/$total 笔'
         : 'AI 已落笔 ${out.length} 笔');
     return out;
@@ -2644,7 +2638,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final ts = _traceStatus;
     if (ts == null) return const SizedBox.shrink();
     // AI 规划/落笔中：状态条可点 = 取消/停笔（弹窗已关闭，没有别的入口）。
-    if (_intentPlanning || _intentWriting) {
+    if (_aiIntent.planning || _aiIntent.writing) {
       return Center(
         child: GestureDetector(
           key: const Key('intent-cancel'),
