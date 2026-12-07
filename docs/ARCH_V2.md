@@ -55,7 +55,8 @@ v2 的目标不是再修一个 bug，而是让**下一个能力不需要改核�
   自动触发逐字符局部重读（strict hint），不再直接执行。
 - **导出编排** 已从 Home 抽到 `ui/controllers/export_controller.dart`（渲染/命名/分享/相册）。
 - **`SessionController`**：仓库打开、bootstrap、启动笔迹合并、失败重试收进控制器；Home 只注入回调。
-- 382 个测试通过。
+- **区域标注缓存**：`RegionAnnotation` 挂 `BoardRegion`，按 revision 整体失效；快照/prompt 可带标注文本。
+- 384 个测试通过。
 
 ## 下一批（同一里程碑，不插新功能）
 

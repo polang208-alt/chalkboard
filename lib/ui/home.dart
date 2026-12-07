@@ -26,6 +26,7 @@ import '../ai/ai_collaborator.dart';
 import '../ai/ai_config.dart';
 import '../ai/ai_task.dart';
 import '../ai/board_capture.dart';
+import '../ai/board_annotations.dart';
 import '../ai/board_observation.dart';
 import '../ai/readback_guard.dart';
 import '../ai/board_transform.dart';
@@ -154,6 +155,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   final SessionController _sessionCtl = SessionController();
   ProjectSession? get _session => _sessionCtl.session;
   static const _export = ExportController();
+  final BoardAnnotationCache _annotations = BoardAnnotationCache();
   DateTime _lastThumbAt = DateTime.fromMillisecondsSinceEpoch(0);
   late final AppLifecycleListener _lifecycle = AppLifecycleListener(
     onStateChange: (s) {
@@ -1855,7 +1857,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     } catch (_) {
       image = null;
     }
-    final obs = BoardObservation.build(doc: doc, area: area, image: image);
+    final obs = BoardObservation.build(
+        doc: doc, area: area, image: image, annotations: _annotations);
 
     final transport = _intentTransport = HttpIntentTransport(cfg);
     IntentRequest req({bool repair = false, ThinkingMode? thinking}) =>
@@ -1996,7 +1999,10 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     try {
       final zoomArea = t.inflate(24);
       final zoomObs = BoardObservation.build(
-          doc: _activeDoc, area: zoomArea, image: zoomImg);
+          doc: _activeDoc,
+          area: zoomArea,
+          image: zoomImg,
+          annotations: _annotations);
       final refined = await transport.planFor(IntentRequest(
         userText: strictMath ? '$text${strictReadbackSuffix()}' : text,
         categories: router.catalog,

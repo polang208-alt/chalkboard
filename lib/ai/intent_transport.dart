@@ -228,6 +228,9 @@ Map<String, dynamic> buildIntentBody(
   if (request.board != null) {
     userText.writeln('板面快照：rev ${request.board!.revision}，'
         '${request.board!.regions.length} 个区域（id 见上方摘要）');
+    if (request.board!.annotationSummary.isNotEmpty) {
+      userText.writeln('区域标注：${request.board!.annotationSummary}');
+    }
   }
   userText.writeln(request.repair
       ? '**你上一次的输出不是 JSON 对象。** 这次只输出一个 JSON 对象，'

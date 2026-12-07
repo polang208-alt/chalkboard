@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import '../document/board_document.dart';
 import '../engine/stroke.dart';
+import 'board_annotations.dart';
 import 'board_capture.dart';
 
 /// 板面观察结果：AI 的「眼睛」+ 结构摘要。
@@ -50,6 +51,7 @@ class BoardObservation {
     required ui.Rect area,
     CapturedBoard? image,
     int maxClusters = BoardObservation.maxClusters,
+    BoardAnnotationCache? annotations,
   }) {
     final clusters = _cluster(doc, area);
     final regions = _regions(clusters);
@@ -62,6 +64,7 @@ class BoardObservation {
         area: area,
         regions: regions,
         image: image,
+        annotations: annotations?.snapshot(doc.revision) ?? const {},
       ),
     );
   }
@@ -279,12 +282,29 @@ class BoardSnapshot {
   final List<BoardRegion> regions;
   final CapturedBoard? image;
 
+  /// 当前 revision 的区域标注（OCR/公式/分类），按 region id 索引。
+  final Map<String, RegionAnnotation> annotations;
+
   const BoardSnapshot({
     required this.revision,
     required this.area,
     required this.regions,
     this.image,
+    this.annotations = const {},
   });
+
+  /// 给 prompt 用的一行摘要（没有标注返回空串）。
+  String get annotationSummary {
+    if (annotations.isEmpty) return '';
+    final parts = <String>[];
+    for (final e in annotations.entries) {
+      final a = e.value;
+      final v = a.latex ?? a.text;
+      if (v == null || v.trim().isEmpty) continue;
+      parts.add('${e.key}=${v.trim()}');
+    }
+    return parts.join('；');
+  }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'rev': revision,
@@ -296,6 +316,9 @@ class BoardSnapshot {
               'rect': [r.rect.left, r.rect.top, r.rect.width, r.rect.height],
               'strokes': r.strokeIds,
               'author': r.hasAi ? 'ai' : 'human',
+              if (annotations[r.id] != null)
+                'annotation': annotations[r.id]!.latex ??
+                    annotations[r.id]!.text,
             },
         ],
       };
