@@ -297,6 +297,40 @@ void main() {
     expect(saved, [s.currentId]);
     s.dispose();
   });
+
+  test('板擦手势进行中推迟落盘，抬笔后补存（避免快照与事件错位）', () async {
+    final repo = FakeRepo();
+    final s =
+        ProjectSession(repo, autosaveDelay: const Duration(milliseconds: 40));
+    final d = BoardDocument();
+    await s.bootstrap(newBoardCount: 1);
+    s.watch(boards: [d]);
+
+    // 一条 y=0 的横线（每 20 一个采样点）
+    d.beginStroke(const ui.Offset(0, 0), .5,
+        const StrokeStyle(color: ui.Color(0xFFF6F1E4), size: 7),
+        simulatedPressure: true);
+    for (var x = 20.0; x <= 200.0; x += 20.0) {
+      d.extendStroke(ui.Offset(x, 0), .5);
+    }
+    d.endStroke();
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    final before = repo.saveCount;
+
+    // 板擦划过中段，但不抬笔
+    d.beginStroke(const ui.Offset(100, -60), .5,
+        const StrokeStyle.eraser(size: 24), simulatedPressure: true);
+    d.extendStroke(const ui.Offset(100, 0), .5);
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    expect(repo.saveCount, before, reason: '手势进行中不落盘');
+
+    d.endStroke();
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(repo.saveCount, greaterThan(before));
+    final saved = repo.store[s.currentId]!;
+    expect(saved.boards.first.strokes.length, 2, reason: '落盘的是擦断后的两截');
+    s.dispose();
+  });
 }
 
 /// 在文档上落一笔并提交（测试便捷函数）。

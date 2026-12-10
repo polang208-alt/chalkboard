@@ -54,6 +54,7 @@ class BoardEngine extends ChangeNotifier {
     doc.onStrokesRemoved = _onRemoved;
     doc.onStrokesRestored = _onRestored;
     doc.onStrokesTransformed = _onTransformed;
+    doc.onStrokesReplaced = _onReplaced;
     doc.onCleared = _onCleared;
   }
 
@@ -158,6 +159,30 @@ class BoardEngine extends ChangeNotifier {
     _rebuildRaster();
   }
 
+  /// 实时擦除拆段：一帧里可能拆好几次，合并成**一次**全量重放（下一帧生效）。
+  ///
+  /// 不直接同步重放：手势期间每个 pointer 事件都会命中，叠起来会把一帧的
+  /// 预算吃光；攒到帧末重放一次，反馈只晚一帧，手感不掉帧。
+  void _onReplaced(List<Stroke> removed, List<Stroke> added) {
+    if (!useRaster) return;
+    _scheduleRebuild();
+  }
+
+  void _scheduleRebuild() {
+    if (_rebuildScheduled) return;
+    _rebuildScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _rebuildScheduled = false;
+      if (size == ui.Size.zero) return;
+      if (doc.strokes.isEmpty) {
+        _setRaster(_blankRaster());
+      } else {
+        _rebuildRaster();
+      }
+      notifyListeners();
+    });
+  }
+
   void _onCleared() {
     if (useRaster) _setRaster(_blankRaster());
   }
@@ -241,6 +266,7 @@ class BoardEngine extends ChangeNotifier {
     doc.onStrokesRemoved = null;
     doc.onStrokesRestored = null;
     doc.onStrokesTransformed = null;
+    doc.onStrokesReplaced = null;
     doc.onCleared = null;
     _raster?.dispose();
     _raster = null;

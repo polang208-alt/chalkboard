@@ -337,7 +337,8 @@ class InfiniteContentPainter extends CustomPainter {
       }
     }
 
-    // 活跃笔画（人类或 AI 正在写的那一笔）：矢量实时重绘。板擦不画（矢量擦除）。
+    // 活跃笔画（人类或 AI 正在写的那一笔）：矢量实时重绘。
+    // 板擦不画：矢量擦除在手势进行中就已把命中的笔画从文档里拆掉。
     final a = doc.active;
     if (a != null && !a.style.eraser) {
       canvas.save();
@@ -346,13 +347,15 @@ class InfiniteContentPainter extends CustomPainter {
       canvas.restore();
     }
 
-    // 板擦光标
+    // 板擦光标：淡淡的填充 + 细边，圈出这一下会擦掉的范围。
     final cur = doc.eraserCursor;
     if (cur != null) {
       final sp = cam.toScreen(cur);
+      final r = (a?.style.size ?? 44.0) * cam.scale / 2;
+      canvas.drawCircle(sp, r, Paint()..color = const ui.Color(0x14FFFFFF));
       canvas.drawCircle(
         sp,
-        (a?.style.size ?? 44.0) * cam.scale / 2,
+        r,
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.2

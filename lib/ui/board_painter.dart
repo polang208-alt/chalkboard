@@ -26,12 +26,19 @@ class BoardPainter extends CustomPainter {
     }
     final a = engine.active;
     if (a != null && !a.style.eraser) {
-      // 矢量擦除：板擦实时阶段不画笔迹（只画光标），抬笔时命中笔画整条消失。
+      // 板擦不画笔迹：矢量擦除在手势进行中就已把命中的笔画从文档里拆掉，
+      // 画布下一帧就看不到被擦的部分，这里只需要画板擦光标。
       StrokeRenderer.paintStroke(canvas, a, complete: false);
     }
     final cur = engine.eraserCursor;
     if (cur != null) {
       final er = (a?.style.size ?? 44.0) / 2;
+      // 擦除范围：淡淡的填充 + 细边，让用户看见「这一圈都会被擦掉」。
+      canvas.drawCircle(
+        cur,
+        er,
+        ui.Paint()..color = const ui.Color(0x14FFFFFF),
+      );
       canvas.drawCircle(
         cur,
         er,

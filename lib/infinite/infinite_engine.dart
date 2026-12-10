@@ -28,6 +28,7 @@ class InfiniteEngine extends ChangeNotifier {
     doc.onStrokesRemoved = _onRemoved;
     doc.onStrokesRestored = _onRestored;
     doc.onStrokesTransformed = _onTransformed;
+    doc.onStrokesReplaced = _onReplaced;
     doc.onCleared = _onCleared;
   }
 
@@ -112,6 +113,12 @@ class InfiniteEngine extends ChangeNotifier {
 
   void _onRestored(List<Stroke> restored) => _invalidateStrokes(restored);
 
+  /// 实时擦除拆段：被拆掉的旧段与新保留段的包围盒都要失效（下一帧懒重建）。
+  void _onReplaced(List<Stroke> removed, List<Stroke> added) {
+    _invalidateStrokes(removed);
+    _invalidateStrokes(added);
+  }
+
   /// AI 整理批量移动：旧+新包围盒并集失效。
   void _onTransformed(List<Stroke> transformed, List<ui.Rect> oldBounds) {
     if (transformed.isEmpty) return;
@@ -146,6 +153,7 @@ class InfiniteEngine extends ChangeNotifier {
     doc.onStrokesRemoved = null;
     doc.onStrokesRestored = null;
     doc.onStrokesTransformed = null;
+    doc.onStrokesReplaced = null;
     doc.onCleared = null;
     cache?.invalidateAll();
     doc.dispose();

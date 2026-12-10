@@ -86,6 +86,13 @@ class BoardDocument extends ChangeNotifier {
   /// 批量变换（移动/恢复点位）。oldBounds = 变换前的包围盒（模式2 chunk 失效用）。
   void Function(List<Stroke> strokes, List<ui.Rect> oldBounds)?
       onStrokesTransformed;
+
+  /// 擦除拆段：同一批里既有移除（原笔/旧保留段）又有插入（新保留段）。
+  ///
+  /// 实时擦除一帧可能拆好几次；接了这个钩子，引擎一次失效/重建即可，
+  /// 不用先 removed 再 restored 跑两遍全量重放。未接时回退到 removed + restored。
+  void Function(List<Stroke> removed, List<Stroke> added)? onStrokesReplaced;
+
   void Function()? onCleared;
 
   /// 撤销操作栈（提交 / 擦除 / 批量导入三类操作，LIFO）。
@@ -99,6 +106,9 @@ class BoardDocument extends ChangeNotifier {
   /// 非 null 时表示正在批量导入；期间提交的笔画会合成一个撤销单元。
   List<Stroke>? _batchStrokes;
 
+  /// 正在进行的板擦手势（实时擦除会话）；null = 没有板擦在走。
+  _EraseSession? _erase;
+
   final Map<String, Set<Stroke>> _grid = {};
   final Map<Stroke, List<String>> _cellsOf = {};
 
@@ -106,6 +116,12 @@ class BoardDocument extends ChangeNotifier {
 
   bool get hasActive => active != null;
   bool get isEmpty => strokes.isEmpty && active == null;
+
+  /// 板擦手势进行中：文档正被边走边改写，而替换事件要等抬笔才产生。
+  ///
+  /// 持久化层据此推迟落盘——手势中途的快照配上抬笔后的事件会错位，
+  /// 重启回放会多出重复的保留段。
+  bool get erasing => _erase != null;
 
   // ---------------- 编辑（人类与 AI 走同一扇门） ----------------
 
@@ -116,11 +132,16 @@ class BoardDocument extends ChangeNotifier {
     required bool simulatedPressure,
     StrokeAuthor author = StrokeAuthor.human,
   }) {
+    if (_erase != null) _settleErase(); // 上一手势没抬笔就来了新笔：先结算
     active = Stroke(
         style, <StrokePoint>[StrokePoint(p, pressure)], simulatedPressure,
         author: author);
     activeLen = 0;
-    if (style.eraser) eraserCursor = p;
+    if (style.eraser) {
+      eraserCursor = p;
+      _erase = _EraseSession(active!, List<Stroke>.of(strokes));
+      _eraseLive(p, null); // 落点即擦：点按也要立刻有反馈
+    }
     revision++;
     notifyListeners();
   }
@@ -128,17 +149,22 @@ class BoardDocument extends ChangeNotifier {
   void extendStroke(ui.Offset p, double pressure) {
     final a = active;
     if (a == null) return;
-    activeLen += (p - a.points.last.pos).distance;
+    final prev = a.points.last.pos;
+    activeLen += (p - prev).distance;
     a.points.add(StrokePoint(p, pressure));
-    if (a.style.eraser) eraserCursor = p;
+    if (a.style.eraser) {
+      eraserCursor = p;
+      _eraseLive(prev, p); // 只拿新走过的这一段去命中，代价与手势长度无关
+    }
     revision++;
     notifyListeners();
   }
 
   /// 提交当前笔画（注册空间网格 + 触发引擎烘焙钩子）。
   ///
-  /// 局部擦除：板擦笔画不入文档——抬笔时按几何拆分碰到的粉笔笔画
-  /// （擦中间 → 断成两截；整条被盖住才整条删）。返回 null。
+  /// 局部擦除：板擦笔画不入文档——命中的粉笔在**手势进行中**就已按几何拆段
+  /// （擦中间 → 断成两截；整条被盖住才整条删），抬笔只做结算：
+  /// 整次手势登记为一个撤销单元 + 一条擦除轨迹 + 一条替换事件。返回 null。
   Stroke? endStroke() {
     final a = active;
     if (a == null) return null;
@@ -146,15 +172,8 @@ class BoardDocument extends ChangeNotifier {
     eraserCursor = null;
 
     if (a.style.eraser) {
-      final old = _applyErase(a);
+      _finishErase();
       revision++;
-      if (old.isNotEmpty) {
-        _pendingEvents.add(StrokesReplaced(revision, [
-          for (final u in old)
-            ReplaceUnit(u.index, [u.orig.id],
-                [for (final p in u.parts) p]),
-        ]));
-      }
       notifyListeners();
       return null;
     }
@@ -176,8 +195,25 @@ class BoardDocument extends ChangeNotifier {
   }
 
   void cancelActive() {
+    if (_erase != null) {
+      // 板擦已经边走边改了文档：丢弃手势等于让已擦掉的内容凭空回来。
+      // 这里改为结算——已擦部分保留，仍是一次可撤销的擦除。
+      _settleErase();
+      return;
+    }
     active = null;
     eraserCursor = null;
+    revision++;
+    notifyListeners();
+  }
+
+  /// 板擦手势被外部编辑打断（撤销/重做/AI 落笔/批量导入）：
+  /// 先结算成一次普通擦除，否则会话里记的下标与保留段会失效。
+  void _settleErase() {
+    if (_erase == null) return;
+    active = null;
+    eraserCursor = null;
+    _finishErase();
     revision++;
     notifyListeners();
   }
@@ -185,6 +221,7 @@ class BoardDocument extends ChangeNotifier {
   /// 把接下来提交的若干笔画合并成一个撤销单元。
   /// 与引擎层 beginImport/endImport 配对使用，调用方必须 try/finally 收口。
   void beginBatch() {
+    if (_erase != null) _settleErase();
     _batchStrokes = <Stroke>[];
   }
 
@@ -203,6 +240,7 @@ class BoardDocument extends ChangeNotifier {
   /// 重做上一步撤销的操作（与 [removeLast] 互为逆操作）。
   /// 重放顺序与当初一致：commit/batch 追加到 z 序末尾，擦除按原下标还原保留段。
   void redoLast() {
+    if (_erase != null) _settleErase();
     if (_redoOps.isEmpty) return;
     final op = _redoOps.removeLast();
     final batch = op.batch;
@@ -275,6 +313,7 @@ class BoardDocument extends ChangeNotifier {
   /// 上一步是提交 → 移除该笔（返回 RemovedStroke）；
   /// 上一步是擦除 → 把被删笔画按原下标放回（LIFO 保证下标仍有效），返回 null。
   RemovedStroke? removeLast() {
+    if (_erase != null) _settleErase(); // 板擦还按着就撤销：先把手势结算成一次擦除
     if (_ops.isEmpty) return null;
     final op = _ops.removeLast();
     // 压入重做栈（真正改动过内容的操作才有资格被重做）。
@@ -360,6 +399,7 @@ class BoardDocument extends ChangeNotifier {
     strokes.clear();
     active = null;
     eraserCursor = null;
+    _erase = null; // 内容整体作废：进行中的板擦会话一并丢弃
     eraseTrails.clear();
     _grid.clear();
     _cellsOf.clear();
@@ -386,6 +426,7 @@ class BoardDocument extends ChangeNotifier {
     strokes.clear();
     active = null;
     eraserCursor = null;
+    _erase = null; // 换成另一份内容：进行中的板擦会话一并丢弃
     eraseTrails.clear();
     _grid.clear();
     _cellsOf.clear();
@@ -407,6 +448,7 @@ class BoardDocument extends ChangeNotifier {
   /// 不进撤销栈——AI 编辑的撤销走独立的 AiEditRecord（右下角 ↩ 按钮）。
   void transformStrokes(Map<Stroke, ui.Offset> deltas) {
     if (deltas.isEmpty) return;
+    if (_erase != null) _settleErase();
     _redoOps.clear(); // 绕过操作栈的编辑使重做失效
     final moved = <Stroke>[];
     final oldBounds = <ui.Rect>[];
@@ -435,6 +477,7 @@ class BoardDocument extends ChangeNotifier {
 
   /// 恢复笔画点位（AI 撤销：把移动过的笔画写回旧坐标）。
   void applyStrokePoints(Map<Stroke, List<StrokePoint>> old) {
+    if (_erase != null) _settleErase();
     _redoOps.clear(); // 绕过操作栈的编辑使重做失效
     final moved = <Stroke>[];
     final oldBounds = <ui.Rect>[];
@@ -460,6 +503,7 @@ class BoardDocument extends ChangeNotifier {
 
   /// 按对象移除笔画（AI 撤销其装饰；不进撤销栈）。
   void removeStrokes(List<Stroke> list) {
+    if (_erase != null) _settleErase();
     _redoOps.clear(); // 绕过操作栈的编辑使重做失效
     final removed = <Stroke>[];
     for (final s in list) {
@@ -492,6 +536,7 @@ class BoardDocument extends ChangeNotifier {
 
   /// 启动回放：按事件恢复内容，不产生 undo/事件。
   void applyEvents(Iterable<BoardEvent> events) {
+    if (_erase != null) _settleErase();
     final merged = replayStrokes(strokes, events, revision: revision);
     var maxRev = revision;
     for (final e in events) {
@@ -604,96 +649,170 @@ class BoardDocument extends ChangeNotifier {
     return cells;
   }
 
-  // ---------------- 矢量擦除（几何判定，v0.7 局部擦除） ----------------
+  // ---------------- 矢量擦除（几何判定，v0.7 局部擦除 / v0.9.12 实时生效） ----------------
 
-  /// 应用一次板擦抬笔：碰到的粉笔按几何拆段（擦中间 → 断成两截），
-  /// 整条被盖住才整条删。一次手势的所有命中合并为一个撤销操作。
-  List<_EraseUnit> _applyErase(Stroke eraser) {
-    final candidates = strokesIn(strokeBounds(eraser));
-    final plans = <Stroke, List<Stroke>>{}; // 空列表 = 整条删；null = 未命中
-    for (final s in candidates) {
-      if (identical(s, eraser) || s.style.eraser) continue;
-      final plan = _splitPlan(eraser, s);
-      if (plan == null) continue;
-      plans[s] = plan;
-    }
-    if (plans.isEmpty) return const [];
+  /// 候选查询的外扩余量：目标笔宽未知，先宽松取候选，再逐个用精确阈值过滤。
+  static const double _eraseQueryPad = 48;
 
-    // 按文档序应用；每单元的下标在应用时刻现查（前面的插入会位移后面的）。
-    final order = plans.keys.toList()
-      ..sort((x, y) => strokes.indexOf(x).compareTo(strokes.indexOf(y)));
-    final units = <_EraseUnit>[];
-    final restoredParts = <Stroke>[];
-    for (final s in order) {
-      final idx = strokes.indexOf(s);
-      _unregister(s);
-      strokes.removeAt(idx);
-      final parts = plans[s]!;
+  /// 板擦新走过的一段（[b] 为 null 表示只有落点）：把命中的笔画就地拆段。
+  ///
+  /// 只拿这一段去命中，代价与手势已经走了多长无关；同一手势里再次擦到某个
+  /// 保留段时继续拆它，但归属仍是同一个单元（撤销一次还原整条原笔）。
+  void _eraseLive(ui.Offset a, ui.Offset? b) {
+    final s = _erase;
+    if (s == null) return;
+    final eraser = s.eraser;
+    final seg = b == null ? ui.Rect.fromPoints(a, a) : ui.Rect.fromPoints(a, b);
+    final candidates =
+        strokesIn(seg.inflate(eraser.style.size / 2 + _eraseQueryPad));
+    if (candidates.isEmpty) return;
+    candidates.sort((x, y) => strokes.indexOf(x).compareTo(strokes.indexOf(y)));
+
+    final removed = <Stroke>[];
+    final added = <Stroke>[];
+    for (final target in candidates) {
+      if (identical(target, eraser) || target.style.eraser) continue;
+      final unit = s.leaves[target] ?? _adoptEraseUnit(s, target);
+      if (unit == null) continue;
+      final thresh = (eraser.style.size + target.style.size) / 2 + 1.5;
+      if (!seg.inflate(thresh).overlaps(strokeBounds(target))) continue;
+      final erased = _erasedFlags(target.points, a, b, thresh);
+      if (erased == null) continue;
+      final at = strokes.indexOf(target);
+      if (at < 0) continue;
+      final parts = _partsFrom(target.points, erased, target);
+      _unregister(target);
+      strokes.removeAt(at);
+      s.leaves.remove(target);
+      unit.deadIds.add(target.id);
       if (parts.isNotEmpty) {
-        strokes.insertAll(idx, parts);
+        strokes.insertAll(at, parts);
         for (final p in parts) {
           _register(p);
+          s.leaves[p] = unit;
         }
-        restoredParts.addAll(parts);
       }
-      units.add(_EraseUnit(s, idx, parts));
+      unit.parts = _spliced(unit.parts, target, parts);
+      removed.add(target);
+      added.addAll(parts);
     }
-    _ops.add(_UndoOp.erase2(units, eraser));
-    eraseTrails.add(eraser);
-    if (eraseTrails.length > maxEraseTrails) {
-      eraseTrails.removeAt(0);
+    if (removed.isEmpty) return;
+    if (onStrokesReplaced != null) {
+      onStrokesReplaced!(removed, added);
+    } else {
+      // 旧引擎没接新钩子：退回「先 removed 再 restored」的两段式通知。
+      onStrokesRemoved?.call(removed);
+      if (added.isNotEmpty) onStrokesRestored?.call(added);
     }
-    onStrokesRemoved?.call(List.of(units.map((u) => u.orig)));
-    if (restoredParts.isNotEmpty) onStrokesRestored?.call(restoredParts);
-    return units;
   }
 
-  /// 拆段计划：null = 未碰到；空列表 = 整条被擦；否则为保留段（同风格/作者/z 语义）。
-  List<Stroke>? _splitPlan(Stroke eraser, Stroke target) {
-    final thresh = (eraser.style.size + target.style.size) / 2 + 1.5;
-    if (!strokeBounds(eraser).inflate(thresh).overlaps(strokeBounds(target))) {
-      return null;
-    }
-    final ep = eraser.points;
-    final tp = target.points;
-    if (ep.isEmpty || tp.isEmpty) return null;
+  /// 第一次碰到某个笔画：建立单元，记下它在手势开始时的下标。
+  _LiveUnit? _adoptEraseUnit(_EraseSession s, Stroke target) {
+    final orderIndex = s.order.indexOf(target);
+    if (orderIndex < 0) return null; // 手势开始后才进文档的笔画：不纳入本次擦除
+    final unit = _LiveUnit(target, orderIndex);
+    s.units[target] = unit;
+    s.leaves[target] = unit;
+    return unit;
+  }
+
+  /// 这段板擦擦掉了目标的哪些采样点；null = 没碰到。
+  List<bool>? _erasedFlags(
+      List<StrokePoint> tp, ui.Offset a, ui.Offset? b, double thresh) {
+    if (tp.isEmpty) return null;
     if (tp.length == 1) {
-      return _nearPolyline(tp.first.pos, ep, thresh) ? const <Stroke>[] : null;
+      final hit = b == null
+          ? (tp.first.pos - a).distance < thresh
+          : _pointSegDist(tp.first.pos, a, b) < thresh;
+      return hit ? const <bool>[true] : null;
     }
-    if (ep.length == 1) {
-      // 单点板擦：只擦最近的一个点（近似旧单点行为）
+    final erased = List<bool>.filled(tp.length, false);
+    if (b == null) {
+      // 单点板擦：只擦最近的一个点（与旧的一次性语义一致）
       var nearest = -1;
       var best = thresh;
       for (var i = 0; i < tp.length; i++) {
-        final d = (tp[i].pos - ep.first.pos).distance;
+        final d = (tp[i].pos - a).distance;
         if (d < best) {
           best = d;
           nearest = i;
         }
       }
       if (nearest < 0) return null;
-      final erased = List<bool>.filled(tp.length, false);
       erased[nearest] = true;
-      return _partsFrom(tp, erased, target);
+      return erased;
     }
-    final erased = List<bool>.filled(tp.length, false);
+    var any = false;
     for (var i = 0; i < tp.length; i++) {
-      if (_nearPolyline(tp[i].pos, ep, thresh)) erased[i] = true;
+      if (_pointSegDist(tp[i].pos, a, b) < thresh) {
+        erased[i] = true;
+        any = true;
+      }
     }
-    // 长段中点补判：擦除从两点之间穿过、两端点都不在阈值内的情况
+    // 长段中点补判：板擦从两点之间穿过、两端点都不在阈值内的情况
     for (var i = 0; i + 1 < tp.length; i++) {
       if (erased[i] || erased[i + 1]) continue;
       final mid = ui.Offset(
         (tp[i].pos.dx + tp[i + 1].pos.dx) / 2,
         (tp[i].pos.dy + tp[i + 1].pos.dy) / 2,
       );
-      if (_nearPolyline(mid, ep, thresh)) {
+      if (_pointSegDist(mid, a, b) < thresh) {
         erased[i] = true;
         erased[i + 1] = true;
+        any = true;
       }
     }
-    if (!erased.contains(true)) return null;
-    return _partsFrom(tp, erased, target);
+    return any ? erased : null;
+  }
+
+  /// 结算一次板擦手势：整次手势登记为**一个**撤销单元 + 一条擦除轨迹 + 一条替换事件。
+  ///
+  /// 单元下标在这里统一结算：按手势开始时的顺序排序后，第 i 个单元前面有
+  /// （orderIndex - i）条没被碰到的笔画和前面各单元的保留段。这个下标对撤销
+  /// （最终文档里块的起点）和 journal 回放（先移除原笔再插入）同时成立。
+  void _finishErase() {
+    final s = _erase;
+    _erase = null;
+    if (s == null || s.units.isEmpty) return; // 没擦到：不占撤销栈、不留轨迹
+    final units = s.units.values.toList()
+      ..sort((x, y) => x.orderIndex.compareTo(y.orderIndex));
+    var leavesBefore = 0;
+    for (var i = 0; i < units.length; i++) {
+      final u = units[i];
+      u.index = u.orderIndex - i + leavesBefore;
+      leavesBefore += u.parts.length;
+    }
+    _ops.add(_UndoOp.erase2(
+        [for (final u in units) _EraseUnit(u.orig, u.index, List.of(u.parts))],
+        s.eraser));
+    _redoOps.clear(); // 擦除是新编辑：重做栈失效
+    eraseTrails.add(s.eraser);
+    if (eraseTrails.length > maxEraseTrails) {
+      eraseTrails.removeAt(0);
+    }
+    _pendingEvents.add(StrokesReplaced(revision, [
+      for (final u in units)
+        ReplaceUnit(u.index, [
+          u.orig.id,
+          // 手势中途拆出来的中间保留段：快照若落在手势中途，回放时也要清掉。
+          for (final id in u.deadIds)
+            if (id != u.orig.id && !u.parts.any((p) => p.id == id)) id,
+        ], List.of(u.parts)),
+    ]));
+  }
+
+  /// 把 [parts] 里的 [old] 换成 [newParts]（保持块内顺序）。
+  List<Stroke> _spliced(
+      List<Stroke> parts, Stroke old, List<Stroke> newParts) {
+    final out = <Stroke>[];
+    for (final p in parts) {
+      if (identical(p, old)) {
+        out.addAll(newParts);
+      } else {
+        out.add(p);
+      }
+    }
+    return out;
   }
 
   /// 按擦除标记把采样点序列切成保留段（连续 ≥2 点成段，孤立点丢弃）。
@@ -720,15 +839,6 @@ class BoardDocument extends ChangeNotifier {
     return parts;
   }
 
-  /// 点到折线的最小距离是否小于阈值（带早退，长板擦路径不白算）。
-  bool _nearPolyline(ui.Offset p, List<StrokePoint> pts, double thresh) {
-    if (pts.length == 1) return (p - pts.first.pos).distance < thresh;
-    for (var j = 0; j + 1 < pts.length; j++) {
-      if (_pointSegDist(p, pts[j].pos, pts[j + 1].pos) < thresh) return true;
-    }
-    return false;
-  }
-
   double _pointSegDist(ui.Offset p, ui.Offset a, ui.Offset b) {
     final ab = b - a;
     final len2 = ab.dx * ab.dx + ab.dy * ab.dy;
@@ -737,4 +847,40 @@ class BoardDocument extends ChangeNotifier {
     t = t.clamp(0.0, 1.0);
     return (p - (a + ab * t)).distance;
   }
+}
+
+/// 实时擦除会话：一次板擦手势期间，文档边走边被改写。
+class _EraseSession {
+  final Stroke eraser;
+
+  /// 手势开始时的笔画顺序（只存引用）：单元的原始下标、撤销与事件的下标都由它结算，
+  /// 不受手势中途插入/删除保留段的影响。
+  final List<Stroke> order;
+
+  /// 原笔 → 单元。同一手势内多次命中同一原笔（含它的保留段）仍算一个单元。
+  final Map<Stroke, _LiveUnit> units = {};
+
+  /// 当前在文档里的保留段 → 所属单元（再次命中保留段时继续拆）。
+  final Map<Stroke, _LiveUnit> leaves = {};
+
+  _EraseSession(this.eraser, this.order);
+}
+
+/// 一个被擦到的原笔：orig 永远留着（撤销时原样放回），parts 是它当前的保留段。
+class _LiveUnit {
+  final Stroke orig;
+
+  /// 手势开始时原笔在文档里的下标。
+  final int orderIndex;
+
+  /// 当前保留段（空 = 整条已被擦掉）。初始就是原笔本身。
+  List<Stroke> parts;
+
+  /// 结算后的块起点（手势结束时统一算）。
+  int index = 0;
+
+  /// 手势期间被拆掉、且最终不在文档里的笔画 id（事件 removedIds 用）。
+  final Set<String> deadIds = {};
+
+  _LiveUnit(this.orig, this.orderIndex) : parts = <Stroke>[orig];
 }

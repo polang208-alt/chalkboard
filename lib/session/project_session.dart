@@ -263,6 +263,12 @@ class ProjectSession {
   Future<void> _doFlush({bool full = false}) async {
     _timer?.cancel();
     if (_disposed || currentId == null) return;
+    // 板擦手势进行中：文档正被实时改写，而替换事件要等抬笔才产生。
+    // 此时落盘会让「快照 + journal」错位（重启回放多出重复保留段），推迟到手势结束。
+    if (_followed().any((d) => d.erasing)) {
+      _timer = Timer(const Duration(milliseconds: 200), _fireFlush);
+      return;
+    }
     if (!full && !_dirty && _pendingJournal.isEmpty) return;
     final rec = capture();
     _pendingJournal.addAll(_drainAll());
