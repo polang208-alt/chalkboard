@@ -62,7 +62,7 @@ class CompactDock extends StatelessWidget {
   String get _label {
     if (tool == Tool.eraser) return '板擦';
     if (presets.isEmpty) return '粉笔';
-    return presets[activeChalk.clamp(0, presets.length - 1)].displayName;
+    return presets[activeChalk.clamp(0, presets.length - 1)].name;
   }
 
   @override
@@ -153,7 +153,7 @@ class CompactDock extends StatelessWidget {
                           color: chalk.color,
                           width: chalkMiniWidth(chalk),
                           height: 21,
-                          angle: chalkStickAngle(chalk, i),
+                          angle: chalkStickAngle(i),
                           seed: i,
                         ),
                 ),

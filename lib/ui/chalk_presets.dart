@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show immutable;
 import 'package:flutter/painting.dart' show Color, HSLColor;
@@ -7,97 +8,211 @@ import '../ai/ai_storage.dart' as kv;
 import '../engine/stroke.dart';
 import 'chalk_theme.dart';
 
-/// 粉笔盒预设的数量与粗细边界。
+/// 粉笔盒预设的数量边界。
 const int kChalkPresetMin = 1;
 const int kChalkPresetMax = 12;
-const double kChalkSizeMin = 2.0;
-const double kChalkSizeMax = 24.0;
-const int kChalkNameMax = 12;
+
+/// 粗细档位：1-100，步长 5（20 档），几何映射到 2~24 画布单位。
+///
+/// 步长 5 是必须的：连续 1-100 相邻两号只差 ~2.5%，肉眼看不出，
+/// 名字就退化成「同名不同粗」。吸附到 5 之后每档差 ~14%，看得出、也叫得出。
+const int kChalkGradeMin = 5;
+const int kChalkGradeMax = 100;
+const int kChalkGradeStep = 5;
+
+/// 备注名长度上限（字符）。
+const int kChalkNoteMax = 12;
 
 /// 持久化键（原生 shared_preferences / web localStorage，见 ai_storage）。
-const String kChalkPresetsKey = 'chalk.presets.v1';
+const String kChalkPresetsKey = 'chalk.presets.v2';
+
+/// 旧版键：读不到 v2 时从这里迁移一次（v1 存的是 size + 写死的名字）。
+const String kChalkPresetsKeyV1 = 'chalk.presets.v1';
+
+/// 档位 → 画布单位：几何映射（等比），1 号≈2.0，100 号=24.0。
+double chalkSizeForGrade(int grade) {
+  final g = grade.clamp(1, 100);
+  return 2.0 * math.pow(12.0, (g - 1) / 99.0);
+}
+
+/// 画布单位 → 档位（吸附到 5 的倍数，夹在 5~100）。
+int chalkGradeForSize(double size) {
+  final s = size.clamp(2.0, 24.0);
+  final raw = 1 + 99 * (math.log(s / 2.0) / math.log(12.0));
+  final snapped = (raw / kChalkGradeStep).round() * kChalkGradeStep;
+  return snapped.clamp(kChalkGradeMin, kChalkGradeMax);
+}
+
+/// 把任意输入规整成合法档位。
+int normalizeChalkGrade(num raw) {
+  final snapped = (raw / kChalkGradeStep).round() * kChalkGradeStep;
+  return snapped.clamp(kChalkGradeMin, kChalkGradeMax);
+}
 
 /// 按字符（而非 code unit）截断，避免把 emoji / 组合字符劈成两半。
 String _take(String s, int n) =>
     s.runes.take(n).map(String.fromCharCode).join();
 
-/// 一支粉笔预设：颜色 × 粗细（× 可选名称）。
+/// 备注名规整：空 → null（用推导名），超长按字符截断。
+String? normalizeChalkNote(String? raw) {
+  if (raw == null) return null;
+  final t = raw.trim();
+  if (t.isEmpty) return null;
+  return t.length > kChalkNoteMax ? _take(t, kChalkNoteMax) : t;
+}
+
+// ---------------- 颜色词（色系 + 深浅） ----------------
+
+/// 把颜色规整成不透明粉笔色。
+Color opaqueChalk(Color c) => Color(0xFF000000 | (c.toARGB32() & 0xFFFFFF));
+
+/// HSV：色相 0~360、饱和度 0~1、明度 0~1。
+({double hue, double saturation, double value}) _hsv(Color c) {
+  final argb = opaqueChalk(c).toARGB32();
+  final r = (argb >> 16 & 0xFF) / 255.0;
+  final g = (argb >> 8 & 0xFF) / 255.0;
+  final b = (argb & 0xFF) / 255.0;
+  final max = math.max(r, math.max(g, b));
+  final min = math.min(r, math.min(g, b));
+  final delta = max - min;
+  var hue = 0.0;
+  if (delta != 0) {
+    if (max == r) {
+      hue = 60 * (((g - b) / delta) % 6);
+    } else if (max == g) {
+      hue = 60 * ((b - r) / delta + 2);
+    } else {
+      hue = 60 * ((r - g) / delta + 4);
+    }
+    if (hue < 0) hue += 360;
+  }
+  return (
+    hue: hue,
+    saturation: max == 0 ? 0.0 : delta / max,
+    value: max,
+  );
+}
+
+/// 色系词（不带深浅）：红 橙 黄 黄绿 绿 青 蓝 紫 品红 + 白/灰/黑 + 粉。
+String chalkColorBase(Color c) {
+  final hsv = _hsv(c);
+  // 彩度 = S×V：粉笔的米白/浅灰彩度很低，按彩度而不是按 S 判无彩色
+  if (hsv.saturation * hsv.value < 0.12) {
+    return hsv.value >= 0.88 ? '白' : (hsv.value <= 0.28 ? '黑' : '灰');
+  }
+  final hue = hsv.hue;
+  final base = hue >= 345 || hue < 15
+      ? '红'
+      : hue < 45
+          ? '橙'
+          : hue < 70
+              ? '黄'
+              : hue < 95
+                  ? '黄绿'
+                  : hue < 160
+                      ? '绿'
+                      : hue < 200
+                          ? '青'
+                          : hue < 255
+                              ? '蓝'
+                              : hue < 290
+                                  ? '紫'
+                                  : '品红';
+  // 粉：红/品红族里高明度低饱和的那一档（预置粉色就落在这）
+  if (base == '红' || base == '品红') {
+    if (hsv.value >= 0.85 && hsv.saturation <= 0.35) return '粉';
+  }
+  return base;
+}
+
+/// 带深浅的色名：浅红 / 红 / 深红 / 暗红；无彩色与粉不再加修饰。
+String chalkColorWord(Color c) {
+  final base = chalkColorBase(c);
+  if (base == '白' || base == '灰' || base == '黑' || base == '粉') return base;
+  final v = _hsv(c).value;
+  if (v >= 0.75) return '浅$base';
+  if (v >= 0.50) return base;
+  if (v >= 0.30) return '深$base';
+  return '暗$base';
+}
+
+/// 推导名：色系 + 深浅 + 档位（例：浅紫65、深红100）。
+String chalkName(Color color, int grade) => '${chalkColorWord(color)}$grade';
+
+// ---------------- 预设模型 ----------------
+
+/// 一支粉笔预设：颜色 × 粗细档位（× 可选备注名）。
 ///
-/// [name] 为 null 时按颜色自动生成（`#A7C6E9`），不猜色名——猜错比不猜更糟。
-/// 预置 7 支带中文名（白 · 细 / 黄 …），外观与迁移前完全一致。
+/// 名字**不存储**：默认按规则推导（见 [chalkName]），所以改颜色/改粗细后
+/// 名字必然跟着变，不会出现「白 · 中」配着别的颜色这种事。
+/// 用户自己起的名字存在 [note] 里，填了就优先显示。
 @immutable
 class ChalkPreset {
   final Color color;
 
-  /// 画布单位下的笔宽。
-  final double size;
+  /// 粗细档位（5~100，步长 5）。
+  final int grade;
 
-  /// 显示名；null = 自动生成。
-  final String? name;
+  /// 用户备注名；null = 用推导名。
+  final String? note;
 
-  const ChalkPreset({required this.color, required this.size, this.name});
+  const ChalkPreset({required this.color, required this.grade, this.note});
+
+  /// 画布单位下的笔宽（由档位推导）。
+  double get size => chalkSizeForGrade(grade);
 
   /// 落笔风格（与画布上的 StrokeRenderer 同一口径）。
   StrokeStyle get style => StrokeStyle(color: color, size: size);
 
   /// 工具坞 / 无障碍里的全名。
-  String get displayName => name ?? '#${hex6(color)}';
+  String get name => note ?? chalkName(color, grade);
 
-  /// 粉笔盒里粉笔下方的短标签（'白 · 中' → '中'）。
-  String get shortLabel {
-    final n = name;
-    if (n == null) return hex6(color);
-    final i = n.indexOf(' · ');
-    return i >= 0 ? n.substring(i + 3) : n;
-  }
+  /// 粉笔盒里粉笔下方的短标签：色系单字 + 档位（明暗靠粉笔本身表达）。
+  String get shortLabel => note ?? '${chalkColorBase(color)}$grade';
 
   static String hex6(Color c) => (c.toARGB32() & 0xFFFFFF)
       .toRadixString(16)
       .toUpperCase()
       .padLeft(6, '0');
 
-  ChalkPreset copyWith({
-    Color? color,
-    double? size,
-    String? name,
-    bool clearName = false,
-  }) =>
+  ChalkPreset copyWith({Color? color, int? grade, String? note}) =>
       ChalkPreset(
         color: color ?? this.color,
-        size: size ?? this.size,
-        name: clearName ? null : (name ?? this.name),
+        grade: grade ?? this.grade,
+        note: note ?? this.note,
       );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'color': color.toARGB32(),
-        'size': size,
-        if (name != null) 'name': name,
+        'grade': grade,
+        if (note != null) 'note': note,
       };
 
-  /// 容错解析：字段缺失/类型不对 → null（调用方跳过这一条，不整体报错）。
+  /// v2 解析：字段缺失/类型不对 → null（调用方跳过这一条）。
   static ChalkPreset? fromJson(Object? raw) {
     if (raw is! Map) return null;
     final c = raw['color'];
-    final s = raw['size'];
-    if (c is! int || s is! num) return null;
-    final n = raw['name'];
+    final g = raw['grade'];
+    if (c is! int || g is! num) return null;
+    final n = raw['note'];
     return ChalkPreset(
       color: Color(0xFF000000 | (c & 0xFFFFFF)), // 粉笔不透明：丢掉 alpha
-      size: s.toDouble().clamp(kChalkSizeMin, kChalkSizeMax),
-      name: normalizeChalkName(n is String ? n : null),
+      grade: normalizeChalkGrade(g),
+      note: normalizeChalkNote(n is String ? n : null),
     );
   }
 }
 
-/// 预置 7 支（与迁移前 `_chalkPresets` + `chalkMeta` 一一对应）。
+/// 预置 7 支：白 35/50/70 + 浅黄/粉/浅蓝/浅绿 40
+/// （对应旧版 4.5 / 7.0 / 11.0 / 5.0 吸附后的档位，迁移前后默认粗细一致）。
 const List<ChalkPreset> kDefaultChalkPresets = <ChalkPreset>[
-  ChalkPreset(color: ChalkColors.cream, size: 4.5, name: '白 · 细'),
-  ChalkPreset(color: ChalkColors.cream, size: 7.0, name: '白 · 中'),
-  ChalkPreset(color: ChalkColors.cream, size: 11.0, name: '白 · 粗'),
-  ChalkPreset(color: ChalkColors.yellow, size: 5.0, name: '黄'),
-  ChalkPreset(color: ChalkColors.pink, size: 5.0, name: '粉'),
-  ChalkPreset(color: ChalkColors.blue, size: 5.0, name: '蓝'),
-  ChalkPreset(color: ChalkColors.green, size: 5.0, name: '绿'),
+  ChalkPreset(color: ChalkColors.cream, grade: 35),
+  ChalkPreset(color: ChalkColors.cream, grade: 50),
+  ChalkPreset(color: ChalkColors.cream, grade: 70),
+  ChalkPreset(color: ChalkColors.yellow, grade: 40),
+  ChalkPreset(color: ChalkColors.pink, grade: 40),
+  ChalkPreset(color: ChalkColors.blue, grade: 40),
+  ChalkPreset(color: ChalkColors.green, grade: 40),
 ];
 
 /// 编辑器里的精选粉笔色（12 个）：不求全，够用且都像粉笔。
@@ -116,30 +231,73 @@ const List<Color> kChalkSwatches = <Color>[
   Color(0xFF6FA97A), // 深绿
 ];
 
-// ---------------- 持久化 ----------------
+// ---------------- 持久化（含 v1 迁移） ----------------
 
-/// 读预设：没有/损坏/为空 → 回退默认 7 支（宁可回到能用的状态，也不给用户空粉笔盒）。
-List<ChalkPreset> loadChalkPresets() {
-  final raw = kv.read(kChalkPresetsKey);
-  if (raw == null || raw.isEmpty) {
-    return List<ChalkPreset>.of(kDefaultChalkPresets);
-  }
+/// v1 的自动名：默认 7 支的中文名与 `#RRGGBB`——迁移时丢弃（改为推导）。
+const Set<String> _kV1AutoNames = <String>{
+  '白 · 细', '白 · 中', '白 · 粗', '黄', '粉', '蓝', '绿',
+};
+
+bool _isV1AutoName(String s) {
+  final t = s.trim();
+  if (_kV1AutoNames.contains(t)) return true;
+  final hex = t.startsWith('#') ? t.substring(1) : t;
+  return hex.length == 6 &&
+      RegExp(r'^[0-9a-fA-F]{6}$').hasMatch(hex);
+}
+
+ChalkPreset? _fromV1(Object? raw) {
+  if (raw is! Map) return null;
+  final c = raw['color'];
+  final s = raw['size'];
+  if (c is! int || s is! num) return null;
+  final n = raw['name'];
+  String? note;
+  if (n is String && !_isV1AutoName(n)) note = normalizeChalkNote(n);
+  return ChalkPreset(
+    color: Color(0xFF000000 | (c & 0xFFFFFF)),
+    grade: chalkGradeForSize(s.toDouble()),
+    note: note,
+  );
+}
+
+List<ChalkPreset> _parse(
+  String raw,
+  ChalkPreset? Function(Object?) parse,
+) {
   try {
     final decoded = jsonDecode(raw);
-    if (decoded is! List) return List<ChalkPreset>.of(kDefaultChalkPresets);
+    if (decoded is! List) return const <ChalkPreset>[];
     final out = <ChalkPreset>[];
     for (final item in decoded) {
-      final p = ChalkPreset.fromJson(item);
+      final p = parse(item);
       if (p != null) out.add(p);
       if (out.length >= kChalkPresetMax) break;
     }
-    if (out.length < kChalkPresetMin) {
-      return List<ChalkPreset>.of(kDefaultChalkPresets);
-    }
     return out;
   } catch (_) {
-    return List<ChalkPreset>.of(kDefaultChalkPresets);
+    return const <ChalkPreset>[];
   }
+}
+
+/// 读预设：v2 → v1 迁移 → 默认 7 支。
+///
+/// 坏 JSON / 非数组 / 空数组一律回退默认（宁可回到能用的状态，也不给空粉笔盒）。
+List<ChalkPreset> loadChalkPresets() {
+  final v2 = kv.read(kChalkPresetsKey);
+  if (v2 != null && v2.isNotEmpty) {
+    final parsed = _parse(v2, ChalkPreset.fromJson);
+    if (parsed.length >= kChalkPresetMin) return parsed;
+  }
+  final v1 = kv.read(kChalkPresetsKeyV1);
+  if (v1 != null && v1.isNotEmpty) {
+    final migrated = _parse(v1, _fromV1);
+    if (migrated.length >= kChalkPresetMin) {
+      saveChalkPresets(migrated); // 迁移结果落盘，避免每次启动重算
+      return migrated;
+    }
+  }
+  return List<ChalkPreset>.of(kDefaultChalkPresets);
 }
 
 /// 写预设：空列表不落盘（否则重启后连默认粉笔都回不来）。
@@ -151,68 +309,29 @@ void saveChalkPresets(List<ChalkPreset> presets) {
 
 // ---------------- 外形推导（粉笔盒 / 工具坞共用） ----------------
 
-/// 历史手调外形：预置 7 支沿用，保证迁移后粉笔盒与工具坞外观零变化。
-/// (colorARGB, size, 盒内宽, 盒内高, 倾角, 工具坞小粉笔宽)
-const List<(int, double, double, double, double, double)> _kDefaultStick =
-    <(int, double, double, double, double, double)>[
-  (0xFFF6F1E4, 4.5, 5, 23, -4, 3.2),
-  (0xFFF6F1E4, 7.0, 9, 31, 2, 5.2),
-  (0xFFF6F1E4, 11.0, 14, 39, -2, 8.2),
-  (0xFFEBD65A, 5.0, 10, 30, 4, 5.8),
-  (0xFFF2AEC0, 5.0, 10, 33, -3, 5.8),
-  (0xFFA7C6E9, 5.0, 10, 31, 2, 5.8),
-  (0xFFA5D6A8, 5.0, 10, 34, -3, 5.8),
-];
-
 const List<double> _kAngles = <double>[-4, 2, -2, 4, -3, 2, -3];
 
-(int, double, double, double, double, double)? _defaultStick(ChalkPreset p) {
-  final argb = p.color.toARGB32();
-  for (final d in _kDefaultStick) {
-    if (d.$1 == argb && (d.$2 - p.size).abs() < 0.001) return d;
-  }
-  return null;
-}
+double _t(int grade) =>
+    ((grade - kChalkGradeMin) / (kChalkGradeMax - kChalkGradeMin))
+        .clamp(0.0, 1.0);
 
-/// 粉笔在盒里的宽度（px）：预置沿用历史值，其余按粗细线性推导。
-double chalkStickWidth(ChalkPreset p) {
-  final d = _defaultStick(p);
-  if (d != null) return d.$3;
-  return (p.size * 1.385 - 1.23).clamp(4.0, 24.0);
-}
+/// 粉笔在盒里的宽度（px）：按档位线性放大，5 号最细、100 号最粗。
+double chalkStickWidth(ChalkPreset p) => 5 + 9 * _t(p.grade);
 
 /// 粉笔在盒里的高度（px）。
-double chalkStickHeight(ChalkPreset p) {
-  final d = _defaultStick(p);
-  if (d != null) return d.$4;
-  return (p.size * 2.46 + 11.9).clamp(20.0, 52.0);
-}
+double chalkStickHeight(ChalkPreset p) => 22 + 22 * _t(p.grade);
 
-/// 粉笔的摆放倾角（度）：预置沿用历史值，其余按下标轮换，避免排成一条直线。
-double chalkStickAngle(ChalkPreset p, int index) {
-  final d = _defaultStick(p);
-  if (d != null) return d.$5;
-  return _kAngles[index % _kAngles.length];
-}
+/// 粉笔的摆放倾角（度）：按下标轮换，避免排成一条直线。
+double chalkStickAngle(int index) => _kAngles[index % _kAngles.length];
 
 /// 工具坞小粉笔的宽度（px）。
-double chalkMiniWidth(ChalkPreset p) {
-  final d = _defaultStick(p);
-  if (d != null) return d.$6;
-  return (p.size * 0.769 - 0.26).clamp(2.6, 12.0);
-}
+double chalkMiniWidth(ChalkPreset p) => 2.8 + 5.4 * _t(p.grade);
 
-/// 无障碍/编辑页里的粗细说明。
+/// 粗细说明（无障碍 / 编辑器用）。
 String chalkSizeText(ChalkPreset p) =>
-    '${p.size.toStringAsFixed(p.size % 1 == 0 ? 0 : 1)} 画布单位';
+    '${p.grade} 档 · ${p.size.toStringAsFixed(1)} 画布单位';
 
-/// 粗细档位（细/中/粗）：只在没有显式名称时用于提示。
-String chalkWidthWord(double size) =>
-    size <= 5.5 ? '细' : (size <= 9.0 ? '中' : '粗');
-
-/// 把颜色规整成不透明粉笔色。
-Color opaqueChalk(Color c) =>
-    Color(0xFF000000 | (c.toARGB32() & 0xFFFFFF));
+// ---------------- 编辑器辅助 ----------------
 
 /// HSL 三滑条的当前值。
 ({double hue, double saturation, double lightness}) chalkHsl(Color c) {
@@ -228,14 +347,6 @@ Color chalkFromHsl(double hue, double saturation, double lightness) =>
       saturation.clamp(0.0, 1.0),
       lightness.clamp(0.0, 1.0),
     ).toColor());
-
-/// 名称输入规整：空 → null（自动生成），超长按字符截断。
-String? normalizeChalkName(String? raw) {
-  if (raw == null) return null;
-  final t = raw.trim();
-  if (t.isEmpty) return null;
-  return t.length > kChalkNameMax ? _take(t, kChalkNameMax) : t;
-}
 
 /// 距离最近的精选粉笔色下标（编辑器高亮用；纯展示，不改值）。
 int nearestSwatchIndex(Color c) {
@@ -257,15 +368,15 @@ int nearestSwatchIndex(Color c) {
   return best;
 }
 
-/// 把预设夹到合法范围（数量/粗细/名称/不透明）。
+/// 把预设夹到合法范围（数量 / 档位 / 备注 / 不透明）。
 List<ChalkPreset> sanitizeChalkPresets(List<ChalkPreset> input) {
   final out = <ChalkPreset>[];
   for (final p in input) {
     if (out.length >= kChalkPresetMax) break;
     out.add(ChalkPreset(
       color: opaqueChalk(p.color),
-      size: p.size.clamp(kChalkSizeMin, kChalkSizeMax),
-      name: normalizeChalkName(p.name),
+      grade: normalizeChalkGrade(p.grade),
+      note: normalizeChalkNote(p.note),
     ));
   }
   return out;

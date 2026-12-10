@@ -39,25 +39,28 @@ List<dynamic> _stored() {
 }
 
 void main() {
-  setUp(() => kv.write(kChalkPresetsKey, ''));
+  setUp(() {
+    kv.write(kChalkPresetsKey, '');
+    kv.write(kChalkPresetsKeyV1, '');
+  });
 
   group('粉笔盒预设（UI）', () {
-    testWidgets('默认 7 支 + 添加按钮，工具坞显示当前粉笔', (tester) async {
+    testWidgets('默认 7 支 + 添加按钮，工具坞显示推导名', (tester) async {
       await _pumpHome(tester);
-      expect(find.text('白 · 中'), findsOneWidget);
+      expect(find.text('白50'), findsOneWidget);
 
       await _openTray(tester);
       expect(_chalkCount(tester), 7);
       expect(find.byKey(const Key('chalk-add')), findsOneWidget);
     });
 
-    testWidgets('长按编辑：换色后名称按颜色自动生成并落盘', (tester) async {
+    testWidgets('长按编辑：换色后名字跟着变并落盘', (tester) async {
       await _pumpHome(tester);
       await _openTray(tester);
 
       await tester.longPress(find.byKey(const ValueKey('chalk-1')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('chalk-name-input')), findsOneWidget);
+      expect(find.byKey(const Key('chalk-derived-name')), findsOneWidget);
 
       // 第 6 个色板是橙色 0xFFF2B880
       await tester.tap(find.byKey(const ValueKey('chalk-swatch-5')));
@@ -65,12 +68,29 @@ void main() {
       await tester.tap(find.byKey(const Key('chalk-save')));
       await tester.pumpAndSettle();
 
-      expect(find.text('#F2B880'), findsOneWidget, reason: '名称按颜色自动生成');
+      expect(find.text('浅橙50'), findsOneWidget, reason: '名字按颜色+档位推导');
       final stored = _stored();
       expect(stored, hasLength(7));
       expect((stored[1] as Map)['color'], 0xFFF2B880);
-      expect((stored[1] as Map).containsKey('name'), isFalse,
-          reason: '自动名称不落盘');
+      expect((stored[1] as Map)['grade'], 50);
+      expect((stored[1] as Map).containsKey('note'), isFalse,
+          reason: '推导名不落盘');
+    });
+
+    testWidgets('备注名优先于推导名', (tester) async {
+      await _pumpHome(tester);
+      await _openTray(tester);
+      await tester.longPress(find.byKey(const ValueKey('chalk-1')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+          find.byKey(const Key('chalk-note-input')), '标题笔');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('chalk-save')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('标题笔'), findsOneWidget);
+      expect((_stored()[1] as Map)['note'], '标题笔');
     });
 
     testWidgets('新增一支：粉笔盒变 8 支并落盘', (tester) async {
@@ -85,7 +105,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(_stored(), hasLength(8));
-      expect(find.text('#F08A84'), findsOneWidget, reason: '新粉笔成为当前粉笔');
+      expect(find.text('浅红50'), findsOneWidget, reason: '新粉笔成为当前粉笔');
 
       await _openTray(tester);
       expect(_chalkCount(tester), 8);
@@ -112,11 +132,11 @@ void main() {
       kv.write(
         kChalkPresetsKey,
         jsonEncode(<Map<String, dynamic>>[
-          <String, dynamic>{'color': 0xFFF2B880, 'size': 9, 'name': '橙 · 粗'},
+          <String, dynamic>{'color': 0xFFF2B880, 'grade': 60},
         ]),
       );
       await _pumpHome(tester);
-      expect(find.text('橙 · 粗'), findsOneWidget);
+      expect(find.text('浅橙60'), findsOneWidget);
 
       await _openTray(tester);
       expect(_chalkCount(tester), 1);
@@ -145,7 +165,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(_stored(), hasLength(7));
-      expect(find.text('白 · 中'), findsOneWidget);
+      expect(find.text('白50'), findsOneWidget);
       await _openTray(tester);
       expect(_chalkCount(tester), 7);
     });
@@ -153,9 +173,9 @@ void main() {
     testWidgets('满 12 支时不再显示添加按钮', (tester) async {
       kv.write(
         kChalkPresetsKey,
-        jsonEncode([
+        jsonEncode(<Map<String, dynamic>>[
           for (var i = 0; i < kChalkPresetMax; i++)
-            <String, dynamic>{'color': 0xFFF6F1E4, 'size': 3 + i.toDouble()},
+            <String, dynamic>{'color': 0xFFF6F1E4, 'grade': 5 + 5 * i},
         ]),
       );
       await _pumpHome(tester);
@@ -168,16 +188,33 @@ void main() {
       kv.write(
         kChalkPresetsKey,
         jsonEncode(<Map<String, dynamic>>[
-          <String, dynamic>{'color': 0xFFF2B880, 'size': 9, 'name': '橙 · 粗'},
-          <String, dynamic>{'color': 0xFFA7C6E9, 'size': 5},
+          <String, dynamic>{'color': 0xFFF2B880, 'grade': 60},
+          <String, dynamic>{'color': 0xFFA7C6E9, 'grade': 40},
         ]),
       );
       await _pumpHome(tester);
 
-      // 默认选中第 2 支（白 · 中那一格），所以工具坞显示第二支的自动名称。
-      expect(find.text('#A7C6E9'), findsOneWidget);
+      // 默认选中第 2 支，所以工具坞显示第二支的推导名。
+      expect(find.text('浅蓝40'), findsOneWidget);
       await _openTray(tester);
       expect(_chalkCount(tester), 2);
+    });
+
+    testWidgets('v1 数据自动迁移：自动名换成推导名', (tester) async {
+      kv.write(
+        kChalkPresetsKeyV1,
+        jsonEncode(<Map<String, dynamic>>[
+          <String, dynamic>{
+            'color': 0xFFF2B880,
+            'size': 9,
+            'name': '#F2B880', // v1 的自动名 → 迁移后丢弃
+          },
+        ]),
+      );
+      await _pumpHome(tester);
+
+      expect(find.text('浅橙60'), findsOneWidget, reason: '9.0 → 60 档 + 推导名');
+      expect(kv.read(kChalkPresetsKey), isNotEmpty, reason: '迁移结果落盘');
     });
   });
 }

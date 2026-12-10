@@ -21,7 +21,7 @@ void main() {
       await _pumpHome(tester);
 
       expect(find.byKey(const Key('dock-chalk')), findsOneWidget);
-      expect(find.text('白 · 中'), findsOneWidget);
+      expect(find.text('白50'), findsOneWidget);
       expect(find.textContaining('第 1 块'), findsOneWidget);
       expect(find.byKey(const Key('ai-fab')), findsOneWidget);
       // 七支粉笔默认收起，画布保持干净。
@@ -48,7 +48,7 @@ void main() {
       await tester.tap(find.byKey(const Key('chalk-2')));
       await tester.pumpAndSettle();
 
-      expect(find.text('白 · 粗'), findsOneWidget);
+      expect(find.text('白70'), findsOneWidget);
       expect(find.byKey(const Key('chalk-2')), findsNothing); // 选完即收起
     });
 
@@ -61,7 +61,7 @@ void main() {
 
       await tester.tap(find.byKey(const Key('eraser')));
       await tester.pump();
-      expect(find.text('白 · 中'), findsOneWidget);
+      expect(find.text('白50'), findsOneWidget);
     });
   });
 

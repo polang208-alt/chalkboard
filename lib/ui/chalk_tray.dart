@@ -163,7 +163,7 @@ class ChalkTray extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label: '${p.displayName}，${chalkSizeText(p)}，${selected ? '已选中' : '未选中'}，长按编辑',
+      label: '${p.name}，${chalkSizeText(p)}，${selected ? '已选中' : '未选中'}，长按编辑',
       child: GestureDetector(
         key: ValueKey('chalk-$i'),
         behavior: HitTestBehavior.opaque,
@@ -193,7 +193,7 @@ class ChalkTray extends StatelessWidget {
                         color: p.color,
                         width: w,
                         height: h,
-                        angle: chalkStickAngle(p, i),
+                        angle: chalkStickAngle(i),
                         seed: i,
                       ),
                     ),

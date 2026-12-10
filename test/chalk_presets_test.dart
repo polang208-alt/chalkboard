@@ -7,71 +7,127 @@ import 'package:chalkboard_mvp/ui/chalk_presets.dart';
 import 'package:chalkboard_mvp/ui/chalk_theme.dart';
 
 void main() {
-  setUp(() => kv.write(kChalkPresetsKey, ''));
+  setUp(() {
+    kv.write(kChalkPresetsKey, '');
+    kv.write(kChalkPresetsKeyV1, '');
+  });
 
-  group('预设模型', () {
-    test('默认 7 支与旧版一致（颜色 × 粗细 × 名称）', () {
-      expect(kDefaultChalkPresets, hasLength(7));
-      expect(
-        kDefaultChalkPresets.map((p) => p.color.toARGB32()).toList(),
-        <int>[
-          0xFFF6F1E4, 0xFFF6F1E4, 0xFFF6F1E4, //
-          0xFFEBD65A, 0xFFF2AEC0, 0xFFA7C6E9, 0xFFA5D6A8,
-        ],
-      );
-      expect(
-        kDefaultChalkPresets.map((p) => p.size).toList(),
-        <double>[4.5, 7.0, 11.0, 5.0, 5.0, 5.0, 5.0],
-      );
-      expect(
-        kDefaultChalkPresets.map((p) => p.displayName).toList(),
-        <String>['白 · 细', '白 · 中', '白 · 粗', '黄', '粉', '蓝', '绿'],
-      );
+  group('档位与粗细', () {
+    test('档位 → 画布单位：几何映射，5 号最细、100 号=24', () {
+      expect(chalkSizeForGrade(100), closeTo(24.0, 0.01));
+      expect(chalkSizeForGrade(5), closeTo(2.21, 0.05));
+      expect(chalkSizeForGrade(50), closeTo(6.84, 0.05));
+      // 越粗档位越大
+      for (var g = kChalkGradeMin; g < kChalkGradeMax; g += kChalkGradeStep) {
+        expect(chalkSizeForGrade(g + kChalkGradeStep),
+            greaterThan(chalkSizeForGrade(g)));
+      }
     });
 
-    test('短标签：带粗细档位的取档位，其余取整名', () {
-      expect(kDefaultChalkPresets[1].shortLabel, '中');
-      expect(kDefaultChalkPresets[3].shortLabel, '黄');
-      const custom = ChalkPreset(color: ChalkColors.blue, size: 9);
-      expect(custom.displayName, '#A7C6E9');
-      expect(custom.shortLabel, 'A7C6E9');
+    test('画布单位 → 档位：吸附到 5 的倍数', () {
+      expect(chalkGradeForSize(4.5), 35);
+      expect(chalkGradeForSize(7.0), 50);
+      expect(chalkGradeForSize(11.0), 70);
+      expect(chalkGradeForSize(5.0), 40);
+      expect(chalkGradeForSize(2.0), 5, reason: '夹到最小档');
+      expect(chalkGradeForSize(999), 100, reason: '夹到最大档');
     });
 
-    test('JSON 往返保真；alpha 被丢掉（粉笔不透明）', () {
-      const p = ChalkPreset(color: Color(0x80A7C6E9), size: 9.5, name: '海蓝');
-      final back = ChalkPreset.fromJson(jsonDecode(jsonEncode(p.toJson())));
-      expect(back, isNotNull);
-      expect(back!.color.toARGB32(), 0xFFA7C6E9);
-      expect(back.size, 9.5);
-      expect(back.name, '海蓝');
-    });
-
-    test('容错：坏条目返回 null；粗细越界 clamp；名称超长截断', () {
-      expect(ChalkPreset.fromJson('x'), isNull);
-      expect(ChalkPreset.fromJson(<String, dynamic>{}), isNull);
-      expect(
-        ChalkPreset.fromJson(<String, dynamic>{'color': 'red', 'size': 5}),
-        isNull,
-      );
-      final big = ChalkPreset.fromJson(
-          <String, dynamic>{'color': 0xFFFFFFFF, 'size': 999});
-      expect(big!.size, kChalkSizeMax);
-      final small = ChalkPreset.fromJson(
-          <String, dynamic>{'color': 0xFFFFFFFF, 'size': 0.1});
-      expect(small!.size, kChalkSizeMin);
-      final named = ChalkPreset.fromJson(<String, dynamic>{
-        'color': 0xFFFFFFFF,
-        'size': 5,
-        'name': '一二三四五六七八九十十一十二',
-      });
-      expect(named!.name!.length, kChalkNameMax);
-      final blank = ChalkPreset.fromJson(
-          <String, dynamic>{'color': 0xFFFFFFFF, 'size': 5, 'name': '   '});
-      expect(blank!.name, isNull);
+    test('规整：非 5 倍数吸附、越界夹紧', () {
+      expect(normalizeChalkGrade(63), 65);
+      expect(normalizeChalkGrade(0), 5);
+      expect(normalizeChalkGrade(1000), 100);
+      expect(normalizeChalkGrade(37.4), 35);
     });
   });
 
-  group('持久化', () {
+  group('颜色词与命名', () {
+    test('12 色板推导名（3 档基准）', () {
+      expect(chalkColorWord(ChalkColors.cream), '白');
+      expect(chalkColorWord(ChalkColors.yellow), '浅黄');
+      expect(chalkColorWord(ChalkColors.pink), '粉');
+      expect(chalkColorWord(ChalkColors.blue), '浅蓝');
+      expect(chalkColorWord(ChalkColors.green), '浅绿');
+      expect(chalkColorWord(const Color(0xFFF2B880)), '浅橙');
+      expect(chalkColorWord(const Color(0xFFF08A84)), '浅红');
+      expect(chalkColorWord(const Color(0xFFC9B6E8)), '浅紫');
+      expect(chalkColorWord(const Color(0xFF9ED8D6)), '浅青');
+      expect(chalkColorWord(const Color(0xFFB9C2B8)), '灰');
+      expect(chalkColorWord(const Color(0xFF7FA8D8)), '浅蓝');
+      expect(chalkColorWord(const Color(0xFF6FA97A)), '绿');
+    });
+
+    test('红系明度阶梯：浅红 → 红 → 深红 → 暗红', () {
+      expect(chalkColorWord(const Color(0xFFF08A84)), '浅红');
+      expect(chalkColorWord(const Color(0xFFA32A25)), '红');
+      expect(chalkColorWord(const Color(0xFF5E1614)), '深红');
+      expect(chalkColorWord(const Color(0xFF2B0B0A)), '暗红');
+    });
+
+    test('极端无彩色', () {
+      expect(chalkColorWord(const Color(0xFFFFFFFF)), '白');
+      expect(chalkColorWord(const Color(0xFF808080)), '灰');
+      expect(chalkColorWord(const Color(0xFF000000)), '黑');
+    });
+
+    test('名字 = 色系 + 深浅 + 档位；短标签去掉深浅', () {
+      expect(chalkName(const Color(0xFFC9B6E8), 65), '浅紫65');
+      expect(chalkName(const Color(0xFF5E1614), 100), '深红100');
+      const p = ChalkPreset(color: Color(0xFFC9B6E8), grade: 65);
+      expect(p.name, '浅紫65');
+      expect(p.shortLabel, '紫65');
+    });
+
+    test('备注名优先于推导名', () {
+      const p = ChalkPreset(color: Color(0xFFC9B6E8), grade: 65, note: '标题笔');
+      expect(p.name, '标题笔');
+      expect(p.shortLabel, '标题笔');
+    });
+  });
+
+  group('预设模型', () {
+    test('默认 7 支', () {
+      expect(kDefaultChalkPresets, hasLength(7));
+      expect(kDefaultChalkPresets.map((p) => p.grade).toList(),
+          <int>[35, 50, 70, 40, 40, 40, 40]);
+      expect(
+        kDefaultChalkPresets.map((p) => p.name).toList(),
+        <String>['白35', '白50', '白70', '浅黄40', '粉40', '浅蓝40', '浅绿40'],
+      );
+    });
+
+    test('JSON v2 往返保真；alpha 丢掉', () {
+      const p = ChalkPreset(color: Color(0x80A7C6E9), grade: 65, note: '海蓝');
+      final back = ChalkPreset.fromJson(jsonDecode(jsonEncode(p.toJson())));
+      expect(back, isNotNull);
+      expect(back!.color.toARGB32(), 0xFFA7C6E9);
+      expect(back.grade, 65);
+      expect(back.note, '海蓝');
+    });
+
+    test('容错：坏条目 null；档位吸附；备注截断/空白→null', () {
+      expect(ChalkPreset.fromJson('x'), isNull);
+      expect(ChalkPreset.fromJson(<String, dynamic>{}), isNull);
+      expect(
+        ChalkPreset.fromJson(<String, dynamic>{'color': 'red', 'grade': 5}),
+        isNull,
+      );
+      final snapped = ChalkPreset.fromJson(
+          <String, dynamic>{'color': 0xFFFFFFFF, 'grade': 63});
+      expect(snapped!.grade, 65);
+      final noted = ChalkPreset.fromJson(<String, dynamic>{
+        'color': 0xFFFFFFFF,
+        'grade': 5,
+        'note': '一二三四五六七八九十十一十二',
+      });
+      expect(noted!.note!.length, kChalkNoteMax);
+      final blank = ChalkPreset.fromJson(
+          <String, dynamic>{'color': 0xFFFFFFFF, 'grade': 5, 'note': '  '});
+      expect(blank!.note, isNull);
+    });
+  });
+
+  group('持久化与迁移', () {
     test('没有记录 / 坏 JSON / 非数组 / 空数组 → 默认 7 支', () {
       expect(loadChalkPresets(), hasLength(7));
       kv.write(kChalkPresetsKey, 'not json');
@@ -82,71 +138,84 @@ void main() {
       expect(loadChalkPresets(), hasLength(7));
     });
 
-    test('写入后读回一致；坏条目被跳过而不是整体报废', () {
-      final list = <ChalkPreset>[
-        const ChalkPreset(color: ChalkColors.yellow, size: 6, name: '黄'),
-        const ChalkPreset(color: ChalkColors.blue, size: 12),
-      ];
-      saveChalkPresets(list);
+    test('写入后读回一致；坏条目跳过', () {
+      saveChalkPresets(const <ChalkPreset>[
+        ChalkPreset(color: ChalkColors.yellow, grade: 40, note: '重点'),
+        ChalkPreset(color: ChalkColors.blue, grade: 80),
+      ]);
       final back = loadChalkPresets();
       expect(back, hasLength(2));
-      expect(back.first.name, '黄');
-      expect(back.last.displayName, '#A7C6E9');
+      expect(back.first.note, '重点');
+      expect(back.last.name, '浅蓝80');
 
       kv.write(kChalkPresetsKey,
-          '[{"color":1,"size":5},{"bad":true},{"color":2,"size":6}]');
-      final partial = loadChalkPresets();
-      expect(partial, hasLength(2), reason: '坏条目跳过，好条目保留');
+          '[{"color":1,"grade":5},{"bad":true},{"color":2,"grade":10}]');
+      expect(loadChalkPresets(), hasLength(2));
     });
 
     test('超过上限截断到 12 支；空列表不落盘', () {
-      final many = <ChalkPreset>[
+      saveChalkPresets(<ChalkPreset>[
         for (var i = 0; i < 20; i++)
-          ChalkPreset(color: ChalkColors.cream, size: 3 + i.toDouble()),
-      ];
-      saveChalkPresets(many);
+          ChalkPreset(color: ChalkColors.cream, grade: 5 + 5 * (i % 20)),
+      ]);
       expect(loadChalkPresets(), hasLength(kChalkPresetMax));
 
       kv.write(kChalkPresetsKey, '');
       saveChalkPresets(const <ChalkPreset>[]);
-      expect(kv.read(kChalkPresetsKey), isEmpty, reason: '空粉笔盒不写盘');
+      expect(kv.read(kChalkPresetsKey), isEmpty);
+    });
+
+    test('v1 迁移：size→档位、自动名丢弃、用户备注保留，并写回 v2', () {
+      kv.write(
+        kChalkPresetsKeyV1,
+        jsonEncode(<Map<String, dynamic>>[
+          <String, dynamic>{'color': 0xFFF2B880, 'size': 9, 'name': '橙 · 粗'},
+          <String, dynamic>{'color': 0xFFA7C6E9, 'size': 5, 'name': '#A7C6E9'},
+          <String, dynamic>{'color': 0xFFF6F1E4, 'size': 7, 'name': '白 · 中'},
+          <String, dynamic>{'color': 0xFFA5D6A8, 'size': 5, 'name': '我的绿'},
+        ]),
+      );
+
+      final migrated = loadChalkPresets();
+      expect(migrated, hasLength(4));
+      expect(migrated[0].grade, 60, reason: '9.0 → 60 档');
+      expect(migrated[0].note, '橙 · 粗', reason: '非自动名按用户备注保留');
+      expect(migrated[1].note, isNull, reason: '#RRGGBB 是自动名 → 丢弃');
+      expect(migrated[2].note, isNull, reason: '默认中文名是自动名 → 丢弃');
+      expect(migrated[3].note, '我的绿');
+      expect(migrated[2].name, '白50', reason: '改用推导名');
+
+      expect(kv.read(kChalkPresetsKey), isNotEmpty, reason: '迁移结果落盘');
+    });
+
+    test('v2 存在时优先于 v1', () {
+      kv.write(kChalkPresetsKeyV1,
+          '[{"color":4294097024,"size":9,"name":"旧"}]');
+      saveChalkPresets(const <ChalkPreset>[
+        ChalkPreset(color: ChalkColors.pink, grade: 20),
+      ]);
+      final loaded = loadChalkPresets();
+      expect(loaded, hasLength(1));
+      expect(loaded.single.name, '粉20');
     });
   });
 
-  group('外形推导', () {
-    test('默认 7 支沿用历史手调值（外观零变化）', () {
-      expect(
-        kDefaultChalkPresets.map(chalkStickWidth).toList(),
-        <double>[5, 9, 14, 10, 10, 10, 10],
-      );
-      expect(
-        kDefaultChalkPresets.map(chalkStickHeight).toList(),
-        <double>[23, 31, 39, 30, 33, 31, 34],
-      );
-      expect(
-        [for (var i = 0; i < 7; i++) chalkStickAngle(kDefaultChalkPresets[i], i)],
-        <double>[-4, 2, -2, 4, -3, 2, -3],
-      );
-      expect(
-        kDefaultChalkPresets.map(chalkMiniWidth).toList(),
-        <double>[3.2, 5.2, 8.2, 5.8, 5.8, 5.8, 5.8],
-      );
-    });
-
-    test('自定义粉笔：越粗越宽越高，且都在合理范围', () {
-      const thin = ChalkPreset(color: ChalkColors.pink, size: 2);
-      const thick = ChalkPreset(color: ChalkColors.pink, size: 24);
+  group('外形推导（按档位）', () {
+    test('越粗档位越宽越高，且都在合理范围', () {
+      const thin = ChalkPreset(color: ChalkColors.cream, grade: 5);
+      const thick = ChalkPreset(color: ChalkColors.cream, grade: 100);
       expect(chalkStickWidth(thin), lessThan(chalkStickWidth(thick)));
       expect(chalkStickHeight(thin), lessThan(chalkStickHeight(thick)));
-      expect(chalkStickWidth(thin), greaterThanOrEqualTo(4.0));
-      expect(chalkStickWidth(thick), lessThanOrEqualTo(24.0));
-      expect(chalkMiniWidth(thin), greaterThanOrEqualTo(2.6));
-      expect(chalkMiniWidth(thick), lessThanOrEqualTo(12.0));
+      expect(chalkStickWidth(thin), greaterThanOrEqualTo(5));
+      expect(chalkStickWidth(thick), lessThanOrEqualTo(14));
+      expect(chalkStickHeight(thick), lessThanOrEqualTo(44));
+      expect(chalkMiniWidth(thin), greaterThanOrEqualTo(2.8));
+      expect(chalkMiniWidth(thick), lessThanOrEqualTo(8.2));
     });
 
-    test('倾角按下标轮换（自定义粉笔不排成一条直线）', () {
-      const p = ChalkPreset(color: ChalkColors.pink, size: 6);
-      expect(chalkStickAngle(p, 0), isNot(chalkStickAngle(p, 1)));
+    test('倾角按下标轮换（不排成一条直线）', () {
+      expect(chalkStickAngle(0), isNot(chalkStickAngle(1)));
+      expect(chalkStickAngle(7), chalkStickAngle(0), reason: '7 个一循环');
     });
   });
 
@@ -167,30 +236,25 @@ void main() {
       expect(nearestSwatchIndex(ChalkColors.green), 4);
     });
 
-    test('规整：数量上限 / 粗细 clamp / 名称规整 / 颜色不透明', () {
+    test('规整：数量上限 / 档位吸附 / 备注规整 / 颜色不透明', () {
       final out = sanitizeChalkPresets(<ChalkPreset>[
-        const ChalkPreset(color: Color(0x40FFFFFF), size: 99, name: '  '),
-        const ChalkPreset(color: ChalkColors.cream, size: 0.2, name: '白'),
+        ChalkPreset(color: Color(0x40FFFFFF), grade: 63, note: '  '),
+        ChalkPreset(color: ChalkColors.cream, grade: 999, note: '白'),
         for (var i = 0; i < 15; i++)
-          const ChalkPreset(color: ChalkColors.cream, size: 5),
+          ChalkPreset(color: ChalkColors.cream, grade: 50),
       ]);
       expect(out, hasLength(kChalkPresetMax));
       expect(out.first.color.toARGB32(), 0xFFFFFFFF);
-      expect(out.first.size, kChalkSizeMax);
-      expect(out.first.name, isNull);
-      expect(out[1].size, kChalkSizeMin);
-      expect(out[1].name, '白');
+      expect(out.first.grade, 65);
+      expect(out.first.note, isNull);
+      expect(out[1].grade, 100);
+      expect(out[1].note, '白');
     });
 
-    test('粗细档位与说明文字', () {
-      expect(chalkWidthWord(4.5), '细');
-      expect(chalkWidthWord(7), '中');
-      expect(chalkWidthWord(11), '粗');
-      expect(chalkSizeText(const ChalkPreset(color: ChalkColors.cream, size: 7)),
-          '7 画布单位');
-      expect(
-          chalkSizeText(const ChalkPreset(color: ChalkColors.cream, size: 4.5)),
-          '4.5 画布单位');
+    test('粗细说明带档位与画布单位', () {
+      const p = ChalkPreset(color: ChalkColors.cream, grade: 50);
+      expect(chalkSizeText(p), contains('50 档'));
+      expect(chalkSizeText(p), contains('画布单位'));
     });
   });
 }

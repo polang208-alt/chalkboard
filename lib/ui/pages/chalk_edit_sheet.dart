@@ -8,12 +8,13 @@ import '../chalk_presets.dart';
 import '../chalk_theme.dart';
 import '../chalk_tray.dart' show ChalkStick;
 
-/// 粉笔预设编辑 sheet：调色（精选粉笔色 + HSL 微调）/ 粗细 / 改名 / 删除。
+/// 粉笔预设编辑 sheet：调色（精选粉笔色 + HSL 微调）/ 粗细档位 / 备注名 / 删除。
 ///
 /// 调色板是自绘的：粉笔色只有十几个，风格要与粉笔盒一致，
 /// 也不需要 HSV 色轮那种「什么颜色都能调」的重型组件。
-/// 名称规则：留空 → 按颜色自动生成（`#A7C6E9`，不猜色名）；
-/// 改颜色会清掉未手动改过的名称（否则「白 · 中」会配上别的颜色）。
+///
+/// 名字默认**推导**（色系 + 深浅 + 档位，例：浅紫65）：改颜色或改档位，
+/// 名字必然跟着变；只有用户在「备注名」里填了字，才用备注名。
 class ChalkEditSheet extends StatefulWidget {
   final ChalkPreset initial;
 
@@ -47,48 +48,30 @@ class ChalkEditSheet extends StatefulWidget {
 
 class _ChalkEditSheetState extends State<ChalkEditSheet> {
   late Color _color = opaqueChalk(widget.initial.color);
-  late double _size = widget.initial.size;
-  late final TextEditingController _name =
-      TextEditingController(text: widget.initial.name ?? '');
+  late int _grade = normalizeChalkGrade(widget.initial.grade);
+  late final TextEditingController _note =
+      TextEditingController(text: widget.initial.note ?? '');
 
-  /// 用户手动改过名称 → 之后调色/调粗细不再覆盖它。
-  bool _nameTouched = false;
   bool _confirmDelete = false;
   bool _confirmReset = false;
 
   @override
   void dispose() {
-    _name.dispose();
+    _note.dispose();
     super.dispose();
   }
 
   ChalkPreset get _draft => ChalkPreset(
         color: _color,
-        size: _size.clamp(kChalkSizeMin, kChalkSizeMax),
-        name: normalizeChalkName(_name.text),
+        grade: _grade,
+        note: normalizeChalkNote(_note.text),
       );
 
-  void _setColor(Color c) {
-    setState(() {
-      _color = opaqueChalk(c);
-      if (!_nameTouched) _name.text = ''; // 名称按新颜色自动生成
-      _confirmDelete = false;
-      _confirmReset = false;
-    });
-  }
-
-  void _setSize(double s) {
-    setState(() {
-      _size = s.clamp(kChalkSizeMin, kChalkSizeMax);
-      if (!_nameTouched) {
-        // 只改粗细：保留色名部分，重算粗细档位（白 · 中 → 白 · 粗）。
-        final n = widget.initial.name;
-        if (n != null && n.contains(' · ')) {
-          _name.text = '${n.split(' · ').first} · ${chalkWidthWord(_size)}';
-        }
-      }
-    });
-  }
+  void _setColor(Color c) => setState(() {
+        _color = opaqueChalk(c);
+        _confirmDelete = false;
+        _confirmReset = false;
+      });
 
   void _save() {
     widget.onSave(_draft);
@@ -101,6 +84,7 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final maxHeight = MediaQuery.sizeOf(context).height - keyboard - 24;
     final hsl = chalkHsl(_color);
+    final draft = _draft;
     return AnimatedPadding(
       duration: const Duration(milliseconds: 180),
       curve: Curves.easeOut,
@@ -152,7 +136,30 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
                     ],
                   ),
                 ),
-                _preview(),
+                // 名字实时联动：改色/改档位这里立刻变
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        draft.name,
+                        key: const Key('chalk-derived-name'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: ChalkColors.cream,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    Text(
+                      draft.note == null ? '推导名' : '备注名',
+                      style: const TextStyle(
+                          color: ChalkColors.muted, fontSize: 12),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                _preview(draft),
                 const SizedBox(height: 14),
                 _sectionLabel('粉笔色'),
                 const SizedBox(height: 6),
@@ -186,23 +193,25 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
                       _setColor(chalkFromHsl(hsl.hue, hsl.saturation, v)),
                 ),
                 const SizedBox(height: 6),
-                _sectionLabel('粗细'),
+                _sectionLabel('粗细档位'),
                 _sliderRow(
-                  label: '笔宽',
-                  value: _size,
-                  min: kChalkSizeMin,
-                  max: kChalkSizeMax,
-                  display: chalkSizeText(_draft),
-                  onChanged: _setSize,
+                  label: '档位',
+                  value: _grade.toDouble(),
+                  min: kChalkGradeMin.toDouble(),
+                  max: kChalkGradeMax.toDouble(),
+                  divisions: (kChalkGradeMax - kChalkGradeMin) ~/ kChalkGradeStep,
+                  display: chalkSizeText(draft),
+                  onChanged: (v) =>
+                      setState(() => _grade = normalizeChalkGrade(v)),
                 ),
                 const SizedBox(height: 6),
-                _sectionLabel('名称（可选）'),
+                _sectionLabel('备注名（可选）'),
                 const SizedBox(height: 6),
                 CupertinoTextField(
-                  key: const Key('chalk-name-input'),
-                  controller: _name,
-                  maxLength: kChalkNameMax,
-                  placeholder: '留空则按颜色自动生成',
+                  key: const Key('chalk-note-input'),
+                  controller: _note,
+                  maxLength: kChalkNoteMax,
+                  placeholder: '留空则用推导名（色系+深浅+档位）',
                   style:
                       const TextStyle(color: ChalkColors.cream, fontSize: 15),
                   cursorColor: ChalkColors.yellow,
@@ -213,11 +222,11 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
                     borderRadius: BorderRadius.circular(9),
                     border: Border.all(color: const Color(0x33F6F1E4)),
                   ),
-                  onChanged: (_) => setState(() => _nameTouched = true),
+                  onChanged: (_) => setState(() {}),
                 ),
                 const SizedBox(height: 4),
                 const Text(
-                  '改颜色会重置未手动改过的名称；只改粗细会跟着更新粗细档位。',
+                  '档位 5~100、步长 5；数值越大越粗。推导名会随颜色和档位自动变化。',
                   style: TextStyle(
                       color: Color(0xFF8FA08A), fontSize: 11.5, height: 1.5),
                 ),
@@ -240,8 +249,7 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
       );
 
   /// 预览：一支实体粉笔 + 用真实渲染管线画的一段试写。
-  Widget _preview() {
-    final p = _draft;
+  Widget _preview(ChalkPreset p) {
     return Container(
       height: 92,
       decoration: BoxDecoration(
@@ -260,7 +268,7 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
             color: p.color,
             width: chalkStickWidth(p),
             height: chalkStickHeight(p),
-            angle: chalkStickAngle(p, 0),
+            angle: chalkStickAngle(0),
             seed: 3,
           ),
           const SizedBox(width: 10),
@@ -318,6 +326,7 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
     required double max,
     required String display,
     required ValueChanged<double> onChanged,
+    int? divisions,
   }) {
     return Row(
       children: [
@@ -332,12 +341,13 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
             value: value.clamp(min, max),
             min: min,
             max: max,
+            divisions: divisions,
             activeColor: ChalkColors.yellow,
             onChanged: onChanged,
           ),
         ),
         SizedBox(
-          width: 76,
+          width: 96,
           child: Text(
             display,
             textAlign: TextAlign.right,
@@ -511,5 +521,5 @@ class _ChalkTryPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _ChalkTryPainter oldDelegate) =>
       oldDelegate.preset.color != preset.color ||
-      oldDelegate.preset.size != preset.size;
+      oldDelegate.preset.grade != preset.grade;
 }
