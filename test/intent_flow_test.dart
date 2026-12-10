@@ -1,4 +1,4 @@
-import 'package:flutter/cupertino.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chalkboard_mvp/ai/ai_config.dart';
 import 'package:chalkboard_mvp/document/board_document.dart';

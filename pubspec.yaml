@@ -11,6 +11,9 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  # Cupertino 设计系统（Flutter 3.47 起从 SDK 解耦，3.50 起 SDK 内版本已弃用）。
+  # 钉 1.1.8：本次迁移验证过的版本；升级前先跑 flutter test。
+  cupertino_ui: 1.1.8
   cupertino_icons: ^1.0.8
   http: ^1.2.2
   image_picker: ^1.1.2

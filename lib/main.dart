@@ -1,11 +1,11 @@
-import 'package:flutter/cupertino.dart' show CupertinoApp, CupertinoThemeData;
+import 'package:cupertino_ui/cupertino_ui.dart'
+    show CupertinoApp, CupertinoThemeData, GlobalCupertinoLocalizations;
 import 'package:flutter/foundation.dart'
     show LicenseRegistry, LicenseEntryWithLineBreaks;
+// Cupertino 的本地化委托必须用 cupertino_ui 自己那份（类型与 SDK 版本不同）；
+// Material / Widgets 仍走 flutter_localizations——项目还没迁 material_ui。
 import 'package:flutter_localizations/flutter_localizations.dart'
-    show
-        GlobalCupertinoLocalizations,
-        GlobalMaterialLocalizations,
-        GlobalWidgetsLocalizations;
+    show GlobalMaterialLocalizations, GlobalWidgetsLocalizations;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart'
     show WidgetsFlutterBinding, runApp, Widget, BuildContext, StatelessWidget;

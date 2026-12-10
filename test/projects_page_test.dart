@@ -1,4 +1,4 @@
-import 'package:flutter/cupertino.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chalkboard_mvp/storage/project_record.dart';
 import 'package:chalkboard_mvp/ui/pages/projects_page.dart';

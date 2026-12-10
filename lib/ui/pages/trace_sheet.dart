@@ -1,8 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data' show Uint8List;
 
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../../ai/stroke_library.dart' show AiStrokeSpec;
 import '../../trace/svg_to_strokes.dart';
