@@ -66,11 +66,13 @@ import 'controllers/session_controller.dart';
 import 'board_thumb.dart';
 import 'bench.dart';
 import 'board_page.dart';
+import 'chalk_presets.dart';
 import 'chalk_theme.dart';
 import 'chalk_tray.dart';
 import 'compact_dock.dart';
 import '../infinite/infinite_view.dart';
 import 'pages/board_sheet.dart';
+import 'pages/chalk_edit_sheet.dart';
 import 'pages/doodle_sheet.dart';
 import 'pages/intent_sheet.dart';
 import 'pages/more_sheet.dart';
@@ -133,16 +135,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   final ValueNotifier<bool> _assistPan = ValueNotifier<bool>(false);
   bool _assistConsumed = false;
 
-  /// 粉笔盒预设：7 支（颜色 × 粗细），顺序与 ChalkTray 的短标签一致。
-  static const List<StrokeStyle> _chalkPresets = [
-    StrokeStyle(color: Color(0xFFF6F1E4), size: 4.5), // 白·细
-    StrokeStyle(color: Color(0xFFF6F1E4), size: 7.0), // 白·中
-    StrokeStyle(color: Color(0xFFF6F1E4), size: 11.0), // 白·粗
-    StrokeStyle(color: Color(0xFFEBD65A), size: 5.0), // 黄
-    StrokeStyle(color: Color(0xFFF2AEC0), size: 5.0), // 粉
-    StrokeStyle(color: Color(0xFFA7C6E9), size: 5.0), // 蓝
-    StrokeStyle(color: Color(0xFFA5D6A8), size: 5.0), // 绿
-  ];
+  /// 粉笔盒预设：用户可增删改，持久化在 `chalk.presets.v1`
+  /// （原生 shared_preferences / web localStorage）。默认 7 支与旧版一致。
+  late List<ChalkPreset> _presets = loadChalkPresets();
 
   StudioMode _mode = StudioMode.paged;
   Tool _tool = Tool.chalk;
@@ -270,8 +265,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     super.dispose();
   }
 
-  StrokeStyle get _style =>
-      _tool == Tool.eraser ? const StrokeStyle.eraser() : _chalkPresets[_chalk];
+  StrokeStyle get _style => _tool == Tool.eraser
+      ? const StrokeStyle.eraser()
+      : _presets[_chalk.clamp(0, _presets.length - 1)].style;
 
   BoardDocument get _activeDoc {
     if (_mode != StudioMode.paged) return _infinite.doc;
@@ -326,6 +322,68 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       _tool = Tool.chalk;
       _trayOpen = false;
     });
+  }
+
+  void _persistPresets() => saveChalkPresets(_presets);
+
+  /// 打开粉笔编辑器：[index] 为 null = 新增（复制当前粉笔）。
+  void _openChalkEditor({int? index}) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _trayOpen = false;
+      _aiMenuOpen = false;
+    });
+    final isNew = index == null;
+    final initial = isNew
+        ? _presets[_chalk.clamp(0, _presets.length - 1)]
+        : _presets[index];
+    showCupertinoModalPopup<void>(
+      context: context,
+      builder: (ctx) => ChalkEditSheet(
+        initial: initial,
+        isNew: isNew,
+        canDelete: !isNew && _presets.length > kChalkPresetMin,
+        onSave: (p) => _applyPreset(p, index),
+        onDelete: isNew ? null : () => _deletePreset(index),
+        onResetDefaults: _resetPresets,
+        onClose: () => Navigator.of(ctx).pop(),
+      ),
+    );
+  }
+
+  void _applyPreset(ChalkPreset p, int? index) {
+    setState(() {
+      final next = List<ChalkPreset>.of(_presets);
+      if (index == null) {
+        if (next.length >= kChalkPresetMax) return; // 满了就不加
+        next.add(p);
+        _chalk = next.length - 1;
+      } else {
+        next[index] = p;
+        _chalk = index;
+      }
+      _presets = next;
+      _tool = Tool.chalk;
+    });
+    _persistPresets();
+  }
+
+  void _deletePreset(int index) {
+    setState(() {
+      final next = List<ChalkPreset>.of(_presets)..removeAt(index);
+      _presets = next;
+      _chalk = _chalk.clamp(0, next.length - 1);
+    });
+    _persistPresets();
+  }
+
+  void _resetPresets() {
+    setState(() {
+      _presets = List<ChalkPreset>.of(kDefaultChalkPresets);
+      _chalk = 1;
+      _tool = Tool.chalk;
+    });
+    _persistPresets();
   }
 
   void _toggleEraser() {
@@ -2567,7 +2625,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         listenable: _ai,
         builder: (_, __) => CompactDock(
           tool: _tool,
-          chalks: _chalkPresets,
+          presets: _presets,
           activeChalk: _chalk,
           trayOpen: _trayOpen,
           aiBusy: _ai.busy,
@@ -2615,9 +2673,13 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
             ? ChalkTray(
                 key: const ValueKey('chalk-tray'),
                 tool: _tool,
-                chalks: _chalkPresets,
-                activeChalk: _chalk,
+                presets: _presets,
+                activeChalk: _chalk.clamp(0, _presets.length - 1),
                 onPickChalk: _pickChalk,
+                onEditChalk: (i) => _openChalkEditor(index: i),
+                onAddChalk: _presets.length < kChalkPresetMax
+                    ? () => _openChalkEditor()
+                    : null,
               )
             : const SizedBox.shrink(key: ValueKey('chalk-tray-closed')),
       ),

@@ -10,6 +10,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 final Map<String, String> _mem = {};
 bool _loaded = false;
 
+/// 插件是否真的可用（预载成功）。不可用时写入只更新内存缓存——
+/// 既不假装落盘成功，也避免在无插件环境（测试）里反复触发平台通道异常。
+bool _pluginOk = false;
+
 /// 启动时调用一次：把持久化值载入同步缓存。多次调用幂等。
 Future<void> ensureStorageReady() async {
   if (_loaded) return;
@@ -19,6 +23,7 @@ Future<void> ensureStorageReady() async {
       final v = sp.get(k);
       if (v is String) _mem[k] = v;
     }
+    _pluginOk = true;
   } catch (e) {
     // 插件不可用（测试/极端环境）：保持进程内存语义。打日志别静默——
     // 曾因 main 未初始化 binding，这里每次冷启动都失败，配置看起来像丢了。
@@ -31,11 +36,14 @@ String? read(String key) => _mem[key];
 
 void write(String key, String value) {
   _mem[key] = value;
+  if (!_pluginOk) return; // 未预载/插件不可用：仅本次会话生效
   // ignore: discarded_futures
-  SharedPreferences.getInstance()
-      .then((sp) => sp.setString(key, value))
-      .catchError((Object e) {
-    debugPrint('[storage] 写入失败 $key: $e');
-    return false;
+  Future<void>.sync(() async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.setString(key, value);
+    } catch (e) {
+      debugPrint('[storage] 写入失败 $key: $e');
+    }
   });
 }

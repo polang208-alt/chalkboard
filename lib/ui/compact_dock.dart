@@ -4,6 +4,7 @@ import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
 import '../engine/stroke.dart';
+import 'chalk_presets.dart';
 import 'chalk_theme.dart';
 import 'chalk_tray.dart';
 
@@ -13,7 +14,7 @@ import 'chalk_tray.dart';
 /// 板号/缩放/模式全部回到顶栏标题 sheet，七支粉笔收进按需展开的粉笔盒。
 class CompactDock extends StatelessWidget {
   final Tool tool;
-  final List<StrokeStyle> chalks;
+  final List<ChalkPreset> presets;
   final int activeChalk;
   final bool trayOpen;
   final bool aiBusy;
@@ -39,7 +40,7 @@ class CompactDock extends StatelessWidget {
   const CompactDock({
     super.key,
     required this.tool,
-    required this.chalks,
+    required this.presets,
     required this.activeChalk,
     required this.trayOpen,
     required this.aiBusy,
@@ -58,15 +59,10 @@ class CompactDock extends StatelessWidget {
 
   static const double height = 56;
 
-  static const List<double> _miniWidth = [3.2, 5.2, 8.2, 5.8, 5.8, 5.8, 5.8];
-
   String get _label {
     if (tool == Tool.eraser) return '板擦';
-    final i = activeChalk.clamp(0, chalkMeta.length - 1);
-    final m = chalkMeta[i];
-    return m.widthWord == null
-        ? m.colorWord
-        : '${m.colorWord} · ${m.widthWord}';
+    if (presets.isEmpty) return '粉笔';
+    return presets[activeChalk.clamp(0, presets.length - 1)].displayName;
   }
 
   @override
@@ -123,8 +119,9 @@ class CompactDock extends StatelessWidget {
 
   Widget _chalkChip() {
     final eraser = tool == Tool.eraser;
-    final i = activeChalk.clamp(0, chalkMeta.length - 1);
-    final chalk = chalks[activeChalk.clamp(0, chalks.length - 1)];
+    if (presets.isEmpty) return const SizedBox(width: 20, height: 44);
+    final i = activeChalk.clamp(0, presets.length - 1);
+    final chalk = presets[i];
     return Semantics(
       button: true,
       label: eraser ? '当前板擦，打开粉笔盒选笔' : '当前$_label，打开粉笔盒',
@@ -154,9 +151,9 @@ class CompactDock extends StatelessWidget {
                         )
                       : ChalkStick(
                           color: chalk.color,
-                          width: _miniWidth[i],
+                          width: chalkMiniWidth(chalk),
                           height: 21,
-                          angle: chalkMeta[i].angle,
+                          angle: chalkStickAngle(chalk, i),
                           seed: i,
                         ),
                 ),

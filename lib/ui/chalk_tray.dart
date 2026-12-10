@@ -3,42 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../engine/stroke.dart';
+import 'chalk_presets.dart';
 import 'chalk_theme.dart';
-
-/// 七支粉笔的元信息；顺序与 [Home] 里的预设绑定。
-///
-/// 这支粉笔在粉笔盒、紧凑工具坞和语义标签里必须是同一个名字和同一种颜色，
-/// 所以元信息只定义在这一处。
-typedef ChalkInfo = ({
-  String name,
-  String short,
-  String colorWord,
-  String? widthWord,
-  double angle,
-});
-
-const List<ChalkInfo> chalkMeta = [
-  (name: '白粉笔 · 细', short: '细', colorWord: '白', widthWord: '细', angle: -4),
-  (name: '白粉笔 · 中', short: '中', colorWord: '白', widthWord: '中', angle: 2),
-  (name: '白粉笔 · 粗', short: '粗', colorWord: '白', widthWord: '粗', angle: -2),
-  (name: '黄粉笔', short: '黄', colorWord: '黄', widthWord: null, angle: 4),
-  (name: '粉色粉笔', short: '粉', colorWord: '粉', widthWord: null, angle: -3),
-  (name: '蓝粉笔', short: '蓝', colorWord: '蓝', widthWord: null, angle: 2),
-  (name: '绿粉笔', short: '绿', colorWord: '绿', widthWord: null, angle: -3),
-];
-
-const List<double> chalkStickWidth = [5, 9, 14, 10, 10, 10, 10];
-const List<double> chalkStickHeight = [23, 31, 39, 30, 33, 31, 34];
-
-String chalkWidthWord(int i) => switch (i) {
-      0 => '细',
-      1 => '中',
-      2 => '粗',
-      _ => '',
-    };
-
-String chalkSizeText(StrokeStyle st) =>
-    '${st.size.toStringAsFixed(st.size % 1 == 0 ? 0 : 1)} 画布单位';
 
 /// 单支粉笔的绘制件：粉笔盒、紧凑工具坞共用同一套外形。
 class ChalkStick extends StatelessWidget {
@@ -123,28 +89,37 @@ class EraserGlyph extends StatelessWidget {
   }
 }
 
-/// 展开的粉笔盒：七支可辨认的实体粉笔。
+/// 展开的粉笔盒：用户预设的粉笔（颜色 × 粗细），可增删改。
 ///
-/// 它不再常驻画布，只在用户点当前粉笔/工具坞时浮出；选完立刻收起。
+/// 它不常驻画布，只在用户点当前粉笔/工具坞时浮出；选完立刻收起。
+/// 支数超过一屏时横向滚动；点一支选中，长按一支编辑，末尾「＋」新增。
 class ChalkTray extends StatelessWidget {
   final Tool tool;
-  final List<StrokeStyle> chalks;
+  final List<ChalkPreset> presets;
   final int activeChalk;
   final ValueChanged<int> onPickChalk;
+
+  /// 长按某支 → 编辑（调色 / 粗细 / 改名 / 删除）。
+  final ValueChanged<int> onEditChalk;
+
+  /// 新增一支；null = 已达上限（不显示「＋」）。
+  final VoidCallback? onAddChalk;
 
   const ChalkTray({
     super.key,
     required this.tool,
-    required this.chalks,
+    required this.presets,
     required this.activeChalk,
     required this.onPickChalk,
+    required this.onEditChalk,
+    this.onAddChalk,
   });
 
   @override
   Widget build(BuildContext context) {
     return Semantics(
       container: true,
-      label: '粉笔盒，七支粉笔，选一支开始写',
+      label: '粉笔盒，${presets.length} 支粉笔，选一支开始写；长按可编辑',
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
@@ -160,32 +135,40 @@ class ChalkTray extends StatelessWidget {
                 color: Color(0x400E160F), blurRadius: 18, offset: Offset(0, 8)),
           ],
         ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            for (var i = 0; i < chalks.length && i < chalkMeta.length; i++)
-              _chalkButton(i),
-          ],
+        child: LayoutBuilder(
+          builder: (context, constraints) => SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: ConstrainedBox(
+              // 放得下就居中，放不下才滚动（滚动时内容从左起）。
+              constraints: BoxConstraints(minWidth: constraints.maxWidth),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  for (var i = 0; i < presets.length; i++) _chalkButton(i),
+                  if (onAddChalk != null) _addButton(),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );
   }
 
   Widget _chalkButton(int i) {
+    final p = presets[i];
     final selected = tool == Tool.chalk && i == activeChalk;
-    final m = chalkMeta[i];
-    final st = chalks[i];
-    final w = chalkStickWidth[i];
-    final h = chalkStickHeight[i];
+    final w = chalkStickWidth(p);
+    final h = chalkStickHeight(p);
     return Semantics(
       button: true,
       selected: selected,
-      label: '${m.name}，${i < 3 ? '${chalkWidthWord(i)}，' : ''}'
-          '${chalkSizeText(st)}，${selected ? '已选中' : '未选中'}',
+      label: '${p.displayName}，${chalkSizeText(p)}，${selected ? '已选中' : '未选中'}，长按编辑',
       child: GestureDetector(
         key: ValueKey('chalk-$i'),
         behavior: HitTestBehavior.opaque,
         onTap: () => onPickChalk(i),
+        onLongPress: () => onEditChalk(i),
         child: SizedBox(
           width: 44,
           height: 72,
@@ -207,10 +190,10 @@ class ChalkTray extends StatelessWidget {
                       curve: Curves.easeOut,
                       offset: selected ? const Offset(0, -0.08) : Offset.zero,
                       child: ChalkStick(
-                        color: st.color,
+                        color: p.color,
                         width: w,
                         height: h,
-                        angle: m.angle,
+                        angle: chalkStickAngle(p, i),
                         seed: i,
                       ),
                     ),
@@ -218,7 +201,9 @@ class ChalkTray extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  m.short,
+                  p.shortLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color:
                         selected ? ChalkColors.cream : const Color(0xFFC1CAB7),
@@ -240,6 +225,40 @@ class ChalkTray extends StatelessWidget {
                 const SizedBox(height: 2),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _addButton() {
+    return Semantics(
+      button: true,
+      label: '添加一支粉笔',
+      child: GestureDetector(
+        key: const Key('chalk-add'),
+        behavior: HitTestBehavior.opaque,
+        onTap: onAddChalk,
+        child: const SizedBox(
+          width: 44,
+          height: 72,
+          child: Column(
+            children: [
+              SizedBox(height: 5),
+              Expanded(
+                child: Center(
+                  child: Icon(Icons.add,
+                      size: 22, color: Color(0x99F6F1E4)),
+                ),
+              ),
+              SizedBox(height: 6),
+              Text(
+                '添加',
+                style: TextStyle(
+                    color: Color(0xFFC1CAB7), fontSize: 12, height: 1.1),
+              ),
+              SizedBox(height: 6),
+            ],
           ),
         ),
       ),

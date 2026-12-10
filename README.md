@@ -31,7 +31,8 @@ AI 黑板应用：灵感碰撞 / 草稿 / 演算。
 - 板擦 = 矢量局部擦除（v0.7）+ **实时生效**（v0.9.12）：刷过之处的笔画按几何拆段——
   擦中间断成两截，整条被盖住才整条删（无黑色擦除痕）；**擦到哪消到哪，不必等抬笔**；
   整次手势仍合并为一次撤销（撤销一次性还原本次手势的全部拆分）
-- 粉笔盒 = 7 支预设粉笔（颜色 × 粗细）+ 刷子 + 📷 图片导入（选图→自动描摹
+- 粉笔盒 = **用户预设粉笔**（颜色 × 粗细，1~12 支，可增删改，持久化在
+  `chalk.presets.v1`）+ 刷子 + 📷 图片导入（选图→自动描摹
   为粉笔笔迹：**临摹**（骨架化）或**誊写**（OCR→笔画重写；汉字用 Make Me a Hanzi 笔顺，
   英文/数字/ASCII 标点用内嵌 Hershey 单线字形，不依赖系统字体）；
   iOS/Android 临摹默认应用内 ONNX 推理（离线，INT8 模型随包，
@@ -208,11 +209,13 @@ lib/ai/ai_config.dart             真实 AI 配置（端点/密钥/模型，本�
 lib/ai/board_capture.dart         黑板离屏截图（AI 的“眼睛”，防自指）
 lib/ai/http_ai_transport.dart     OpenAI 兼容真实通道（纯函数可测）
 lib/ui/chalk_theme.dart            A 方案色板（单一真源）
+lib/ui/chalk_presets.dart          粉笔预设模型 / 持久化 / 外形推导（默认 7 支外观零变化）
 lib/ui/studio_mode.dart            模式枚举
 lib/ui/top_bar.dart                安静顶栏（黑板柜 / 标题+板信息 / 更多）
 lib/ui/compact_dock.dart           紧凑工具坞（当前粉笔 / 板擦 / 撤销 / 专注 / AI）
-lib/ui/chalk_tray.dart             按需粉笔盒（七支粉笔，选完收起）
+lib/ui/chalk_tray.dart             按需粉笔盒（用户预设粉笔，选完收起；长按编辑 / ＋新增）
 lib/ui/pages/board_sheet.dart      「黑板与模式」sheet（板导航 / 模式 / 适合画面）
+lib/ui/pages/chalk_edit_sheet.dart 粉笔编辑 sheet（自绘调色板 + HSL / 粗细 / 改名 / 删除）
 lib/ui/pages/trace_sheet.dart      照片描摹 sheet（临摹/誊写 · 预览 · 放到当前板）
 lib/ui/pages/doodle_sheet.dart     「画一张」输入 sheet（本地类别路由 / 换一张）
 lib/draw/doodle_library.dart       DQD1 紧凑库解析（按需单样本）
@@ -291,6 +294,10 @@ serve_web.py 把 `/testimg/` 前缀映射到 `test/web_images/`，不随构建�
 - **板擦手势进行中不落盘**：实时擦除期间文档正被改写，而替换事件要等抬笔才产生，
   中途存盘会让「快照 + journal」错位，所以自动保存推迟到抬笔之后；
   代价是擦到一半被系统杀掉时，这段擦除不会保存。
+- **粉笔预设的边界**：1~12 支、笔宽 2~24 画布单位、名称 ≤12 字；
+  自定义颜色不猜色名，显示 `#RRGGBB`（预置 7 支保留中文名）；
+  改颜色会清掉未手动改过的名称，只改粗细会更新粗细档位；
+  还没有拖拽重排与导入/导出预设。
 - 结构摘要只看**包围盒**：簇是「外接矩形相交」的粗聚类，一个字被拆成两簇、
   或两个字被并成一簇都可能发生。
 - 拉丁/假名以字体单线字形为骨架：多元笔画按手写习惯重排（i/j 先竖后点、
