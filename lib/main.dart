@@ -1,8 +1,11 @@
-import 'package:flutter/cupertino.dart'
-    show CupertinoApp, CupertinoThemeData, DefaultCupertinoLocalizations;
+import 'package:flutter/cupertino.dart' show CupertinoApp, CupertinoThemeData;
 import 'package:flutter/foundation.dart'
     show LicenseRegistry, LicenseEntryWithLineBreaks;
-import 'package:flutter/material.dart' show DefaultMaterialLocalizations;
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show
+        GlobalCupertinoLocalizations,
+        GlobalMaterialLocalizations,
+        GlobalWidgetsLocalizations;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart'
     show WidgetsFlutterBinding, runApp, Widget, BuildContext, StatelessWidget;
@@ -77,8 +80,9 @@ class ChalkboardApp extends StatelessWidget {
       // 混入 Material localizations 兜底：个别遗留 Material 组件
       // （如文本选择菜单）在完全 Cupertino 化完成前仍可能查询它。
       localizationsDelegates: [
-        DefaultCupertinoLocalizations.delegate,
-        DefaultMaterialLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
       ],
       supportedLocales: [
         Locale('zh', 'CN'),

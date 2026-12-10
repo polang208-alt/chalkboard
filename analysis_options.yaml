@@ -1,2 +1,8 @@
 # 统一 lint 口径（仓库内权威；构建机本地 flutter create 生成的同名文件以本仓库为准）
+analyzer:
+  exclude:
+    - build/**
+    - ios/**
+    - web/**
+    - windows/**
 include: package:flutter_lints/flutter.yaml

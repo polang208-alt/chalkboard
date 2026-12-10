@@ -1,0 +1,19 @@
+import 'package:chalkboard_mvp/main.dart';
+import 'package:chalkboard_mvp/ui/home.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  testWidgets('Chinese locale provides Cupertino localizations',
+      (tester) async {
+    tester.platformDispatcher.localeTestValue = const Locale('zh', 'CN');
+    addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+
+    await tester.pumpWidget(const ChalkboardApp());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+
+    final context = tester.element(find.byType(ChalkboardHome));
+    expect(CupertinoLocalizations.of(context).alertDialogLabel, isNotEmpty);
+  });
+}
