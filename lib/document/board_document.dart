@@ -91,6 +91,11 @@ class BoardDocument extends ChangeNotifier {
   /// 撤销操作栈（提交 / 擦除 / 批量导入三类操作，LIFO）。
   final List<_UndoOp> _ops = [];
 
+  /// 重做栈：[removeLast] 弹出的操作压入此处，[redoLast] 按逆序重放。
+  /// 任何绕过操作栈直接改动内容的编辑（AI 变换/移除、批量重放）都会清空它，
+  /// 标准语义：编辑之后不能跨过新编辑重做。
+  final List<_UndoOp> _redoOps = [];
+
   /// 非 null 时表示正在批量导入；期间提交的笔画会合成一个撤销单元。
   List<Stroke>? _batchStrokes;
 
@@ -161,6 +166,7 @@ class BoardDocument extends ChangeNotifier {
       batch.add(a);
     } else {
       _ops.add(_UndoOp.commit(a));
+      _redoOps.clear(); // 新编辑使重做失效
     }
     onStrokeCommitted?.call(a);
     revision++;
@@ -186,12 +192,83 @@ class BoardDocument extends ChangeNotifier {
     final b = _batchStrokes;
     _batchStrokes = null;
     if (b == null || b.isEmpty) return;
+    _redoOps.clear(); // 新编辑使重做失效
     if (b.length == 1) {
       _ops.add(_UndoOp.commit(b.first));
     } else {
       _ops.add(_UndoOp.batch(b));
     }
   }
+
+  /// 重做上一步撤销的操作（与 [removeLast] 互为逆操作）。
+  /// 重放顺序与当初一致：commit/batch 追加到 z 序末尾，擦除按原下标还原保留段。
+  void redoLast() {
+    if (_redoOps.isEmpty) return;
+    final op = _redoOps.removeLast();
+    final batch = op.batch;
+    if (batch != null) {
+      for (final s in batch) {
+        strokes.add(s);
+        _register(s);
+        onStrokeCommitted?.call(s); // 逐笔增量烘焙：追加在末尾，z 序正确
+      }
+      _ops.add(op);
+      revision++;
+      _pendingEvents.add(StrokesAdded(revision, batch.first));
+      notifyListeners();
+      return;
+    }
+    final committed = op.committed;
+    if (committed != null) {
+      strokes.add(committed);
+      _register(committed);
+      onStrokeCommitted?.call(committed);
+      _ops.add(op);
+      revision++;
+      _pendingEvents.add(StrokesAdded(revision, committed));
+      notifyListeners();
+      return;
+    }
+    if (op.units.isNotEmpty) {
+      // 重做局部擦除：按当初的顺序把 orig 换回保留段。
+      final removedOrig = <Stroke>[];
+      final restoredParts = <Stroke>[];
+      for (final u in op.units) {
+        final oi = strokes.indexOf(u.orig);
+        if (oi >= 0) strokes.removeAt(oi);
+        for (final p in u.parts) {
+          final i = strokes.indexOf(p);
+          if (i >= 0) strokes.removeAt(i);
+        }
+        _unregister(u.orig);
+        removedOrig.add(u.orig);
+        for (final p in u.parts) {
+          strokes.insert(u.index, p);
+          _register(p);
+          restoredParts.add(p);
+        }
+      }
+      onStrokesRemoved?.call(removedOrig);
+      onStrokesRestored?.call(restoredParts);
+      if (op.trail != null) {
+        eraseTrails.add(op.trail!);
+        if (eraseTrails.length > maxEraseTrails) {
+          eraseTrails.removeAt(0);
+        }
+      }
+      _ops.add(op);
+      revision++;
+      _pendingEvents.add(StrokesReplaced(revision, [
+        for (final u in op.units)
+          ReplaceUnit(u.index, [u.orig.id], [for (final p in u.parts) p]),
+      ]));
+      notifyListeners();
+    }
+  }
+
+  bool get canRedo => _redoOps.isNotEmpty;
+
+  bool get canUndo => _ops.isNotEmpty;
 
   /// 撤销上一步操作。
   ///
@@ -200,6 +277,7 @@ class BoardDocument extends ChangeNotifier {
   RemovedStroke? removeLast() {
     if (_ops.isEmpty) return null;
     final op = _ops.removeLast();
+    // 压入重做栈（真正改动过内容的操作才有资格被重做）。
     final batch = op.batch;
     if (batch != null) {
       final removed = <Stroke>[];
@@ -212,6 +290,7 @@ class BoardDocument extends ChangeNotifier {
         removed.add(s);
       }
       if (removed.isEmpty) return null;
+      _redoOps.add(op);
       onStrokesRemoved?.call(removed);
       revision++;
       _pendingEvents
@@ -222,9 +301,12 @@ class BoardDocument extends ChangeNotifier {
     final committed = op.committed;
     if (committed != null) {
       final i = strokes.lastIndexOf(committed);
-      if (i >= 0) strokes.removeAt(i);
+      if (i >= 0) {
+        strokes.removeAt(i);
+        _redoOps.add(op);
+      }
       final cells = _unregister(committed);
-      onStrokesRemoved?.call([committed]);
+      if (i >= 0) onStrokesRemoved?.call([committed]);
       revision++;
       _pendingEvents.add(StrokesRemoved(revision, [committed.id]));
       notifyListeners();
@@ -256,6 +338,7 @@ class BoardDocument extends ChangeNotifier {
         _register(u.orig);
         restored.add(u.orig);
       }
+      _redoOps.add(op);
       onStrokesRemoved?.call(removedParts);
       onStrokesRestored?.call(restored);
       if (op.trail != null) eraseTrails.remove(op.trail);
@@ -281,6 +364,7 @@ class BoardDocument extends ChangeNotifier {
     _grid.clear();
     _cellsOf.clear();
     _ops.clear();
+    _redoOps.clear();
     _batchStrokes = null;
     onCleared?.call();
     revision++;
@@ -306,6 +390,7 @@ class BoardDocument extends ChangeNotifier {
     _grid.clear();
     _cellsOf.clear();
     _ops.clear();
+    _redoOps.clear();
     _batchStrokes = null;
     for (final s in list) {
       strokes.add(s);
@@ -322,6 +407,7 @@ class BoardDocument extends ChangeNotifier {
   /// 不进撤销栈——AI 编辑的撤销走独立的 AiEditRecord（右下角 ↩ 按钮）。
   void transformStrokes(Map<Stroke, ui.Offset> deltas) {
     if (deltas.isEmpty) return;
+    _redoOps.clear(); // 绕过操作栈的编辑使重做失效
     final moved = <Stroke>[];
     final oldBounds = <ui.Rect>[];
     for (final e in deltas.entries) {
@@ -349,6 +435,7 @@ class BoardDocument extends ChangeNotifier {
 
   /// 恢复笔画点位（AI 撤销：把移动过的笔画写回旧坐标）。
   void applyStrokePoints(Map<Stroke, List<StrokePoint>> old) {
+    _redoOps.clear(); // 绕过操作栈的编辑使重做失效
     final moved = <Stroke>[];
     final oldBounds = <ui.Rect>[];
     for (final e in old.entries) {
@@ -373,6 +460,7 @@ class BoardDocument extends ChangeNotifier {
 
   /// 按对象移除笔画（AI 撤销其装饰；不进撤销栈）。
   void removeStrokes(List<Stroke> list) {
+    _redoOps.clear(); // 绕过操作栈的编辑使重做失效
     final removed = <Stroke>[];
     for (final s in list) {
       final i = strokes.indexOf(s);

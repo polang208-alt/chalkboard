@@ -62,6 +62,13 @@ class InfiniteEngine extends ChangeNotifier {
 
   void undo() => doc.removeLast();
 
+  bool get canUndo => doc.canUndo;
+
+  /// 重做上一步撤销（doc 层重放）。
+  void redo() => doc.redoLast();
+
+  bool get canRedo => doc.canRedo;
+
   void clear() => doc.clear();
 
   // ---- 相机 ----

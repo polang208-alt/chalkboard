@@ -106,6 +106,13 @@ class BoardEngine extends ChangeNotifier {
 
   Stroke? removeLastStroke() => doc.removeLast()?.stroke;
 
+  /// 重做上一步撤销（doc 层重放）。
+  void redoLastStroke() => doc.redoLast();
+
+  bool get canUndo => doc.canUndo;
+
+  bool get canRedo => doc.canRedo;
+
   void clearBoard() => doc.clear();
 
   /// 全量重放（undo 代价测量用）。

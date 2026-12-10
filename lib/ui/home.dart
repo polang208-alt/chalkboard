@@ -8,9 +8,6 @@ import 'package:flutter/cupertino.dart'
     show
         CupertinoIcons,
         CupertinoPageRoute,
-        showCupertinoDialog,
-        CupertinoAlertDialog,
-        CupertinoDialogAction,
         showCupertinoModalPopup,
         CupertinoActionSheet,
         CupertinoActionSheetAction,
@@ -81,6 +78,7 @@ import 'pages/projects_page.dart';
 import 'pages/settings_page.dart';
 import 'pages/trace_sheet.dart';
 import 'studio_mode.dart';
+import 'toast.dart';
 import 'top_bar.dart';
 
 /// 壳层：安静的顶栏 + 常驻粉笔槽 + 两种画布 surface。
@@ -734,7 +732,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final r = await _export.single(_activeDoc, name: name);
     if (!mounted) return;
     if (r.error == 'empty') _toast('这块板还没有内容');
-    if (r.error == 'share') _toast('分享未能完成（检查系统分享是否可用）');
+    if (r.error == 'share') _toast('分享未能完成（检查系统分享是否可用）', error: true);
   }
 
   Future<void> _exportTransparent() async {
@@ -745,7 +743,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final r = await _export.single(_activeDoc, name: name, transparent: true);
     if (!mounted) return;
     if (r.error == 'empty') _toast('这块板还没有内容');
-    if (r.error == 'share') _toast('分享未能完成（检查系统分享是否可用）');
+    if (r.error == 'share') _toast('分享未能完成（检查系统分享是否可用）', error: true);
   }
 
   /// 全部非空板合成一份 PDF：一板一页，页尺寸随内容比例。
@@ -762,8 +760,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final r = await _export.pdf(docs);
     if (!mounted) return;
     if (r.error == 'empty') _toast('所有板都是空的');
-    if (r.error == 'render') _toast('导出失败：没有可用的页面');
-    if (r.error == 'share') _toast('分享未能完成（检查系统分享是否可用）');
+    if (r.error == 'render') _toast('导出失败：没有可用的页面', error: true);
+    if (r.error == 'share') _toast('分享未能完成（检查系统分享是否可用）', error: true);
   }
 
   Future<void> _exportAllBoards() async {
@@ -781,7 +779,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       [for (final i in nonEmpty) '粉笔黑板-板${i + 1}.png'],
     );
     if (!mounted) return;
-    if (r.error == 'share') _toast('分享未能完成（检查系统分享是否可用）');
+    if (r.error == 'share') _toast('分享未能完成（检查系统分享是否可用）', error: true);
   }
 
   Future<void> _exportSavePhotos() async {
@@ -791,27 +789,16 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     if (r.error == 'empty') {
       _toast('这块板还没有内容');
     } else if (r.error == 'photos') {
-      _toast('存入照片失败（可能没有相册权限）');
+      _toast('存入照片失败（可能没有相册权限）', error: true);
     } else if (r.ok) {
       HapticFeedback.selectionClick();
       _toast('已存入「照片」');
     }
   }
 
-  void _toast(String msg) {
+  void _toast(String msg, {bool error = false}) {
     if (!mounted) return;
-    showCupertinoDialog(
-      context: context,
-      builder: (ctx) => CupertinoAlertDialog(
-        content: Text(msg),
-        actions: [
-          CupertinoDialogAction(
-              isDefaultAction: true,
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('好')),
-        ],
-      ),
-    );
+    showChalkToast(context, msg, error: error);
   }
 
   /// 动作表用奶油白而不是粉笔黄：黄只留给「新建」与当前选择。
@@ -980,12 +967,30 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   // ================= 跨模式动作 =================
 
   void _undo() {
+    if (_mode == StudioMode.paged) {
+      if (!_engines[_page].canUndo) return;
+    } else {
+      if (!_infinite.canUndo) return;
+    }
     HapticFeedback.lightImpact();
     if (_mode == StudioMode.paged) {
       _engines[_page].removeLastStroke();
     } else {
       _infinite.undo();
     }
+    if (mounted) setState(() {}); // 刷新工具坞撤销/重做可用态
+  }
+
+  void _redo() {
+    if (_mode == StudioMode.paged) {
+      if (!_engines[_page].canRedo) return;
+      _engines[_page].redoLastStroke();
+    } else {
+      if (!_infinite.canRedo) return;
+      _infinite.redo();
+    }
+    HapticFeedback.lightImpact();
+    if (mounted) setState(() {});
   }
 
   /// 清板是破坏性操作（撤销栈随 clear 一起清空）：HIG 要求确认。
@@ -998,6 +1003,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     } else {
       _infinite.clear();
     }
+    if (mounted) setState(() {}); // 清空后撤销/重做一并失效
   }
 
   void _addBoard() {
@@ -2566,9 +2572,16 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           trayOpen: _trayOpen,
           aiBusy: _ai.busy,
           aiMenuOpen: _aiMenuOpen,
+          canUndo: _mode == StudioMode.paged
+              ? _engines[_page].canUndo
+              : _infinite.canUndo,
+          canRedo: _mode == StudioMode.paged
+              ? _engines[_page].canRedo
+              : _infinite.canRedo,
           onOpenTray: _toggleTray,
           onToggleEraser: _toggleEraser,
           onUndo: _undo,
+          onRedo: _redo,
           onAi: _onFabTap,
           onFocus: _enterFocus,
           onAiPressStart: _onAiPressStart,
@@ -2671,13 +2684,15 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final ts = _traceStatus;
     if (ts == null) return const SizedBox.shrink();
     // AI 规划/落笔中：状态条可点 = 取消/停笔（弹窗已关闭，没有别的入口）。
+    // affordance 必须可见：光能点但看不出能点，等于没有取消入口。
     if (_aiIntent.planning || _aiIntent.writing) {
       return Center(
         child: GestureDetector(
           key: const Key('intent-cancel'),
           behavior: HitTestBehavior.opaque,
           onTap: _cancelIntent,
-          child: _chipBody(ts),
+          child: _chipBody(ts,
+              action: _aiIntent.writing ? '点此停笔' : '点此取消'),
         ),
       );
     }
@@ -2688,7 +2703,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     );
   }
 
-  Widget _chipBody(String ts) {
+  Widget _chipBody(String ts, {String? action}) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
       decoration: BoxDecoration(
@@ -2699,8 +2714,32 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           BoxShadow(color: Color(0x66000000), blurRadius: 14),
         ],
       ),
-      child:
-          Text(ts, style: const TextStyle(color: Colors.white, fontSize: 14.5)),
+      child: action == null
+          ? Text(ts,
+              style: const TextStyle(color: Colors.white, fontSize: 14.5))
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                    child: Text(ts,
+                        style: const TextStyle(
+                            color: Colors.white, fontSize: 14.5))),
+                const SizedBox(width: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: const Color(0x1F9FD8E8),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(action,
+                      style: const TextStyle(
+                          color: Color(0xFF9FD8E8),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600)),
+                ),
+              ],
+            ),
     );
   }
 

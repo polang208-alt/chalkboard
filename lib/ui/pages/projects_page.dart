@@ -7,6 +7,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../../storage/project_record.dart';
 import '../chalk_theme.dart';
+import '../toast.dart';
 
 /// 项目柜（A · 器物感）：两列黑板缩略图 + 底部完整文字「新建黑板」。
 ///
@@ -108,18 +109,8 @@ class _ProjectsPageState extends State<ProjectsPage> {
       );
 
   void _toast(String msg) {
-    showCupertinoDialog(
-      context: context,
-      builder: (ctx) => CupertinoAlertDialog(
-        content: Text(msg),
-        actions: [
-          CupertinoDialogAction(
-              isDefaultAction: true,
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('好')),
-        ],
-      ),
-    );
+    if (!mounted) return;
+    showChalkToast(context, msg);
   }
 
   Future<void> _newProjectDialog() async {

@@ -18,9 +18,15 @@ class CompactDock extends StatelessWidget {
   final bool trayOpen;
   final bool aiBusy;
   final bool aiMenuOpen;
+
+  /// 撤销/重做可用态：不可用时按钮压暗（而不是消失，位置不跳动）。
+  final bool canUndo;
+  final bool canRedo;
+
   final VoidCallback onOpenTray;
   final VoidCallback onToggleEraser;
   final VoidCallback onUndo;
+  final VoidCallback onRedo;
   final VoidCallback onAi;
 
   /// 显式进入专注：隐藏顶栏与工具坞，只留恢复把手。
@@ -38,9 +44,12 @@ class CompactDock extends StatelessWidget {
     required this.trayOpen,
     required this.aiBusy,
     required this.aiMenuOpen,
+    required this.canUndo,
+    required this.canRedo,
     required this.onOpenTray,
     required this.onToggleEraser,
     required this.onUndo,
+    required this.onRedo,
     required this.onAi,
     required this.onFocus,
     this.onAiPressStart,
@@ -82,12 +91,21 @@ class CompactDock extends StatelessWidget {
             Expanded(child: _chalkChip()),
             _divider(),
             EraserButton(active: tool == Tool.eraser, onTap: onToggleEraser),
-            _iconButton(
+            _undoRedoButton(
               key: const Key('undo'),
               icon: CupertinoIcons.arrow_uturn_left,
               label: '撤销上一笔',
               color: const Color(0xFFC2CBB9),
+              enabled: canUndo,
               onTap: onUndo,
+            ),
+            _undoRedoButton(
+              key: const Key('redo'),
+              icon: CupertinoIcons.arrow_uturn_right,
+              label: '重做刚撤销的一笔',
+              color: const Color(0xFFC2CBB9),
+              enabled: canRedo,
+              onTap: onRedo,
             ),
             _iconButton(
               key: const Key('focus-enter'),
@@ -199,6 +217,35 @@ class CompactDock extends StatelessWidget {
           width: 44,
           height: 44,
           child: Icon(icon, size: 19, color: color),
+        ),
+      ),
+    );
+  }
+
+  /// 撤销/重做：不可用时压暗且不响应点击（位置常驻，不跳动）。
+  Widget _undoRedoButton({
+    Key? key,
+    required IconData icon,
+    required String label,
+    required Color color,
+    required bool enabled,
+    required VoidCallback onTap,
+  }) {
+    return Semantics(
+      button: true,
+      label: label,
+      enabled: enabled,
+      child: GestureDetector(
+        key: key,
+        behavior: HitTestBehavior.opaque,
+        onTap: enabled ? onTap : null,
+        child: SizedBox(
+          width: 44,
+          height: 44,
+          child: Icon(
+              icon,
+              size: 19,
+              color: enabled ? color : const Color(0x4DC2CBB9)),
         ),
       ),
     );
