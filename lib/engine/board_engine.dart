@@ -27,6 +27,10 @@ class BoardEngine extends ChangeNotifier {
   ui.Image? _raster;
   bool _rebuildScheduled = false;
 
+  /// 已销毁：帧末回调（重建/通知）不得再执行，否则会 used-after-dispose，
+  /// release 下还会多分配一张全视口位图。
+  bool _disposed = false;
+
   // ---- 批量导入（图片描摹）----
   // 导入会连续写入上百笔；每笔提交都会烘一张全视口位图（390×844@3x ≈
   // 12MB），快速连续分配/释放数百张 GPU 图会触发内存峰值。导入期间
@@ -80,6 +84,7 @@ class BoardEngine extends ChangeNotifier {
       _rebuildScheduled = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _rebuildScheduled = false;
+        if (_disposed) return;
         if (_raster == null && doc.strokes.isNotEmpty) {
           _rebuildRaster();
           notifyListeners();
@@ -173,6 +178,7 @@ class BoardEngine extends ChangeNotifier {
     _rebuildScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _rebuildScheduled = false;
+      if (_disposed) return; // 引擎已销毁（页面退出/模式切换）：不再重放、不再通知
       if (size == ui.Size.zero) return;
       if (doc.strokes.isEmpty) {
         _setRaster(_blankRaster());
@@ -261,6 +267,7 @@ class BoardEngine extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     doc.removeListener(notifyListeners);
     doc.onStrokeCommitted = null;
     doc.onStrokesRemoved = null;

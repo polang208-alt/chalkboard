@@ -65,6 +65,27 @@ void main() {
     });
   });
 
+  group('BoardEngine 生命周期', () {
+    testWidgets('dispose 后帧末回调不再执行（擦除与销毁同帧）', (tester) async {
+      final e = BoardEngine(id: 0, useRaster: true);
+      e.setViewport(const Size(400, 800), 1.0);
+      // 一笔粉笔 + 一段命中它的擦除 → 触发 _onReplaced → 排一个帧末重建回调
+      e.beginStroke(const Offset(0, 0), .5, style, simulatedPressure: true);
+      for (var x = 20.0; x <= 200.0; x += 20.0) {
+        e.extendStroke(Offset(x, 0), .5);
+      }
+      e.endStroke();
+      e.beginStroke(const Offset(100, -60), .5,
+          const StrokeStyle.eraser(size: 24), simulatedPressure: true);
+      e.extendStroke(const Offset(100, 0), .5);
+      e.endStroke();
+
+      e.dispose();
+      // 修复前：回调里 notifyListeners() 会抛 used-after-dispose
+      await tester.pump();
+    });
+  });
+
   group('StrokeStyle', () {
     test('板擦默认恒宽', () {
       const s = StrokeStyle.eraser();

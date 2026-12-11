@@ -121,7 +121,7 @@ class ChalkTray extends StatelessWidget {
       container: true,
       label: '粉笔盒，${presets.length} 支粉笔，选一支开始写；长按可编辑',
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
         decoration: BoxDecoration(
           gradient: const LinearGradient(
             begin: Alignment.topCenter,
@@ -135,21 +135,29 @@ class ChalkTray extends StatelessWidget {
                 color: Color(0x400E160F), blurRadius: 18, offset: Offset(0, 8)),
           ],
         ),
-        child: LayoutBuilder(
-          builder: (context, constraints) => SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: ConstrainedBox(
-              // 放得下就居中，放不下才滚动（滚动时内容从左起）。
-              constraints: BoxConstraints(minWidth: constraints.maxWidth),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  for (var i = 0; i < presets.length; i++) _chalkButton(i),
-                  if (onAddChalk != null) _addButton(),
-                ],
+        // 「＋」固定在右侧、不参与滚动：粉笔再多它也始终完整可见；
+        // 粉笔列表放得下就居中，放不下才横向滚动。
+        child: Row(
+          children: [
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) => SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minWidth: constraints.maxWidth),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        for (var i = 0; i < presets.length; i++)
+                          _chalkButton(i),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
-          ),
+            if (onAddChalk != null) _addButton(),
+          ],
         ),
       ),
     );

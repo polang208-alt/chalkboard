@@ -7,12 +7,15 @@ import 'package:chalkboard_mvp/ui/chalk_presets.dart';
 import 'package:chalkboard_mvp/ui/home.dart';
 import 'package:chalkboard_mvp/ui/studio_mode.dart';
 
-Future<void> _pumpHome(WidgetTester tester) async {
+Future<void> _pumpHome(WidgetTester tester, {double width = 390}) async {
   saveStudioMode(StudioMode.paged);
-  tester.view.physicalSize = const Size(390, 844);
+  tester.view.physicalSize = Size(width, 844);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(const CupertinoApp(home: ChalkboardHome()));
+  // key 随宽度变：同一测试里多次 _pumpHome 时强制重建 State，
+  // 否则粉笔盒的「已展开」状态会沿用，再点一次就变成收起。
+  await tester.pumpWidget(
+      CupertinoApp(key: ValueKey('home-$width'), home: const ChalkboardHome()));
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 700));
 }
@@ -168,6 +171,19 @@ void main() {
       expect(find.text('白50'), findsOneWidget);
       await _openTray(tester);
       expect(_chalkCount(tester), 7);
+    });
+
+    testWidgets('「添加」按钮在 375/390 宽下完整可见', (tester) async {
+      for (final w in <double>[375, 390]) {
+        await _pumpHome(tester, width: w);
+        await _openTray(tester);
+        final tray = tester.getRect(find.byKey(const ValueKey('chalk-tray')));
+        final add = tester.getRect(find.byKey(const Key('chalk-add')));
+        expect(add.left, greaterThanOrEqualTo(tray.left),
+            reason: '宽 $w：「添加」左侧被裁');
+        expect(add.right, lessThanOrEqualTo(tray.right),
+            reason: '宽 $w：「添加」右侧被裁');
+      }
     });
 
     testWidgets('满 12 支时不再显示添加按钮', (tester) async {

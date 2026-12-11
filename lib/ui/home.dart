@@ -2652,8 +2652,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   /// 按需粉笔盒：紧贴工具坞上方浮出，选完自动收起。
   Widget _chalkTrayPopup() {
     return Positioned(
-      left: 16,
-      right: 16,
+      // 边距收窄到 8：390pt 下 7 支 + 「＋」能完整放下（可用 358px ≥ 8×44）。
+      left: 8,
+      right: 8,
       bottom: _safeBottom + 8 + CompactDock.height + 8,
       child: AnimatedSwitcher(
         duration: const Duration(milliseconds: 220),
