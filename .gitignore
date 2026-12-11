@@ -18,10 +18,8 @@ migrate_working_dir/
 *.iws
 .idea/
 
-# The .vscode folder contains launch configuration and tasks you configure in
-# VS Code which you may wish to be included in version control, so this line
-# is commented out by default.
-#.vscode/
+# VS Code 本地配置（launch/tasks 等）不进版本库。
+.vscode/
 
 # Flutter/Dart/Pub related
 **/doc/api/
@@ -48,3 +46,8 @@ app.*.map.json
 .widget_preview/
 outputs/
 test/data/
+
+# 本地工具产物（不进版本库）
+.box-agent/
+.box-agent-scratch/
+devtools_options.yaml
