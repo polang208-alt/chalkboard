@@ -156,7 +156,7 @@ void main() {
       final d = docWith([line(0)]);
       var replaced = 0;
       var removedCalls = 0;
-      d.onStrokesReplaced = (removed, added) {
+      d.onStrokesReplaced = (removed, added, region) {
         replaced++;
         expect(removed, hasLength(1), reason: '被拆掉的原笔');
         expect(added, hasLength(2), reason: '两截保留段');

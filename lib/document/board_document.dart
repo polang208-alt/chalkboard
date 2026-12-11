@@ -91,7 +91,10 @@ class BoardDocument extends ChangeNotifier {
   ///
   /// 实时擦除一帧可能拆好几次；接了这个钩子，引擎一次失效/重建即可，
   /// 不用先 removed 再 restored 跑两遍全量重放。未接时回退到 removed + restored。
-  void Function(List<Stroke> removed, List<Stroke> added)? onStrokesReplaced;
+  /// [region] 是这次真正被擦掉的区域（板擦新走过的线段按命中阈值外扩）：
+  /// 模式2 只失效相交的 chunk，不必按整条笔画的包围盒失效（长斜笔会近乎整板）。
+  void Function(List<Stroke> removed, List<Stroke> added, ui.Rect region)?
+      onStrokesReplaced;
 
   void Function()? onCleared;
 
@@ -663,21 +666,32 @@ class BoardDocument extends ChangeNotifier {
     if (s == null) return;
     final eraser = s.eraser;
     final seg = b == null ? ui.Rect.fromPoints(a, a) : ui.Rect.fromPoints(a, b);
-    final candidates =
-        strokesIn(seg.inflate(eraser.style.size / 2 + _eraseQueryPad));
-    if (candidates.isEmpty) return;
-    candidates.sort((x, y) => strokes.indexOf(x).compareTo(strokes.indexOf(y)));
+    final candSet =
+        strokesIn(seg.inflate(eraser.style.size / 2 + _eraseQueryPad)).toSet();
+    if (candSet.isEmpty) return;
+    // 单趟按文档序取候选（原来的 sort 在比较器里调 indexOf，是 O(k·log k·n)）。
+    final ordered = <(int, Stroke)>[
+      for (var i = 0; i < strokes.length; i++)
+        if (candSet.contains(strokes[i])) (i, strokes[i]),
+    ];
 
     final removed = <Stroke>[];
     final added = <Stroke>[];
-    for (final target in candidates) {
+    ui.Rect? region;
+    // 前面单元的拆段会让后面候选的下标整体位移（+保留段数 -1）。
+    var shift = 0;
+    for (final (origIndex, target) in ordered) {
       if (identical(target, eraser) || target.style.eraser) continue;
       final thresh = (eraser.style.size + target.style.size) / 2 + 1.5;
-      if (!seg.inflate(thresh).overlaps(strokeBounds(target))) continue;
+      final hitRect = seg.inflate(thresh);
+      if (!hitRect.overlaps(strokeBounds(target))) continue;
       final erased = _erasedFlags(target.points, a, b, thresh);
       if (erased == null) continue;
-      final at = strokes.indexOf(target);
-      if (at < 0) continue;
+      var at = origIndex + shift;
+      if (at < 0 || at >= strokes.length || !identical(strokes[at], target)) {
+        at = strokes.indexOf(target); // 防御：结构被扰动时按对象找回
+        if (at < 0) continue;
+      }
       // 命中之后才建立单元：擦过但没擦到（近失）的手势不占撤销栈、
       // 不留擦除轨迹、不写 journal 事件。
       final unit = s.leaves[target] ?? _adoptEraseUnit(s, target);
@@ -695,12 +709,16 @@ class BoardDocument extends ChangeNotifier {
         }
       }
       unit.parts = _spliced(unit.parts, target, parts);
+      shift += parts.length - 1;
+      // 外扩 4：保留段的新端点（原来在笔画中段、现在是端点）的笔帽也会变
+      final r = hitRect.inflate(4);
+      region = region == null ? r : region.expandToInclude(r);
       removed.add(target);
       added.addAll(parts);
     }
     if (removed.isEmpty) return;
     if (onStrokesReplaced != null) {
-      onStrokesReplaced!(removed, added);
+      onStrokesReplaced!(removed, added, region ?? seg);
     } else {
       // 旧引擎没接新钩子：退回「先 removed 再 restored」的两段式通知。
       onStrokesRemoved?.call(removed);

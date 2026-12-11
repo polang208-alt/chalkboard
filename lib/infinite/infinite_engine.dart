@@ -113,10 +113,12 @@ class InfiniteEngine extends ChangeNotifier {
 
   void _onRestored(List<Stroke> restored) => _invalidateStrokes(restored);
 
-  /// 实时擦除拆段：被拆掉的旧段与新保留段的包围盒都要失效（下一帧懒重建）。
-  void _onReplaced(List<Stroke> removed, List<Stroke> added) {
-    _invalidateStrokes(removed);
-    _invalidateStrokes(added);
+  /// 实时擦除拆段：只失效**真正被擦掉的区域**（板擦新走过的线段）。
+  ///
+  /// 不再按被拆笔画的整条包围盒失效——长斜笔的包围盒近乎整板，
+  /// 2px 的板擦段就会让整片 chunk 重渲染（每帧预算只有 2 块）。
+  void _onReplaced(List<Stroke> removed, List<Stroke> added, ui.Rect region) {
+    cache?.invalidate(region);
   }
 
   /// AI 整理批量移动：旧+新包围盒并集失效。

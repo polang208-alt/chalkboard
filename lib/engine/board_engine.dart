@@ -168,9 +168,9 @@ class BoardEngine extends ChangeNotifier {
   ///
   /// 不直接同步重放：手势期间每个 pointer 事件都会命中，叠起来会把一帧的
   /// 预算吃光；攒到帧末重放一次，反馈只晚一帧，手感不掉帧。
-  void _onReplaced(List<Stroke> removed, List<Stroke> added) {
+  void _onReplaced(List<Stroke> removed, List<Stroke> added, ui.Rect region) {
     if (!useRaster) return;
-    _scheduleRebuild();
+    _scheduleRebuild(); // 模式1 固定视口：整屏重放，region 用不上
   }
 
   void _scheduleRebuild() {
