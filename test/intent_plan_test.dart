@@ -280,4 +280,57 @@ void main() {
       expect(s.contains('局部放大重读'), isTrue);
     });
   });
+
+  group('智能完善（enhance）', () {
+    test('goal 解析与全部动作白名单', () {
+      expect(IntentGoal.parse('enhance'), IntentGoal.enhance);
+      expect(IntentGoal.parse('智能完善'), IntentGoal.enhance);
+
+      final p = parse('{"goal":"enhance","readback":"猫","actions":['
+          '{"type":"write","text":"猫住在房子里","rect":[10,20,100,40]},'
+          '{"type":"draw","category":"cat","rect":[0,0,50,50]},'
+          '{"type":"move","from":[0,0,40,40],"to":[80,80]},'
+          '{"type":"box","around":[1,2,30,40],"label":"重点"},'
+          '{"type":"divide","at":120}]}');
+      expect(p.goal, IntentGoal.enhance);
+      expect(validateIntentPlan(p), isNull, reason: '全部动作都允许');
+    });
+
+    test('空动作合法（板面已经很完善）；其它目标仍拒绝', () {
+      final p = parse('{"goal":"enhance","understanding":"u",'
+          '"note":"已足够完善","actions":[]}');
+      expect(validateIntentPlan(p), isNull);
+
+      final other = parse('{"goal":"write_text","actions":[]}');
+      expect(validateIntentPlan(other), isNotNull);
+    });
+
+    test('readback 必填；板面为空时豁免', () {
+      final p = parse('{"goal":"enhance","actions":['
+          '{"type":"write","text":"x","rect":[10,20,100,40]}]}');
+      expect(validateIntentPlan(p), isNotNull, reason: '板面非空必须 readback');
+      expect(validateIntentPlan(p, boardEmpty: true), isNull);
+    });
+
+    test('系统提示：enhance 段与空板指令；普通请求不带这段', () {
+      final s = intentSystemPrompt(
+        userText: '',
+        categories: const [('cat', '猫')],
+        img: img,
+        enhance: true,
+        emptyDirective: '请直接画一个有意思的场景。',
+      );
+      expect(s, contains('智能完善'));
+      expect(s, contains('enhance'));
+      expect(s, contains('请直接画一个有意思的场景'));
+      expect(s, contains('readback'));
+
+      final normal = intentSystemPrompt(
+        userText: '画只猫',
+        categories: const [('cat', '猫')],
+        img: img,
+      );
+      expect(normal, isNot(contains('本次是「智能完善」')));
+    });
+  });
 }

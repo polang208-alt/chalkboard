@@ -67,6 +67,19 @@ enum IntentGoal {
       },
       needsReadback: true),
 
+  /// 智能完善（长按 AI）：模型自己判断该做什么，允许全部动作；必须读清板面。
+  enhance('智能完善',
+      allowed: {
+        IntentKind.write,
+        IntentKind.draw,
+        IntentKind.move,
+        IntentKind.box,
+        IntentKind.underline,
+        IntentKind.arrow,
+        IntentKind.divide,
+      },
+      needsReadback: true),
+
   /// 没看懂/信息不足：不落笔，反问一句。
   unclear('没看懂', allowed: const {});
 
@@ -95,6 +108,7 @@ enum IntentGoal {
       'reorganize' || '整理' || '整理布局' => IntentGoal.reorganize,
       'correct' || '纠错' || '改错' => IntentGoal.correct,
       'unclear' || '没看懂' || 'clarify' => IntentGoal.unclear,
+      'enhance' || '智能完善' || '完善' => IntentGoal.enhance,
       _ => null,
     };
   }
@@ -230,7 +244,7 @@ class IntentPlan {
 /// 1. goal 与 actions 的类型必须对得上（说「续写」却给 draw → 拒）；
 /// 2. 需要读板的目标必须带 readback（没读清就不许编）；
 /// 3. unclear 不许带动作（该反问而不是乱画）。
-String? validateIntentPlan(IntentPlan plan) {
+String? validateIntentPlan(IntentPlan plan, {bool boardEmpty = false}) {
   if (plan.goal == IntentGoal.unclear) {
     if (plan.actions.isNotEmpty) {
       return '模型说没看懂，却仍给了动作';
@@ -238,6 +252,8 @@ String? validateIntentPlan(IntentPlan plan) {
     return null;
   }
   if (plan.actions.isEmpty) {
+    // 智能完善允许「什么都不做」：板面已经很完善时，模型只给说明即可。
+    if (plan.goal == IntentGoal.enhance) return null;
     return '模型没有给出任何动作';
   }
   for (final a in plan.actions) {
@@ -246,6 +262,7 @@ String? validateIntentPlan(IntentPlan plan) {
     }
   }
   if (plan.goal.needsReadback &&
+      !boardEmpty &&
       (plan.readback == null || plan.readback!.trim().isEmpty)) {
     return '「${plan.goal.label}」需要先读清板上的内容，模型没给出读到的内容';
   }
@@ -547,6 +564,8 @@ String intentSystemPrompt({
   CapturedBoard? img,
   ui.Rect? bounds,
   bool zoom = false,
+  bool enhance = false,
+  String? emptyDirective,
 }) {
   final coord = img != null
       ? '随附图片是用户当前黑板的${zoom ? '局部放大' : ''}截图，'
@@ -561,8 +580,39 @@ String intentSystemPrompt({
       ? '\n**这是局部放大重读**：附图只包含用户指的那一块，请重新仔细读一遍，'
           '然后给出修订后的完整 JSON（不要只说"看清楚了"）。\n'
       : '';
-  return '你是智能黑板上的 AI 执笔者。用户正在黑板上写写画画，现在对你说：'
-      '「$userText」。$coord$zoomNote\n'
+  final opening = enhance
+      ? '你是智能黑板上的 AI 执笔者。用户**长按了 AI 按钮、没有说话**，'
+          '意思是「让黑板上的想法变得更完整、更清晰、更容易理解」。'
+      : '你是智能黑板上的 AI 执笔者。用户正在黑板上写写画画，现在对你说：'
+          '「$userText」。';
+  final enhanceNote = enhance
+      ? '\n**本次是「智能完善」**：goal 必须固定输出 "enhance"，不要输出别的 goal。'
+          '你自己判断当前黑板最需要什么，并直接动手——'
+          '可以同时给出多个动作（写字、画物体、移动、框选、下划线、箭头、分隔线）。\n'
+          '判断参考（不是硬规则）：\n'
+          '· 只有零散关键词 → 补充相关内容、建立联系\n'
+          '· 文字零散 → 梳理逻辑、调整结构\n'
+          '· 文字 + 图形 → 结合两者优化整体表达\n'
+          '· 流程/结构不完整 → 补全缺失步骤与连接\n'
+          '· 结构已完整 → 优化布局与可读性\n'
+          '· 草图粗糙 → 补充细节\n'
+          '· 已经很完善 → 可以不给动作（actions 为空），在 note 里说明原因\n'
+          '${emptyDirective != null ? '· 板面是空的：$emptyDirective\n' : ''}'
+          '只要板面不是空的，就必须先在 readback 里原文转写你读到的内容；'
+          '板面为空时 readback 可以省略。\n'
+      : '';
+  final example = enhance
+      ? '{"goal":"enhance","readback":"关键词：猫、房子","targets":[],'
+          '"understanding":"板上是零散关键词，补充成一组有联系的内容",'
+          '"actions":[{"type":"write","text":"猫住在房子里","rect":[40,60,320,90]},'
+          '{"type":"draw","category":"cat","rect":[60,180,180,180]}],'
+          '"note":"补了一句联系并画了只猫","warnings":[]}\n'
+      : '{"goal":"continue_work","readback":"10^{22} + 3^4",'
+          '"targets":[{"rect":[20,30,300,120]}],'
+          '"understanding":"续写这道幂运算","actions":['
+          '{"type":"write","text":"= \$10^{22}+81\$","rect":[340,30,300,120]}],'
+          '"note":"写出下一步","warnings":[]}\n';
+  return '$opening$coord$zoomNote$enhanceNote\n'
       '你要**接过画笔**帮用户完成这件事，但只输出【语义动作 JSON】——'
       '实际笔画与几何全部由应用在本地执行（文字用真实笔顺字形，物体用真实手绘笔顺）。\n'
       'goal 只能是：draw_object（画物体｜只能 draw）、write_text（写文字｜只能 write）、'
@@ -571,7 +621,8 @@ String intentSystemPrompt({
       'emphasize（强调｜box/underline/arrow）、'
       'reorganize（整理｜move/divide+装饰）、'
       'correct（纠错｜write+装饰，必须 readback）、'
-      'unclear（读不清板面｜actions 必须为空，用 question 反问）。\n'
+      'unclear（读不清板面｜actions 必须为空，用 question 反问）、'
+      'enhance（智能完善｜全部动作可用，必须 readback）。\n'
       '动作：write{text,rect}、draw{category,rect}、move{from,to}、box{around,label}、'
       'underline{around}、arrow{from,to}、divide{at}；rect=[x,y,宽,高]。\n'
       '可画物体（只能用这些英文名）：$catalog\n'
@@ -593,10 +644,6 @@ String intentSystemPrompt({
       '落笔区域避开已有内容、不超出截图范围；读不清才反问，否则选最可能的理解'
       '并在 understanding 里写明假设直接画。\n'
       '示例（照这个形状输出）：\n'
-      '{"goal":"continue_work","readback":"10^{22} + 3^4",'
-      '"targets":[{"rect":[20,30,300,120]}],'
-      '"understanding":"续写这道幂运算","actions":['
-      '{"type":"write","text":"= \$10^{22}+81\$","rect":[340,30,300,120]}],'
-      '"note":"写出下一步","warnings":[]}\n'
+      '$example'
       '现在只输出这个 JSON 对象本身：不要 markdown 围栏、不要解释、不要任何前后缀。';
 }

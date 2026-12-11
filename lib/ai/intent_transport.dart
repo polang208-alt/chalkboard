@@ -34,6 +34,12 @@ class IntentRequest {
   /// 用于「模型只给推理」时自动关掉思考重试一次。
   final ThinkingMode? thinkingOverride;
 
+  /// 智能完善（长按 AI）：没有用户话，模型自行判断目标。
+  final bool enhance;
+
+  /// 空板随机发挥时注入的指令（场景绘画 / 文字+配图）。
+  final String? emptyDirective;
+
   const IntentRequest({
     required this.userText,
     required this.categories,
@@ -44,6 +50,8 @@ class IntentRequest {
     this.board,
     this.repair = false,
     this.thinkingOverride,
+    this.enhance = false,
+    this.emptyDirective,
   });
 
   IntentRequest copyWith({bool? repair, ThinkingMode? thinkingOverride}) =>
@@ -57,6 +65,8 @@ class IntentRequest {
         board: board,
         repair: repair ?? this.repair,
         thinkingOverride: thinkingOverride ?? this.thinkingOverride,
+        enhance: enhance,
+        emptyDirective: emptyDirective,
       );
 }
 
@@ -218,7 +228,10 @@ Map<String, dynamic> buildIntentBody(
 }) {
   final img = request.image;
   final userText = StringBuffer()
-    ..writeln('用户的话：${request.userText}')
+    ..writeln(request.enhance
+        ? '用户长按了 AI 按钮（没有说话）：请按「智能完善」处理当前黑板。'
+            '${request.emptyDirective != null ? '\n${request.emptyDirective}' : ''}'
+        : '用户的话：${request.userText}')
     ..writeln(img != null
         ? (request.zoom
             ? '附图是你上一轮指出的区域的**局部放大**，请重新读并修订。'
@@ -262,6 +275,8 @@ Map<String, dynamic> buildIntentBody(
           img: img,
           bounds: request.bounds,
           zoom: request.zoom,
+          enhance: request.enhance,
+          emptyDirective: request.emptyDirective,
         ),
       },
       {'role': 'user', 'content': userContent},

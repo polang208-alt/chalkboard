@@ -271,4 +271,35 @@ void main() {
     expect(
         const AiConfig(endpoint: '', apiKey: '', model: '').isUsable, isFalse);
   });
+
+  test('智能完善：请求体带长按说明与空板指令，系统提示进 enhance 段', () {
+    const enhanceReq = IntentRequest(
+      userText: '',
+      categories: [('cat', '猫')],
+      enhance: true,
+      emptyDirective: '请写一小段文字，并配一张图。',
+    );
+    final body = buildIntentBody(cfg, enhanceReq);
+    final messages = (body['messages'] as List).cast<Map<String, dynamic>>();
+    final system = messages.first['content'] as String;
+    final user = messages.last['content'] as String;
+
+    expect(system, contains('智能完善'));
+    expect(user, contains('长按'));
+    expect(user, contains('请写一小段文字，并配一张图'));
+    expect(user, isNot(contains('用户的话：')));
+  });
+
+  test('copyWith 保留 enhance 与空板指令', () {
+    const r = IntentRequest(
+      userText: '',
+      categories: [],
+      enhance: true,
+      emptyDirective: 'd',
+    );
+    final c = r.copyWith(repair: true);
+    expect(c.enhance, isTrue);
+    expect(c.emptyDirective, 'd');
+    expect(c.repair, isTrue);
+  });
 }
