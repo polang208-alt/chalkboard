@@ -861,6 +861,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   }
 
   void _beginStroke(PointerEvent e) {
+    _doodleReplaceable = false; // 用户一落笔，涂鸦就不再是「最后一步」
     _strokePtr = e.pointer;
     _engines[_page].beginStroke(
       e.position,
@@ -871,7 +872,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   }
 
   void _onDown(PointerDownEvent e) {
-    _doodleReplaceable = false; // 用户一落笔，涂鸦就不再是「最后一步」
     _pointers[e.pointer] = _PtrTrack(e.kind, e.position, e.position);
 
     if (e.kind == PointerDeviceKind.mouse) {
@@ -1036,6 +1036,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   /// 清板是破坏性操作（撤销栈随 clear 一起清空）：HIG 要求确认。
   void _clear() {
     if (!mounted) return;
+    _doodleReplaceable = false;
     if (_mode == StudioMode.paged) {
       if (_engines.isEmpty) return;
       final i = _page.clamp(0, _engines.length - 1);
