@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/painting.dart' show Color;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chalkboard_mvp/ai/ai_storage.dart' as kv;
+import 'package:chalkboard_mvp/engine/stroke.dart';
 import 'package:chalkboard_mvp/ui/chalk_presets.dart';
 import 'package:chalkboard_mvp/ui/chalk_theme.dart';
 
@@ -151,6 +152,61 @@ void main() {
       final blank = ChalkPreset.fromJson(
           <String, dynamic>{'color': 0xFFFFFFFF, 'grade': 5, 'note': '  '});
       expect(blank!.note, isNull);
+    });
+  });
+
+  group('笔刷', () {
+    test('默认经典粉笔；落笔风格带上笔刷', () {
+      const p = ChalkPreset(color: ChalkColors.cream, grade: 50);
+      expect(p.brush, BrushKind.chalk);
+      expect(p.style.brush, BrushKind.chalk);
+      expect(p.toJson().containsKey('brush'), isFalse,
+          reason: '默认笔刷不落盘，旧文件体积不变');
+    });
+
+    test('粉笔感往返；未知值与缺字段 → 经典粉笔', () {
+      const p = ChalkPreset(
+          color: ChalkColors.yellow, grade: 40, brush: BrushKind.chalkDry);
+      expect(p.style.brush, BrushKind.chalkDry);
+      final j = jsonDecode(jsonEncode(p.toJson())) as Map<String, dynamic>;
+      expect(j['brush'], 'chalk_dry');
+      expect(ChalkPreset.fromJson(j)!.brush, BrushKind.chalkDry);
+
+      expect(
+        ChalkPreset.fromJson(
+            <String, dynamic>{'color': 0xFFFFFFFF, 'grade': 50})!.brush,
+        BrushKind.chalk,
+        reason: '旧 v2 数据没有 brush 字段',
+      );
+      expect(
+        ChalkPreset.fromJson(<String, dynamic>{
+          'color': 0xFFFFFFFF,
+          'grade': 50,
+          'brush': 'pencil',
+        })!.brush,
+        BrushKind.chalk,
+        reason: '未知值兜底',
+      );
+    });
+
+    test('copyWith / sanitize 保留笔刷', () {
+      const p = ChalkPreset(
+          color: ChalkColors.blue, grade: 40, brush: BrushKind.chalkDry);
+      expect(p.copyWith(grade: 60).brush, BrushKind.chalkDry);
+      expect(p.copyWith(brush: BrushKind.chalk).brush, BrushKind.chalk);
+      expect(sanitizeChalkPresets(<ChalkPreset>[p]).single.brush,
+          BrushKind.chalkDry);
+    });
+
+    test('存取往返：粉笔感落盘后读回仍是粉笔感', () {
+      saveChalkPresets(const <ChalkPreset>[
+        ChalkPreset(color: ChalkColors.cream, grade: 50),
+        ChalkPreset(
+            color: ChalkColors.blue, grade: 40, brush: BrushKind.chalkDry),
+      ]);
+      final back = loadChalkPresets();
+      expect(back[0].brush, BrushKind.chalk);
+      expect(back[1].brush, BrushKind.chalkDry);
     });
   });
 

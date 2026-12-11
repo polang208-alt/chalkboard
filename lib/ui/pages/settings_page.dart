@@ -3,11 +3,13 @@ import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../../ai/ai_config.dart';
 import '../../app_version.dart';
+import '../../engine/stroke.dart' show BrushKind;
 import '../../trace/trace_mode.dart';
 import '../../trace/ocr_language.dart';
 import 'stroke_preview.dart';
 import '../../trace/endpoints.dart';
 import '../../ai/http_ai_transport.dart';
+import '../brush_settings.dart';
 import '../chalk_theme.dart';
 
 /// 设置页（iOS 风格）：Cupertino 大标题导航 + 分组卡片 + Cupertino 表单控件。
@@ -28,6 +30,7 @@ class _SettingsPageState extends State<SettingsPage> {
   TraceMode _traceMode = TraceMode.lineArt;
   OcrLanguage _ocrLanguage = OcrLanguage.general;
   double _strokeScale = 1.0;
+  BrushKind _machineBrush = BrushKind.chalk;
   bool _obscure = true;
   bool _testing = false;
   String? _testResult;
@@ -41,6 +44,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _traceMode = loadTraceMode();
     _ocrLanguage = loadOcrLanguage();
     _strokeScale = loadStrokeScale();
+    _machineBrush = loadMachineBrush();
     _endpoint = TextEditingController(text: _saved?.endpoint ?? '');
     _apiKey = TextEditingController(text: _saved?.apiKey ?? '');
     _model = TextEditingController(text: _saved?.model ?? '');
@@ -198,6 +202,14 @@ class _SettingsPageState extends State<SettingsPage> {
                                     color: Color(0xFFDCE2D2), fontSize: 13)),
                           ),
                         ]),
+                        const SizedBox(height: 18),
+                        _section('AI 与描摹的笔刷'),
+                        _info(
+                          'AI 落笔、照片描摹、涂鸦导入的笔画用哪种笔刷渲染。只影响新写的'
+                          '笔画；手写粉笔在粉笔盒里长按某支粉笔单独设置。',
+                        ),
+                        const SizedBox(height: 10),
+                        _machineBrushSegment(),
                         const SizedBox(height: 18),
                         _section('描摹服务（可选自定义）'),
                         _info(
@@ -543,12 +555,41 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Widget _modeButton(String label, bool active, VoidCallback onTap) {
+  Widget _machineBrushSegment() {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: const Color(0xFF18281F),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          for (final b in BrushKind.values)
+            Expanded(
+              child: _modeButton(
+                b.label,
+                _machineBrush == b,
+                () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _machineBrush = b);
+                  saveMachineBrush(b);
+                },
+                key: ValueKey('machine-brush-${b.id}'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _modeButton(String label, bool active, VoidCallback onTap,
+      {Key? key}) {
     return Semantics(
       button: true,
       selected: active,
       label: label,
       child: GestureDetector(
+        key: key,
         behavior: HitTestBehavior.opaque,
         onTap: active ? null : onTap,
         child: Container(

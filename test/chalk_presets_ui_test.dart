@@ -96,6 +96,28 @@ void main() {
       expect((_stored()[1] as Map)['note'], '标题笔');
     });
 
+    testWidgets('编辑器里选「粉笔感」并保存 → 落盘 brush 字段，名字不变',
+        (tester) async {
+      await _pumpHome(tester);
+      await _openTray(tester);
+      await tester.longPress(find.byKey(const ValueKey('chalk-1')));
+      await tester.pumpAndSettle();
+
+      final dry = find.byKey(const ValueKey('chalk-brush-chalk_dry'));
+      await tester.ensureVisible(dry);
+      await tester.pumpAndSettle();
+      await tester.tap(dry);
+      await tester.pump();
+      final save = find.byKey(const Key('chalk-save'));
+      await tester.ensureVisible(save);
+      await tester.pumpAndSettle();
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+
+      expect((_stored()[1] as Map)['brush'], 'chalk_dry');
+      expect(find.text('白50'), findsOneWidget, reason: '笔刷不进推导名');
+    });
+
     testWidgets('新增一支：粉笔盒变 8 支并落盘', (tester) async {
       await _pumpHome(tester);
       await _openTray(tester);

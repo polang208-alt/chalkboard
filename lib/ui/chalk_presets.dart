@@ -172,7 +172,7 @@ List<String> chalkShortLabels(List<ChalkPreset> presets) {
 
 // ---------------- 预设模型 ----------------
 
-/// 一支粉笔预设：颜色 × 粗细档位（× 可选备注名）。
+/// 一支粉笔预设：颜色 × 粗细档位 × 笔刷（× 可选备注名）。
 ///
 /// 名字**不存储**：默认按规则推导（见 [chalkName]），所以改颜色/改粗细后
 /// 名字必然跟着变，不会出现「白 · 中」配着别的颜色这种事。
@@ -187,13 +187,22 @@ class ChalkPreset {
   /// 用户备注名；null = 用推导名。
   final String? note;
 
-  const ChalkPreset({required this.color, required this.grade, this.note});
+  /// 这一支用的笔刷渲染器（旧数据缺省 = 经典粉笔）。
+  final BrushKind brush;
+
+  const ChalkPreset({
+    required this.color,
+    required this.grade,
+    this.note,
+    this.brush = BrushKind.chalk,
+  });
 
   /// 画布单位下的笔宽（由档位推导）。
   double get size => chalkSizeForGrade(grade);
 
   /// 落笔风格（与画布上的 StrokeRenderer 同一口径）。
-  StrokeStyle get style => StrokeStyle(color: color, size: size);
+  StrokeStyle get style =>
+      StrokeStyle(color: color, size: size, brush: brush);
 
   /// 工具坞 / 无障碍里的全名。
   String get name => note ?? chalkName(color, grade);
@@ -206,17 +215,20 @@ class ChalkPreset {
       .toUpperCase()
       .padLeft(6, '0');
 
-  ChalkPreset copyWith({Color? color, int? grade, String? note}) =>
+  ChalkPreset copyWith(
+          {Color? color, int? grade, String? note, BrushKind? brush}) =>
       ChalkPreset(
         color: color ?? this.color,
         grade: grade ?? this.grade,
         note: note ?? this.note,
+        brush: brush ?? this.brush,
       );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'color': color.toARGB32(),
         'grade': grade,
         if (note != null) 'note': note,
+        if (brush != BrushKind.chalk) 'brush': brush.id,
       };
 
   /// v2 解析：字段缺失/类型不对/档位非有限值 → null（调用方跳过这一条）。
@@ -230,6 +242,8 @@ class ChalkPreset {
       color: Color(0xFF000000 | (c & 0xFFFFFF)), // 粉笔不透明：丢掉 alpha
       grade: normalizeChalkGrade(g),
       note: normalizeChalkNote(n is String ? n : null),
+      // 旧 v2 数据没有 brush 字段 → 经典粉笔；未知值同样兜底。
+      brush: BrushKind.fromId(raw['brush']),
     );
   }
 }
@@ -426,6 +440,7 @@ List<ChalkPreset> sanitizeChalkPresets(List<ChalkPreset> input) {
       color: opaqueChalk(p.color),
       grade: normalizeChalkGrade(p.grade),
       note: normalizeChalkNote(p.note),
+      brush: p.brush,
     ));
   }
   return out;

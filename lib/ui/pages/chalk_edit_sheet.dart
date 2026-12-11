@@ -50,6 +50,7 @@ class ChalkEditSheet extends StatefulWidget {
 class _ChalkEditSheetState extends State<ChalkEditSheet> {
   late Color _color = opaqueChalk(widget.initial.color);
   late int _grade = normalizeChalkGrade(widget.initial.grade);
+  late BrushKind _brush = widget.initial.brush;
   late final TextEditingController _note =
       TextEditingController(text: widget.initial.note ?? '');
 
@@ -76,6 +77,7 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
         color: _color,
         grade: _grade,
         note: normalizeChalkNote(_note.text),
+        brush: _brush,
       );
 
   /// 色板点选：整体换色，并把三滑条同步到新颜色。
@@ -151,134 +153,151 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
             ],
           ),
           padding: EdgeInsets.fromLTRB(24, 10, 24, 18 + bottom),
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Center(
-                  child: Container(
-                    width: 32,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: const Color(0x9980917A),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                SizedBox(
-                  height: 44,
-                  child: Row(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Expanded(
-                        child: Text(
-                          widget.isNew ? '新增粉笔' : '编辑粉笔',
-                          style: const TextStyle(
-                              color: ChalkColors.cream,
-                              fontSize: 17,
-                              fontWeight: FontWeight.w600),
+                      Center(
+                        child: Container(
+                          width: 32,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: const Color(0x9980917A),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
                         ),
                       ),
-                      _closeButton(),
+                      const SizedBox(height: 6),
+                      SizedBox(
+                        height: 44,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                widget.isNew ? '新增粉笔' : '编辑粉笔',
+                                style: const TextStyle(
+                                    color: ChalkColors.cream,
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                            _closeButton(),
+                          ],
+                        ),
+                      ),
+                      // 名字实时联动：改色/改档位这里立刻变
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              draft.name,
+                              key: const Key('chalk-derived-name'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  color: ChalkColors.cream,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                          Text(
+                            draft.note == null ? '推导名' : '备注名',
+                            style: const TextStyle(
+                                color: ChalkColors.muted, fontSize: 12),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      _preview(draft),
+                      const SizedBox(height: 14),
+                      _sectionLabel('粉笔色'),
+                      const SizedBox(height: 6),
+                      _swatches(),
+                      const SizedBox(height: 10),
+                      _sliderRow(
+                        label: '色相',
+                        value: _hue,
+                        min: 0,
+                        max: 360,
+                        display: _hue.round().toString(),
+                        onChanged: (v) => _setHsl(hue: v),
+                      ),
+                      _sliderRow(
+                        label: '饱和度',
+                        value: _sat,
+                        min: 0,
+                        max: 1,
+                        display: '${(_sat * 100).round()}%',
+                        onChanged: (v) => _setHsl(saturation: v),
+                      ),
+                      _sliderRow(
+                        label: '明度',
+                        value: _light,
+                        min: 0,
+                        max: 1,
+                        display: '${(_light * 100).round()}%',
+                        onChanged: (v) => _setHsl(lightness: v),
+                      ),
+                      const SizedBox(height: 6),
+                      _sectionLabel('粗细档位'),
+                      _sliderRow(
+                        label: '档位',
+                        value: _grade.toDouble(),
+                        min: kChalkGradeMin.toDouble(),
+                        max: kChalkGradeMax.toDouble(),
+                        divisions: (kChalkGradeMax - kChalkGradeMin) ~/ kChalkGradeStep,
+                        display: chalkSizeText(draft),
+                        valueWidth: 132,
+                        onChanged: (v) => _setGrade(normalizeChalkGrade(v)),
+                      ),
+                      const SizedBox(height: 6),
+                      _sectionLabel('笔刷'),
+                      const SizedBox(height: 6),
+                      _brushPicker(),
+                      const SizedBox(height: 4),
+                      const Text(
+                        '经典粉笔 = 原有观感；粉笔感 = 边缘毛糙、有石板孔隙、轻重有浓淡。',
+                        style: TextStyle(
+                            color: Color(0xFF8FA08A), fontSize: 11.5, height: 1.5),
+                      ),
+                      const SizedBox(height: 6),
+                      _sectionLabel('备注名（可选）'),
+                      const SizedBox(height: 6),
+                      CupertinoTextField(
+                        key: const Key('chalk-note-input'),
+                        controller: _note,
+                        maxLength: kChalkNoteMax,
+                        placeholder: '留空则用推导名（色系+深浅+档位）',
+                        style:
+                            const TextStyle(color: ChalkColors.cream, fontSize: 15),
+                        cursorColor: ChalkColors.yellow,
+                        padding:
+                            const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1E3025),
+                          borderRadius: BorderRadius.circular(9),
+                          border: Border.all(color: const Color(0x33F6F1E4)),
+                        ),
+                        onChanged: (_) => setState(_disarm),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        '档位 5~100、步长 5；数值越大越粗。推导名会随颜色和档位自动变化。',
+                        style: TextStyle(
+                            color: Color(0xFF8FA08A), fontSize: 11.5, height: 1.5),
+                      ),
+                      const SizedBox(height: 14),
                     ],
                   ),
                 ),
-                // 名字实时联动：改色/改档位这里立刻变
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        draft.name,
-                        key: const Key('chalk-derived-name'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            color: ChalkColors.cream,
-                            fontSize: 20,
-                            fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                    Text(
-                      draft.note == null ? '推导名' : '备注名',
-                      style: const TextStyle(
-                          color: ChalkColors.muted, fontSize: 12),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                _preview(draft),
-                const SizedBox(height: 14),
-                _sectionLabel('粉笔色'),
-                const SizedBox(height: 6),
-                _swatches(),
-                const SizedBox(height: 10),
-                _sliderRow(
-                  label: '色相',
-                  value: _hue,
-                  min: 0,
-                  max: 360,
-                  display: _hue.round().toString(),
-                  onChanged: (v) => _setHsl(hue: v),
-                ),
-                _sliderRow(
-                  label: '饱和度',
-                  value: _sat,
-                  min: 0,
-                  max: 1,
-                  display: '${(_sat * 100).round()}%',
-                  onChanged: (v) => _setHsl(saturation: v),
-                ),
-                _sliderRow(
-                  label: '明度',
-                  value: _light,
-                  min: 0,
-                  max: 1,
-                  display: '${(_light * 100).round()}%',
-                  onChanged: (v) => _setHsl(lightness: v),
-                ),
-                const SizedBox(height: 6),
-                _sectionLabel('粗细档位'),
-                _sliderRow(
-                  label: '档位',
-                  value: _grade.toDouble(),
-                  min: kChalkGradeMin.toDouble(),
-                  max: kChalkGradeMax.toDouble(),
-                  divisions: (kChalkGradeMax - kChalkGradeMin) ~/ kChalkGradeStep,
-                  display: chalkSizeText(draft),
-                  valueWidth: 132,
-                  onChanged: (v) => _setGrade(normalizeChalkGrade(v)),
-                ),
-                const SizedBox(height: 6),
-                _sectionLabel('备注名（可选）'),
-                const SizedBox(height: 6),
-                CupertinoTextField(
-                  key: const Key('chalk-note-input'),
-                  controller: _note,
-                  maxLength: kChalkNoteMax,
-                  placeholder: '留空则用推导名（色系+深浅+档位）',
-                  style:
-                      const TextStyle(color: ChalkColors.cream, fontSize: 15),
-                  cursorColor: ChalkColors.yellow,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF1E3025),
-                    borderRadius: BorderRadius.circular(9),
-                    border: Border.all(color: const Color(0x33F6F1E4)),
-                  ),
-                  onChanged: (_) => setState(_disarm),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  '档位 5~100、步长 5；数值越大越粗。推导名会随颜色和档位自动变化。',
-                  style: TextStyle(
-                      color: Color(0xFF8FA08A), fontSize: 11.5, height: 1.5),
-                ),
-                const SizedBox(height: 14),
-                _actions(),
-              ],
-            ),
+              ),
+              _actions(),
+            ],
           ),
         ),
       ),
@@ -361,6 +380,60 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
             ),
           ),
       ],
+    );
+  }
+
+  /// 笔刷选择：这一支粉笔用哪种渲染器（预览立即跟着变）。
+  Widget _brushPicker() {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: const Color(0xFF18281F),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          for (final b in BrushKind.values)
+            Expanded(
+              child: Semantics(
+                button: true,
+                selected: _brush == b,
+                label: b.label,
+                child: GestureDetector(
+                  key: ValueKey('chalk-brush-${b.id}'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _brush == b
+                      ? null
+                      : () => setState(() {
+                            _brush = b;
+                            _disarm();
+                          }),
+                  child: Container(
+                    height: 44,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: _brush == b
+                          ? const Color(0xFF4C5F4C)
+                          : const Color(0x00000000),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      b.label,
+                      style: TextStyle(
+                        color: _brush == b
+                            ? ChalkColors.cream
+                            : const Color(0xFFA9B99F),
+                        fontSize: 15,
+                        fontWeight:
+                            _brush == b ? FontWeight.w600 : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -569,5 +642,6 @@ class _ChalkTryPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _ChalkTryPainter oldDelegate) =>
       oldDelegate.preset.color != preset.color ||
-      oldDelegate.preset.grade != preset.grade;
+      oldDelegate.preset.grade != preset.grade ||
+      oldDelegate.preset.brush != preset.brush;
 }
