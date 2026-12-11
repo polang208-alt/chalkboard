@@ -28,6 +28,7 @@ class BoardCodec {
         'e': s.style.eraser,
         't': q3(s.style.thinning),
         's': q3(s.style.streamline),
+        if (s.style.brush != BrushKind.chalk) 'b': s.style.brush.id,
         'p': s.simulatedPressure,
         'a': s.author.name,
         'pts': <double>[
@@ -58,6 +59,8 @@ class BoardCodec {
         eraser: j['e'] == true,
         thinning: (j['t'] as num?)?.toDouble() ?? 0.65,
         streamline: (j['s'] as num?)?.toDouble() ?? 0.5,
+        // 缺字段 / 未知值 → 经典粉笔（旧数据口径）
+        brush: BrushKind.fromId(j['b']),
       ),
       points,
       j['p'] != false, // 防御默认：老数据缺字段按"模拟压力"处理

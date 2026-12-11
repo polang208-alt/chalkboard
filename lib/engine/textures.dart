@@ -8,6 +8,8 @@ class ChalkTextures {
   static final Map<int, ui.Image> _speckles = {};
   static final Map<int, ui.ImageShader> _shaders = {};
   static ui.Image? _bgNoise;
+  static ui.Image? _tooth;
+  static ui.ImageShader? _toothShader;
 
   static ui.Image speckleFor(ui.Color color) {
     final argb = color.toARGB32();
@@ -71,5 +73,100 @@ class ChalkTextures {
     }
     _bgNoise = rec.endRecording().toImageSync(128, 128);
     return _bgNoise!;
+  }
+
+  /// 石板孔隙贴图（粉笔感笔刷用）：白 + 变化的 alpha，128x128 无缝。
+  ///
+  /// 与 [speckleFor] 的区别：那张是「在实色上叠颗粒」，这张是
+  /// 「用孔隙本身当填充」——配合 `ColorFilter.mode(color, srcIn)` 着色后，
+  /// 笔画大部分区域接近实色，留出细碎空隙（干介质擦过粗糙石板的感觉）。
+  /// 贴图与颜色无关（着色在画的时候做），所以全局只有一份。
+  static ui.Image tooth() {
+    final cached = _tooth;
+    if (cached != null) return cached;
+    const size = 128;
+    final rec = ui.PictureRecorder();
+    final c = ui.Canvas(rec);
+    final rand = math.Random(20261211);
+
+    // 底：半透明一层，让孔隙处是「淡」而不是「黑」。
+    c.drawRect(
+      ui.Rect.fromLTWH(0, 0, size.toDouble(), size.toDouble()),
+      ui.Paint()..color = const ui.Color(0x80FFFFFF),
+    );
+
+    // 环面包裹：越过边界的点在对侧再画一次，保证无缝平铺。
+    void dot(double x, double y, double radius, int alpha) {
+      final paint = ui.Paint()
+        ..color = ui.Color.fromARGB(alpha, 255, 255, 255);
+      for (final ox in const <double>[-128.0, 0.0, 128.0]) {
+        for (final oy in const <double>[-128.0, 0.0, 128.0]) {
+          final px = x + ox;
+          final py = y + oy;
+          if (px < -radius ||
+              px > size + radius ||
+              py < -radius ||
+              py > size + radius) {
+            continue;
+          }
+          c.drawCircle(ui.Offset(px, py), radius, paint);
+        }
+      }
+    }
+
+    void fiber(double x, double y, double angle, double len, double width,
+        int alpha) {
+      final dx = math.cos(angle) * len;
+      final dy = math.sin(angle) * len;
+      final paint = ui.Paint()
+        ..color = ui.Color.fromARGB(alpha, 255, 255, 255)
+        ..strokeWidth = width
+        ..strokeCap = ui.StrokeCap.round;
+      for (final ox in const <double>[-128.0, 0.0, 128.0]) {
+        for (final oy in const <double>[-128.0, 0.0, 128.0]) {
+          final px = x + ox;
+          final py = y + oy;
+          if (px < -8 || px > size + 8 || py < -8 || py > size + 8) continue;
+          c.drawLine(ui.Offset(px, py), ui.Offset(px + dx, py + dy), paint);
+        }
+      }
+    }
+
+    // 1) 粗颗粒团：铺满大部分面积
+    for (var i = 0; i < 900; i++) {
+      dot(rand.nextDouble() * size, rand.nextDouble() * size,
+          1.2 + rand.nextDouble() * 1.4, 200 + rand.nextInt(56));
+    }
+    // 2) 短纤维（石板表面的细微划痕）
+    for (var i = 0; i < 1400; i++) {
+      fiber(rand.nextDouble() * size, rand.nextDouble() * size,
+          rand.nextDouble() * math.pi * 2, 2.0 + rand.nextDouble() * 4.5,
+          0.8 + rand.nextDouble() * 0.7, 200 + rand.nextInt(56));
+    }
+    // 3) 齿峰：粉笔粉真正挂住的地方
+    for (var i = 0; i < 2600; i++) {
+      dot(rand.nextDouble() * size, rand.nextDouble() * size,
+          0.6 + rand.nextDouble() * 0.7, 220 + rand.nextInt(36));
+    }
+    // 4) 细点
+    for (var i = 0; i < 600; i++) {
+      dot(rand.nextDouble() * size, rand.nextDouble() * size, 0.5, 255);
+    }
+
+    final img = rec.endRecording().toImageSync(size, size);
+    _tooth = img;
+    return img;
+  }
+
+  /// 孔隙贴图的世界坐标重复 shader（粉笔感笔刷每帧都用，全局一份）。
+  static ui.ImageShader toothShader() {
+    return _toothShader ??= ui.ImageShader(
+      tooth(),
+      ui.TileMode.repeated,
+      ui.TileMode.repeated,
+      Float64List.fromList(
+        [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+      ),
+    );
   }
 }

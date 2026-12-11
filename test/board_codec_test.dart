@@ -31,6 +31,7 @@ List<Stroke> randomStrokes(int count, [int seed = 42]) {
         eraser: eraser,
         thinning: q3gen(r),
         streamline: q3gen(r),
+        brush: BrushKind.values[r.nextInt(BrushKind.values.length)],
       ),
       points,
       r.nextBool(),
@@ -61,6 +62,7 @@ void expectStrokeEq(Stroke a, Stroke b) {
   expect(a.style.eraser, b.style.eraser, reason: '板擦标记');
   expect(a.style.thinning, b.style.thinning, reason: 'thinning');
   expect(a.style.streamline, b.style.streamline, reason: 'streamline');
+  expect(a.style.brush, b.style.brush, reason: '笔刷');
   expect(a.simulatedPressure, b.simulatedPressure, reason: '压感来源');
   expect(a.author, b.author, reason: '作者');
   expect(a.points.length, b.points.length, reason: '点数');
@@ -253,5 +255,50 @@ void main() {
     expect(board['rev'], 0);
     final s = (board['strokes'] as List).single as Map<String, dynamic>;
     expect(s['id'], stroke.id);
+  });
+
+  group('笔刷字段', () {
+    test('经典粉笔不落盘（保持旧文件体积）；粉笔感落盘并往返', () {
+      final classic = Stroke(
+          const StrokeStyle(color: ui.Color(0xFFF6F1E4), size: 7),
+          [const StrokePoint(ui.Offset(1, 2), 0.5)],
+          true);
+      expect(BoardCodec.strokeToJson(classic).containsKey('b'), isFalse);
+
+      final dry = Stroke(
+          const StrokeStyle(
+              color: ui.Color(0xFFF6F1E4), size: 7, brush: BrushKind.chalkDry),
+          [const StrokePoint(ui.Offset(1, 2), 0.5)],
+          true);
+      final j = BoardCodec.strokeToJson(dry);
+      expect(j['b'], 'chalk_dry');
+      expect(BoardCodec.strokeFromJson(j).style.brush, BrushKind.chalkDry);
+    });
+
+    test('旧数据没有 b 字段 → 经典粉笔（历史项目观感不变）', () {
+      final s = BoardCodec.strokeFromJson(const <String, dynamic>{
+        'c': 0xFFF6F1E4,
+        'w': 7.0,
+        'e': false,
+        't': 0.65,
+        's': 0.5,
+        'p': true,
+        'a': 'human',
+        'pts': [1.0, 2.0, 0.5],
+      });
+      expect(s.style.brush, BrushKind.chalk);
+    });
+
+    test('未知 / 坏 b 值 → 经典粉笔（不抛异常）', () {
+      for (final raw in <Object?>[null, 'pencil', 42, <String>['x']]) {
+        final s = BoardCodec.strokeFromJson(<String, dynamic>{
+          'c': 0xFFF6F1E4,
+          'w': 7.0,
+          'b': raw,
+          'pts': [1.0, 2.0, 0.5],
+        });
+        expect(s.style.brush, BrushKind.chalk, reason: 'raw=$raw');
+      }
+    });
   });
 }
