@@ -287,6 +287,9 @@ class ProjectSession {
       } else {
         await repo.appendJournal(
             currentId!, List<JournalEntry>.of(_pendingJournal), rec.meta);
+        // 这些事件已经落进 journal：清空待落盘队列，否则下一次落盘会把它们
+        // 再追加一遍（journal 出现重复行；StrokesReplaced 回放不幂等会多出笔画）。
+        _pendingJournal.clear();
         _journalSaves++;
       }
       _dirty = false;

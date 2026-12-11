@@ -672,14 +672,16 @@ class BoardDocument extends ChangeNotifier {
     final added = <Stroke>[];
     for (final target in candidates) {
       if (identical(target, eraser) || target.style.eraser) continue;
-      final unit = s.leaves[target] ?? _adoptEraseUnit(s, target);
-      if (unit == null) continue;
       final thresh = (eraser.style.size + target.style.size) / 2 + 1.5;
       if (!seg.inflate(thresh).overlaps(strokeBounds(target))) continue;
       final erased = _erasedFlags(target.points, a, b, thresh);
       if (erased == null) continue;
       final at = strokes.indexOf(target);
       if (at < 0) continue;
+      // 命中之后才建立单元：擦过但没擦到（近失）的手势不占撤销栈、
+      // 不留擦除轨迹、不写 journal 事件。
+      final unit = s.leaves[target] ?? _adoptEraseUnit(s, target);
+      if (unit == null) continue;
       final parts = _partsFrom(target.points, erased, target);
       _unregister(target);
       strokes.removeAt(at);

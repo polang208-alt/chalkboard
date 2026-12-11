@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show immutable;
+import 'package:flutter/foundation.dart' show immutable, debugPrint;
 import 'package:flutter/painting.dart' show Color, HSLColor;
 
 import '../ai/ai_storage.dart' as kv;
@@ -43,9 +43,12 @@ int chalkGradeForSize(double size) {
   return snapped.clamp(kChalkGradeMin, kChalkGradeMax);
 }
 
-/// 把任意输入规整成合法档位。
+/// 把任意输入规整成合法档位（非有限值夹到边界，避免 `.round()` 抛异常）。
 int normalizeChalkGrade(num raw) {
-  final snapped = (raw / kChalkGradeStep).round() * kChalkGradeStep;
+  final v = raw.toDouble();
+  if (v.isNaN) return kChalkGradeMin;
+  if (v.isInfinite) return v.isNegative ? kChalkGradeMin : kChalkGradeMax;
+  final snapped = (v / kChalkGradeStep).round() * kChalkGradeStep;
   return snapped.clamp(kChalkGradeMin, kChalkGradeMax);
 }
 
@@ -188,12 +191,12 @@ class ChalkPreset {
         if (note != null) 'note': note,
       };
 
-  /// v2 解析：字段缺失/类型不对 → null（调用方跳过这一条）。
+  /// v2 解析：字段缺失/类型不对/档位非有限值 → null（调用方跳过这一条）。
   static ChalkPreset? fromJson(Object? raw) {
     if (raw is! Map) return null;
     final c = raw['color'];
     final g = raw['grade'];
-    if (c is! int || g is! num) return null;
+    if (c is! int || g is! num || !g.toDouble().isFinite) return null;
     final n = raw['note'];
     return ChalkPreset(
       color: Color(0xFF000000 | (c & 0xFFFFFF)), // 粉笔不透明：丢掉 alpha
@@ -270,8 +273,13 @@ List<ChalkPreset> _parse(
     if (decoded is! List) return const <ChalkPreset>[];
     final out = <ChalkPreset>[];
     for (final item in decoded) {
-      final p = parse(item);
-      if (p != null) out.add(p);
+      // 逐条兜底：一条坏数据只丢它自己，不能把整份预设带走。
+      try {
+        final p = parse(item);
+        if (p != null) out.add(p);
+      } catch (e) {
+        debugPrint('[chalk] 跳过损坏的预设条目: $e');
+      }
       if (out.length >= kChalkPresetMax) break;
     }
     return out;

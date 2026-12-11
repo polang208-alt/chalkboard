@@ -76,7 +76,13 @@ List<Stroke> replayStrokes(
           final removed = u.removedIds.toSet();
           list.removeWhere((s) => removed.contains(s.id));
           final at = u.index.clamp(0, list.length);
-          list.insertAll(at, u.added);
+          // 幂等：journal 里可能含重复行（同一条事件被追加过多次），
+          // 已存在的 id 不再插入，否则重启回放会多出重复笔画。
+          final fresh = <Stroke>[
+            for (final s in u.added)
+              if (!list.any((e) => e.id == s.id)) s,
+          ];
+          list.insertAll(at, fresh);
         }
       case StrokesTransformed(:final points):
         for (final s in list) {

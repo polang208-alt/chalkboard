@@ -184,6 +184,23 @@ void main() {
       expect(restored, hasLength(2));
     });
 
+    test('擦过但没擦到（近失）：不占撤销栈、不留轨迹、不写事件', () {
+      final d = docWith([line(0)]);
+      d.drainEvents();
+
+      // 板擦 24 / 粉笔 8 → 命中阈值 17.5；在 y=30 处横擦：擦不到，
+      // 但会被候选查询（外扩 60）查到——修复前这种手势会白占一次撤销。
+      d.beginStroke(const ui.Offset(0, 30), .5, eraser,
+          simulatedPressure: false);
+      d.extendStroke(const ui.Offset(200, 30), .5);
+      d.endStroke();
+
+      expect(d.strokes, hasLength(1));
+      expect(d.canUndo, isFalse, reason: '近失不压撤销栈');
+      expect(d.eraseTrails, isEmpty, reason: '近失不留擦除轨迹');
+      expect(d.drainEvents(), isEmpty, reason: '近失不写 journal 事件');
+    });
+
     test('整条手势都没擦到：不占撤销栈、不留轨迹、不产生事件', () {
       final d = docWith([line(0)]);
       d.drainEvents();

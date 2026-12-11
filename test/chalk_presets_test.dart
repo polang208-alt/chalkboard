@@ -165,6 +165,22 @@ void main() {
       expect(kv.read(kChalkPresetsKey), isEmpty);
     });
 
+    test('一条坏条目不影响其它条目（非有限档位/抛异常）', () {
+      kv.write(kChalkPresetsKey,
+          '[{"color":4294967295,"grade":50},'
+          '{"color":4294967295,"grade":1e400},'
+          '{"color":4294967295,"grade":60}]');
+      final loaded = loadChalkPresets();
+      expect(loaded, hasLength(2), reason: '只丢坏的那一条');
+      expect(loaded.map((p) => p.grade).toList(), <int>[50, 60]);
+    });
+
+    test('非有限档位规整不抛异常', () {
+      expect(normalizeChalkGrade(double.infinity), kChalkGradeMax);
+      expect(normalizeChalkGrade(double.negativeInfinity), kChalkGradeMin);
+      expect(normalizeChalkGrade(double.nan), kChalkGradeMin);
+    });
+
     test('v1 迁移：size→档位、自动名丢弃、用户备注保留，并写回 v2', () {
       kv.write(
         kChalkPresetsKeyV1,

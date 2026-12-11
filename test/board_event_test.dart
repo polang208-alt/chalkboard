@@ -68,6 +68,22 @@ void main() {
         d.strokes.map((s) => s.id).toList());
   });
 
+  test('替换事件重复回放不产生重复笔画（journal 重复行兜底）', () {
+    final a = line(0);
+    final d = BoardDocument()..restoreStrokes([a]);
+    d.drainEvents();
+    d.beginStroke(const ui.Offset(50, -50), .5, eraser, simulatedPressure: false);
+    d.extendStroke(const ui.Offset(50, 0), .5);
+    d.extendStroke(const ui.Offset(50, 50), .5);
+    d.endStroke();
+    final events = d.drainEvents();
+
+    final once = replayStrokes([a], events);
+    final twice = replayStrokes([a], [...events, ...events]);
+    expect(twice.map((s) => s.id).toList(), once.map((s) => s.id).toList(),
+        reason: '同一条替换事件回放两次，结果必须一致');
+  });
+
   test('移动与清空事件可回放', () {
     final d = BoardDocument()..restoreStrokes([line(0)]);
     d.drainEvents();

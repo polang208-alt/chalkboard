@@ -102,6 +102,20 @@ class FakeRepo implements ProjectRepo {
   Future<Uint8List?> readThumb(String id) async => null;
 }
 
+/// 支持 journal 的仓库：记录每次 appendJournal 收到的条目。
+class JournalRepo extends FakeRepo {
+  @override
+  bool get supportsJournal => true;
+
+  final List<List<JournalEntry>> appends = [];
+
+  @override
+  Future<void> appendJournal(
+      String id, List<JournalEntry> entries, ProjectMeta meta) async {
+    appends.add(List<JournalEntry>.of(entries));
+  }
+}
+
 Stroke chalkStroke(double x0, double y0) => Stroke(
     const StrokeStyle(color: ui.Color(0xFFF6F1E4), size: 7),
     [
@@ -295,6 +309,37 @@ void main() {
     _strokeAt(d, 5);
     await Future<void>.delayed(const Duration(milliseconds: 120));
     expect(saved, [s.currentId]);
+    s.dispose();
+  });
+
+  test('journal 落盘不重复追加同一条事件', () async {
+    final repo = JournalRepo();
+    final s = ProjectSession(repo);
+    final d = BoardDocument();
+    await s.bootstrap(newBoardCount: 1);
+    s.watch(boards: [d]);
+
+    void stroke(double x) {
+      d.beginStroke(ui.Offset(x, 10), .5,
+          const StrokeStyle(color: ui.Color(0xFFF6F1E4), size: 7),
+          simulatedPressure: true);
+      d.extendStroke(ui.Offset(x + 20, 10), .5);
+      d.endStroke();
+    }
+
+    stroke(1);
+    await s.flush(); // watch 后首次：全量快照（compact），不写 journal
+    expect(repo.appends, isEmpty);
+
+    stroke(2);
+    await s.flush(); // journal #1
+    stroke(3);
+    await s.flush(); // journal #2
+
+    expect(repo.appends, hasLength(2));
+    expect(repo.appends[0], hasLength(1));
+    expect(repo.appends[1], hasLength(1),
+        reason: '第二次只追加新事件，不能把上一次的再追加一遍');
     s.dispose();
   });
 
