@@ -1,5 +1,7 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:chalkboard_mvp/infinite/infinite_view.dart';
+import 'package:chalkboard_mvp/ui/board_page.dart';
 import 'package:chalkboard_mvp/ui/home.dart';
 import 'package:chalkboard_mvp/ui/studio_mode.dart';
 
@@ -189,6 +191,82 @@ void main() {
       await tester.tap(find.byKey(const Key('top-title')));
       await tester.pumpAndSettle();
       expect(find.text('黑板与模式'), findsOneWidget);
+    });
+  });
+
+  group('A · 手势助手（按住专注把手 + 画布触点）', () {
+    testWidgets('板组：按住把手单指横拖 = 翻板；这次按压不退出专注', (tester) async {
+      await _pumpHome(tester);
+      await tester.tap(find.byKey(const Key('focus-enter')));
+      await tester.pumpAndSettle();
+
+      final handle = await tester
+          .startGesture(tester.getCenter(find.byKey(const Key('focus-exit'))));
+      await tester.pump();
+      final drag = await tester.startGesture(const Offset(260, 300));
+      await tester.pump();
+      for (var i = 0; i < 4; i++) {
+        await drag.moveBy(const Offset(-40, 0)); // 累计 -160 ≥ 96 → 翻一块
+        await tester.pump();
+      }
+      await drag.up();
+      await handle.up();
+      await tester.pumpAndSettle();
+
+      // 仍在专注：这次按压被画布消费，不算点击。
+      expect(find.byKey(const Key('focus-exit')), findsOneWidget);
+      expect(find.byKey(const Key('dock-chalk')), findsNothing);
+
+      // 退出后看页码：已经翻到第 2 块。
+      await tester.tap(find.byKey(const Key('focus-exit')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('第 2 块'), findsOneWidget);
+    });
+
+    testWidgets('无限画布：按住把手单指拖 = 平移，不落笔、不退出专注', (tester) async {
+      await _pumpHome(tester);
+      await tester.tap(find.byKey(const Key('top-title')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('无限画布').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('focus-enter')));
+      await tester.pumpAndSettle();
+
+      final view = tester.widget<InfiniteView>(find.byType(InfiniteView));
+      final before = view.engine.camera.toWorld(const Offset(195, 400));
+
+      final handle = await tester
+          .startGesture(tester.getCenter(find.byKey(const Key('focus-exit'))));
+      await tester.pump();
+      final drag = await tester.startGesture(const Offset(195, 300));
+      await tester.pump();
+      await drag.moveBy(const Offset(60, 40));
+      await tester.pump();
+      await drag.up();
+      await handle.up();
+      await tester.pumpAndSettle();
+
+      expect(view.engine.camera.toWorld(const Offset(195, 400)), isNot(before),
+          reason: '画布应该被平移');
+      expect(view.engine.doc.strokes, isEmpty, reason: '助手导航不落笔');
+      expect(find.byKey(const Key('focus-exit')), findsOneWidget);
+    });
+
+    testWidgets('AI 钮不再武装助手：按住它拖画布 = 正常书写', (tester) async {
+      await _pumpHome(tester);
+
+      final ai = await tester
+          .startGesture(tester.getCenter(find.byKey(const Key('ai-fab'))));
+      final drag = await tester.startGesture(const Offset(195, 300));
+      await drag.moveBy(const Offset(40, 10));
+      await tester.pump();
+      await drag.up();
+      await ai.up();
+      await tester.pump();
+
+      final doc = tester.widget<BoardPage>(find.byType(BoardPage).first).engine.doc;
+      expect(doc.strokes, hasLength(1), reason: '画布上留下的是一笔粉笔');
+      await tester.pumpAndSettle();
     });
   });
 }

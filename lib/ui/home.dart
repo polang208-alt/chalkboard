@@ -117,7 +117,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   Timer? _traceTimer;
 
   // ---- AI 助理 ----
-  bool _aiMenuOpen = false;
 
   /// 按需粉笔盒是否展开。默认收起，选完自动关。
   bool _trayOpen = false;
@@ -125,7 +124,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   /// 显式专注：隐藏顶栏与工具坞，只留底部恢复把手。无计时器、不自动退出。
   bool _focusMode = false;
 
-  // ---- 手势助手（v0.7）：按住 AI 钮 + 画布触点 = 单指平移/双指缩放 ----
+  // ---- 手势助手（v0.7）：按住专注把手 + 画布触点 = 单指平移/双指缩放/翻板 ----
   final ValueNotifier<bool> _assistPan = ValueNotifier<bool>(false);
   bool _assistConsumed = false;
 
@@ -286,21 +285,17 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   // ---- 紧凑工具坞 / 按需粉笔盒 ----
 
   void _dismissFloating() {
-    if (!_trayOpen && !_aiMenuOpen) return;
+    if (!_trayOpen) return;
     setState(_closeFloating);
   }
 
   void _closeFloating() {
     _trayOpen = false;
-    _aiMenuOpen = false;
   }
 
   void _toggleTray() {
     HapticFeedback.selectionClick();
-    setState(() {
-      _trayOpen = !_trayOpen;
-      if (_trayOpen) _aiMenuOpen = false;
-    });
+    setState(() => _trayOpen = !_trayOpen);
   }
 
   void _pickChalk(int i) {
@@ -317,10 +312,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   /// 打开粉笔编辑器：[index] 为 null = 新增（复制当前粉笔）。
   void _openChalkEditor({int? index}) {
     HapticFeedback.selectionClick();
-    setState(() {
-      _trayOpen = false;
-      _aiMenuOpen = false;
-    });
+    setState(() => _trayOpen = false);
     final isNew = index == null;
     final initial = isNew
         ? _presets[_chalk.clamp(0, _presets.length - 1)]
@@ -388,7 +380,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     setState(() {
       _focusMode = true;
       _trayOpen = false;
-      _aiMenuOpen = false;
     });
   }
 
@@ -894,10 +885,11 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     if (e.kind != PointerDeviceKind.touch) return;
     if (_flipping || _stylusBusy) return; // 翻页中加指 / 笔在写时手掌=忽略
 
-    // 板组手势助手（v0.7.3）：按住 AI 钮 + 单指左右拖 = 切换板组。
+    // 板组手势助手（v0.7.3）：按住专注把手 + 单指左右拖 = 切换板组。
     if (_assistPan.value && _strokePtr == null) {
       _assistDragPage = _page;
       _assistDragX = e.position.dx.round();
+      _assistConsumed = true; // 这次把手按压算手势助手，不算点击（不退出专注）
       return;
     }
 
@@ -933,7 +925,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final t = _pointers[e.pointer];
     if (t != null) t.pos = e.position;
 
-    // 板组助手拖动：按住 AI 钮 + 单指横拖 = 翻板（可连续翻）
+    // 板组助手拖动：按住专注把手 + 单指横拖 = 翻板（可连续翻）
     if (_assistPan.value && _assistDragX != null) {
       final dx = e.position.dx - _assistDragX!;
       if (dx.abs() >= 96) {
@@ -1831,8 +1823,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       );
 
   /// 长按 AI：智能完善当前黑板（统一提示词，模型自行判断；空板随机发挥）。
-  /// 阶段 2 接到 AI 钮长按之前先留着（避免分析器报未引用）。
-  // ignore: unused_element
   Future<void> _runEnhance() => _aiIntent.run(
         '',
         plan: (text) => _planIntent(text, enhance: true),
@@ -1841,11 +1831,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       );
 
   Future<void> _openIntentSheet({String initialText = ''}) async {
-    setState(() {
-      _aiMenuOpen = false;
-      _trayOpen = false;
-    });
-    _dismissFloating();
+    if (_trayOpen) setState(() => _trayOpen = false);
     final cfg = AiConfig.load();
     final ready = cfg != null && cfg.isUsable;
     // 预热本地 OCR，但避开弹窗进场动画：动画结束后再做（原生端）。
@@ -2366,119 +2352,52 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     return out;
   }
 
-  // ================= AI 助理（工具坞下方独立操作区） =================
+  // ================= AI 助理（工具坞的 AI 钮） =================
 
-  static const _aiColor = Color(0xFF9FD8E8);
+  /// 单击 AI 钮：直接弹输入框（自定义指令）。
+  void _onFabTap() => _openIntentSheet();
 
-  /// AI 按钮指针生命周期：按下武装手势助手（无限画布单指平移），
-  /// 期间画布实际被拖过（onAssistConsumed）→ 抬指不算点击、不弹菜单。
-  void _onAiPressStart() {
-    if (_mode != StudioMode.infinite) return;
+  /// 画布上有没有进行中的笔画 / 板擦手势（长按守卫用）。
+  bool get _canvasBusy {
+    final doc = _activeDoc;
+    return doc.hasActive || doc.erasing;
+  }
+
+  /// 长按 AI 钮：智能完善当前黑板。
+  ///
+  /// 守卫只有三条：非专注模式（专注模式里工具坞整体隐藏，AI 钮不存在；
+  /// 手势助手改由专注把手触发，见 [_onFocusPressStart]）、AI 不忙、
+  /// 画布没有进行中的笔画（另一指正在写时，截图本来也不含那一笔）。
+  void _onAiLongPress() {
+    if (_focusMode) return;
+    if (_aiIntent.busy) return;
+    if (_canvasBusy) return;
+    HapticFeedback.mediumImpact();
+    _runEnhance();
+  }
+
+  // ================= 手势助手（专注模式：按住专注把手 + 画布触点） =================
+
+  /// 专注把手按下：武装手势助手。
+  /// 无限画布 = 单指平移 / 第二指捏合缩放；板组 = 单指左右拖切换板组。
+  void _onFocusPressStart() {
     _assistConsumed = false;
     _assistPan.value = true;
   }
 
-  void _onAiPressEnd() => _assistPan.value = false;
+  /// 把手抬起：解除助手，并清掉板组拖动的残留基线。
+  void _onFocusPressEnd() {
+    _assistPan.value = false;
+    _assistDragX = null;
+  }
 
-  void _onFabTap() {
+  /// 点把手退出专注；这次按压已经被画布拖动消费过（手势助手）就不算点击。
+  void _onFocusHandleTap() {
     if (_assistConsumed) {
-      _assistConsumed = false; // 刚才是按住拖画布，不是点击
+      _assistConsumed = false;
       return;
     }
-    setState(() {
-      _aiMenuOpen = !_aiMenuOpen;
-      if (_aiMenuOpen) _trayOpen = false;
-    });
-  }
-
-  Widget _aiMenu() {
-    final real = AiConfig.load()?.isUsable ?? false;
-    return Listener(
-      // 非模态菜单：空白处也必须挡住画布落笔。
-      behavior: HitTestBehavior.opaque,
-      // 菜单项用 InkWell，需要 Material 祖先；根是 CupertinoApp（无 Material），
-      // 不包一层的话 debug 下三项都会构建失败。
-      child: Material(
-        type: MaterialType.transparency,
-        child: Container(
-          width: 216,
-          padding: const EdgeInsets.all(6),
-          decoration: BoxDecoration(
-            color: const Color(0xFF26362B),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0x4D9FD8E8)),
-            boxShadow: const [
-              BoxShadow(
-                  color: Color(0x8C000000),
-                  blurRadius: 20,
-                  offset: Offset(0, 8)),
-            ],
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(10, 4, 10, 6),
-                child: Row(
-                  children: [
-                    const Text('AI 助理',
-                        style: TextStyle(
-                            color: _aiColor,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600)),
-                    const Spacer(),
-                    Text(real ? '已连接模型' : '离线演示',
-                        style: const TextStyle(
-                            color: Colors.white38, fontSize: 10)),
-                  ],
-                ),
-              ),
-              _aiMenuItem(
-                icon: CupertinoIcons.text_bubble,
-                title: '说一句话',
-                subtitle: real ? 'AI 接过画笔 · 写字/画图' : '需先配置视觉模型',
-                onTap: _openIntentSheet,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _aiMenuItem({
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-        child: Row(
-          children: [
-            Icon(icon, size: 18, color: const Color(0xCC9FD8E8)),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(title,
-                      style:
-                          const TextStyle(color: Colors.white, fontSize: 13.5)),
-                  Text(subtitle,
-                      style: const TextStyle(
-                          color: Colors.white38, fontSize: 10.5)),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+    _exitFocus();
   }
 
   // ================= build =================
@@ -2513,9 +2432,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       child: Stack(
         children: [
           surface,
-          // 浮层（粉笔盒 / AI 菜单）打开时，点画布任意处收起。
+          // 粉笔盒打开时，点画布任意处收起。
           // 放在顶栏与工具坞之下，所以它们仍然可点。
-          if (!_focusMode && (_trayOpen || _aiMenuOpen))
+          if (!_focusMode && _trayOpen)
             Positioned.fill(
               child: GestureDetector(
                 key: const Key('floating-scrim'),
@@ -2526,12 +2445,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           if (!_focusMode) _topBarArea(),
           if (!_focusMode) _studioDock(),
           if (!_focusMode) _chalkTrayPopup(),
-          if (!_focusMode && _aiMenuOpen)
-            Positioned(
-              right: 24,
-              bottom: _bottomInset + 6,
-              child: _aiMenu(),
-            ),
           if (_focusMode) _focusHandle(),
           Positioned(top: statusTop, left: 0, right: 0, child: _hintChip()),
           if (_benchRunning || _bench != null)
@@ -2594,7 +2507,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         activeChalk: _chalk,
         trayOpen: _trayOpen,
         aiBusy: _aiIntent.busy,
-        aiMenuOpen: _aiMenuOpen,
         canUndo: _mode == StudioMode.paged
             ? _engines[_page].canUndo
             : _infinite.canUndo,
@@ -2606,9 +2518,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         onUndo: _undo,
         onRedo: _redo,
         onAi: _onFabTap,
+        onAiLongPress: _onAiLongPress,
         onFocus: _enterFocus,
-        onAiPressStart: _onAiPressStart,
-        onAiPressEnd: _onAiPressEnd,
       ),
     );
   }
@@ -2653,49 +2564,56 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   /// 专注模式的唯一常驻件：一个 30pt 的小把手，点它恢复顶栏与工具坞。
   /// 不自动隐藏、不用计时器——退出必须由用户显式触发。
+  /// 按住它再拖画布 = 手势助手（无限画布平移/缩放，板组翻板），这次按压不算点击。
   Widget _focusHandle() {
     return Positioned(
       left: 0,
       right: 0,
       bottom: _safeBottom + 10,
       child: Center(
-        child: Semantics(
-          button: true,
-          label: '退出专注模式，显示顶栏和工具坞',
-          child: GestureDetector(
-            key: const Key('focus-exit'),
-            behavior: HitTestBehavior.opaque,
-            onTap: _exitFocus,
-            child: SizedBox(
-              height: 44,
-              child: Center(
-                child: Container(
-                  height: 30,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xB3161F1A),
-                    borderRadius: BorderRadius.circular(15),
-                    border: Border.all(color: const Color(0x24F6F1E4)),
-                    boxShadow: const [
-                      BoxShadow(
-                          color: Color(0x3D000000),
-                          blurRadius: 10,
-                          offset: Offset(0, 3)),
-                    ],
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(CupertinoIcons.chevron_up,
-                          size: 12, color: ChalkColors.muted),
-                      SizedBox(width: 5),
-                      Text('专注',
-                          style: TextStyle(
-                              color: ChalkColors.muted,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                              letterSpacing: 0.3)),
-                    ],
+        child: Listener(
+          // 按住把手 = 武装手势助手；画布上的触点直接进导航。
+          onPointerDown: (_) => _onFocusPressStart(),
+          onPointerUp: (_) => _onFocusPressEnd(),
+          onPointerCancel: (_) => _onFocusPressEnd(),
+          child: Semantics(
+            button: true,
+            label: '退出专注模式，显示顶栏和工具坞；按住并拖动画布可平移或翻板',
+            child: GestureDetector(
+              key: const Key('focus-exit'),
+              behavior: HitTestBehavior.opaque,
+              onTap: _onFocusHandleTap,
+              child: SizedBox(
+                height: 44,
+                child: Center(
+                  child: Container(
+                    height: 30,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xB3161F1A),
+                      borderRadius: BorderRadius.circular(15),
+                      border: Border.all(color: const Color(0x24F6F1E4)),
+                      boxShadow: const [
+                        BoxShadow(
+                            color: Color(0x3D000000),
+                            blurRadius: 10,
+                            offset: Offset(0, 3)),
+                      ],
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(CupertinoIcons.chevron_up,
+                            size: 12, color: ChalkColors.muted),
+                        SizedBox(width: 5),
+                        Text('专注',
+                            style: TextStyle(
+                                color: ChalkColors.muted,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w500,
+                                letterSpacing: 0.3)),
+                      ],
+                    ),
                   ),
                 ),
               ),

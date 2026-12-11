@@ -18,7 +18,6 @@ class CompactDock extends StatelessWidget {
   final int activeChalk;
   final bool trayOpen;
   final bool aiBusy;
-  final bool aiMenuOpen;
 
   /// 撤销/重做可用态：不可用时按钮压暗（而不是消失，位置不跳动）。
   final bool canUndo;
@@ -28,14 +27,15 @@ class CompactDock extends StatelessWidget {
   final VoidCallback onToggleEraser;
   final VoidCallback onUndo;
   final VoidCallback onRedo;
+
+  /// 单击 AI 钮：弹出输入框（自定义指令）。
   final VoidCallback onAi;
+
+  /// 长按 AI 钮：智能完善当前黑板。null = 不识别长按。
+  final VoidCallback? onAiLongPress;
 
   /// 显式进入专注：隐藏顶栏与工具坞，只留恢复把手。
   final VoidCallback onFocus;
-
-  /// AI 按钮按下/抬起：无限画布用它启动「按住按钮 + 画布拖动」手势助手。
-  final VoidCallback? onAiPressStart;
-  final VoidCallback? onAiPressEnd;
 
   const CompactDock({
     super.key,
@@ -44,7 +44,6 @@ class CompactDock extends StatelessWidget {
     required this.activeChalk,
     required this.trayOpen,
     required this.aiBusy,
-    required this.aiMenuOpen,
     required this.canUndo,
     required this.canRedo,
     required this.onOpenTray,
@@ -53,8 +52,7 @@ class CompactDock extends StatelessWidget {
     required this.onRedo,
     required this.onAi,
     required this.onFocus,
-    this.onAiPressStart,
-    this.onAiPressEnd,
+    this.onAiLongPress,
   });
 
   static const double height = 56;
@@ -255,37 +253,31 @@ class CompactDock extends StatelessWidget {
   }
 
   Widget _aiButton() {
-    final icon = aiMenuOpen ? CupertinoIcons.xmark : CupertinoIcons.sparkles;
-    return Listener(
-      onPointerDown: (_) => onAiPressStart?.call(),
-      onPointerUp: (_) => onAiPressEnd?.call(),
-      onPointerCancel: (_) => onAiPressEnd?.call(),
-      child: Semantics(
-        button: true,
-        label: 'AI 助手，本地模型状态与操作',
-        child: GestureDetector(
-          key: const Key('ai-fab'),
-          behavior: HitTestBehavior.opaque,
-          onTap: aiBusy ? null : onAi,
-          child: Container(
-            width: 44,
-            height: 44,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: aiMenuOpen
-                  ? const Color(0x1F9FD8E8)
-                  : const Color(0x009FD8E8),
-              borderRadius: BorderRadius.circular(11),
-            ),
-            child: aiBusy
-                ? const SizedBox(
-                    width: 17,
-                    height: 17,
-                    child: CircularProgressIndicator(
-                        strokeWidth: 2, color: ChalkColors.cyan),
-                  )
-                : Icon(icon, size: 19, color: ChalkColors.cyan),
+    return Semantics(
+      button: true,
+      label: 'AI 助手：单击说一句话，长按智能完善',
+      child: GestureDetector(
+        key: const Key('ai-fab'),
+        behavior: HitTestBehavior.opaque,
+        onTap: aiBusy ? null : onAi,
+        onLongPress: (aiBusy || onAiLongPress == null) ? null : onAiLongPress,
+        child: Container(
+          width: 44,
+          height: 44,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: const Color(0x009FD8E8),
+            borderRadius: BorderRadius.circular(11),
           ),
+          child: aiBusy
+              ? const SizedBox(
+                  width: 17,
+                  height: 17,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: ChalkColors.cyan),
+                )
+              : const Icon(CupertinoIcons.sparkles,
+                  size: 19, color: ChalkColors.cyan),
         ),
       ),
     );

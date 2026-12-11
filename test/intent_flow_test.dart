@@ -20,11 +20,9 @@ void main() {
   BoardPage board(WidgetTester tester) =>
       tester.widget<BoardPage>(find.byType(BoardPage).first);
 
-  /// 打开「说一句话」并提交；弹窗必须立刻关闭，之后由 AI 自己落笔。
+  /// 单击 AI 钮 → 直接弹输入框 → 提交；弹窗必须立刻关闭，之后由 AI 自己落笔。
   Future<void> submit(WidgetTester tester, String text) async {
     await tester.tap(find.byKey(const Key('ai-fab')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('说一句话'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('intent-input')), text);
     await tester.pump();
@@ -45,8 +43,6 @@ void main() {
     await boot(tester);
     await tester.tap(find.byKey(const Key('ai-fab')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('说一句话'));
-    await tester.pumpAndSettle();
 
     expect(find.textContaining('需要先在设置里配置视觉模型'), findsOneWidget);
     expect(find.byKey(const Key('intent-secondary-去设置')), findsOneWidget);
@@ -59,8 +55,6 @@ void main() {
         endpoint: 'http://127.0.0.1:9/v1', apiKey: '', model: 'm'));
     await boot(tester);
     await tester.tap(find.byKey(const Key('ai-fab')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('说一句话'));
     await tester.pumpAndSettle();
 
     tester.view.viewInsets = const FakeViewPadding(bottom: 320);
@@ -115,8 +109,6 @@ void main() {
     await boot(tester);
 
     await tester.tap(find.byKey(const Key('ai-fab')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('说一句话'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('intent-input')), '房子');
     await tester.pump();
@@ -214,6 +206,94 @@ void main() {
             reason: '第二次 AI 绘画叠在第一次上面');
       }
     }
+    await tester.pump(const Duration(seconds: 31));
+  });
+
+  testWidgets('单击 AI：直接弹输入框，菜单不再出现', (tester) async {
+    AiConfig.save(const AiConfig(
+        endpoint: 'http://127.0.0.1:9/v1', apiKey: '', model: 'm'));
+    await boot(tester);
+
+    await tester.tap(find.byKey(const Key('ai-fab')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('intent-input')), findsOneWidget);
+    expect(find.text('AI 助理'), findsNothing);
+    expect(find.text('粗稿整理'), findsNothing);
+    expect(find.text('粗稿美化'), findsNothing);
+    expect(find.text('撤销 AI 修改'), findsNothing);
+  });
+
+  testWidgets('长按 AI：智能完善（非空板 + 模型不可用 → 明说需要模型，不落笔）',
+      (tester) async {
+    AiConfig.save(const AiConfig(
+        endpoint: 'http://127.0.0.1:9/v1', apiKey: '', model: 'm'));
+    await boot(tester);
+
+    // 板上有用户笔迹 → 不是空板，不走本地场景兜底。
+    final g = await tester.startGesture(const Offset(120, 300));
+    await g.moveBy(const Offset(40, 20));
+    await tester.pump();
+    await g.up();
+    await tester.pump();
+    final doc = board(tester).engine.doc;
+    expect(doc.strokes.length, 1);
+
+    await tester.longPress(find.byKey(const Key('ai-fab')));
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+      if (find.textContaining('需要模型').evaluate().isNotEmpty) break;
+    }
+    expect(find.textContaining('智能完善'), findsWidgets,
+        reason: '状态条要说明这是长按的智能完善');
+    expect(find.textContaining('需要模型'), findsOneWidget);
+    expect(doc.strokes.length, 1, reason: '没有模型就不许落笔');
+    await tester.pump(const Duration(seconds: 31));
+  });
+
+  testWidgets('长按守卫：画布有进行中的笔画时不触发', (tester) async {
+    AiConfig.save(const AiConfig(
+        endpoint: 'http://127.0.0.1:9/v1', apiKey: '', model: 'm'));
+    await boot(tester);
+
+    final writing = await tester.startGesture(const Offset(120, 300));
+    await writing.moveBy(const Offset(30, 10));
+    await tester.pump();
+    expect(board(tester).engine.doc.hasActive, isTrue);
+
+    await tester.longPress(find.byKey(const Key('ai-fab')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('正在看板面'), findsNothing);
+    expect(find.textContaining('需要模型'), findsNothing);
+
+    await writing.up();
+    await tester.pump();
+    expect(board(tester).engine.doc.strokes.length, 1,
+        reason: '只有用户自己那一笔');
+    await tester.pump(const Duration(seconds: 31));
+  });
+
+  testWidgets('空板长按：随机发挥（场景绘画本地兜底 / 文字+配图需要模型）',
+      (tester) async {
+    AiConfig.save(const AiConfig(
+        endpoint: 'http://127.0.0.1:9/v1', apiKey: '', model: 'm'));
+    await boot(tester);
+    final doc = board(tester).engine.doc;
+    expect(doc.strokes, isEmpty);
+
+    await tester.longPress(find.byKey(const Key('ai-fab')));
+    for (var i = 0; i < 80; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+      if (doc.strokes.isNotEmpty ||
+          find.textContaining('需要模型').evaluate().isNotEmpty) {
+        break;
+      }
+    }
+    await tester.pump(const Duration(seconds: 2));
+    final drew = doc.strokes.isNotEmpty;
+    final needsModel = find.textContaining('需要模型').evaluate().isNotEmpty;
+    expect(drew || needsModel, isTrue, reason: '空板长按必须给出结果');
+    if (!drew) expect(needsModel, isTrue, reason: '没画就必须明说需要模型');
     await tester.pump(const Duration(seconds: 31));
   });
 }

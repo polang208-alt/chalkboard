@@ -14,12 +14,12 @@ class InfiniteView extends StatefulWidget {
   final InfiniteEngine engine;
   final StrokeStyle style; // 当前工具样式（壳层持有，切换工具由壳层重建传入）
 
-  /// 手势助手（v0.7）：true = 用户正按住 AI 助理钮，
+  /// 手势助手（v0.7）：true = 用户正按住专注把手，
   /// 此时画布上的第一根手指直接进入导航（平移），另一根手指落下可捏合缩放。
   final ValueNotifier<bool>? assistPan;
 
-  /// 助手导航被画布消费（按住按钮 + 画布触点）时回调，
-  /// 壳层据此把这次按钮按压判定为手势辅助而非点击（不弹菜单）。
+  /// 助手导航被画布消费（按住把手 + 画布触点）时回调，
+  /// 壳层据此把这次把手按压判定为手势辅助而非点击（不退出专注）。
   final VoidCallback? onAssistConsumed;
 
   const InfiniteView({
@@ -96,7 +96,7 @@ class _InfiniteViewState extends State<InfiniteView> {
     }
     if (e.kind != PointerDeviceKind.touch) return;
 
-    // 手势助手优先：按住 AI 钮时，画布上的第一根触点直接进导航（平移）。
+    // 手势助手优先：按住专注把手时，画布上的第一根触点直接进导航（平移）。
     // 双指导航中 / 正在书写 / 笔在写时手掌不劫持。
     final assistArmed = widget.assistPan?.value ?? false;
     if (assistArmed && !_navigating && _strokePtr == null && !_stylusBusy) {
@@ -159,7 +159,7 @@ class _InfiniteViewState extends State<InfiniteView> {
     if (t != null) t.pos = e.position;
 
     if (_navigating) {
-      // 助手导航中途松开 AI 钮 → 立即结束，恢复常态（书写等）
+      // 助手导航中途松开把手 → 立即结束，恢复常态（书写等）
       if (_assistNav && !(widget.assistPan?.value ?? false)) {
         _navigating = false;
         _assistNav = false;
