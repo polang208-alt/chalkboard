@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'ai_config.dart';
 import 'board_capture.dart';
 import 'board_observation.dart' show BoardSnapshot;
+import 'chalk_palette.dart';
 import 'http_ai_transport.dart'
     show AiHttpException, extractAssistantText, normalizeChatUrl;
 import 'intent_plan.dart';
@@ -40,6 +41,9 @@ class IntentRequest {
   /// 空板随机发挥时注入的指令（场景绘画 / 文字+配图）。
   final String? emptyDirective;
 
+  /// 本次可选的粉笔色板（用户粉笔盒里与底色有足够对比度的粉笔）。
+  final ChalkPalette palette;
+
   const IntentRequest({
     required this.userText,
     required this.categories,
@@ -52,6 +56,7 @@ class IntentRequest {
     this.thinkingOverride,
     this.enhance = false,
     this.emptyDirective,
+    this.palette = ChalkPalette.builtin,
   });
 
   IntentRequest copyWith({bool? repair, ThinkingMode? thinkingOverride}) =>
@@ -67,6 +72,7 @@ class IntentRequest {
         thinkingOverride: thinkingOverride ?? this.thinkingOverride,
         enhance: enhance,
         emptyDirective: emptyDirective,
+        palette: palette,
       );
 }
 
@@ -204,7 +210,8 @@ class HttpIntentTransport implements IntentTransport {
     if (text.reasoningOnly) {
       throw IntentOutputError(IntentOutputKind.reasoningOnly);
     }
-    return parseIntentPlan(text.content, request.image);
+    return parseIntentPlan(text.content, request.image,
+        palette: request.palette);
   }
 
   Map<String, String> get _headers {
@@ -277,6 +284,7 @@ Map<String, dynamic> buildIntentBody(
           zoom: request.zoom,
           enhance: request.enhance,
           emptyDirective: request.emptyDirective,
+          palette: request.palette,
         ),
       },
       {'role': 'user', 'content': userContent},

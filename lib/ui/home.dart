@@ -27,6 +27,7 @@ import '../ai/readback_guard.dart';
 import '../ai/region_ocr.dart';
 import '../perf/perf_trace.dart';
 import '../ai/board_transform.dart';
+import '../ai/chalk_palette.dart';
 import '../ai/intent_executor.dart';
 import '../ai/intent_layout.dart';
 import '../ai/intent_plan.dart';
@@ -58,7 +59,6 @@ import '../session/project_session.dart';
 import '../storage/project_record.dart';
 import '../storage/repo_factory.dart' show openDefaultRepo, ProjectRepo;
 import 'controllers/export_controller.dart';
-import 'brush_settings.dart';
 import 'controllers/ai_intent_controller.dart';
 import 'controllers/session_controller.dart';
 import 'board_thumb.dart';
@@ -1204,7 +1204,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final doc = _activeDoc;
     final total = result.strokes.length;
     final strokeScale = loadStrokeScale();
-    final machineBrush = loadMachineBrush(); // 设置页：描摹/涂鸦用的笔刷
     var points = 0;
     var written = 0;
     final sw = Stopwatch()..start();
@@ -1216,10 +1215,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     try {
       for (final spec in result.strokes) {
         final style = StrokeStyle(
-            color: spec.color,
-            size: spec.size * strokeScale,
-            streamline: 0.25,
-            brush: machineBrush);
+            color: spec.color, size: spec.size * strokeScale, streamline: 0.25);
         final pres = spec.pressures;
         doc.beginStroke(
             spec.points.first, pres != null ? pres.first : 0.5, style,
@@ -1930,6 +1926,10 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     }
 
     final transport = _aiIntent.transport = HttpIntentTransport(cfg);
+    // AI 只能从用户粉笔盒里挑颜色（与黑板底色对比度不够的粉笔已被剔除）。
+    final palette = ChalkPalette.fromChalks([
+      for (final p in _presets) (chalkColorWord(p.color), p.color),
+    ]);
     IntentRequest req({bool repair = false, ThinkingMode? thinking}) =>
         IntentRequest(
           userText: text,
@@ -1942,6 +1942,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           thinkingOverride: thinking,
           enhance: enhance,
           emptyDirective: emptyDirective,
+          palette: palette,
         );
     try {
       IntentPlan plan;
@@ -1995,7 +1996,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       plan = await _refineByZoom(plan, text, router, transport, obs.snapshot,
           enhance: enhance,
           emptyDirective: emptyDirective,
-          boardEmpty: boardEmpty);
+          boardEmpty: boardEmpty,
+          palette: palette);
 
       final reason = validateIntentPlan(plan, boardEmpty: boardEmpty);
       if (reason != null) throw IntentRejected('AI 给的计划不自洽：$reason');
@@ -2070,6 +2072,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     bool enhance = false,
     String? emptyDirective,
     bool boardEmpty = false,
+    ChalkPalette palette = ChalkPalette.builtin,
   }) async {
     final strictMath = needsStrictMathReadback(plan: plan, userText: text);
     if (!shouldZoomReadback(plan) && !strictMath) return plan;
@@ -2106,6 +2109,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         board: zoomObs.snapshot,
         enhance: enhance,
         emptyDirective: emptyDirective,
+        palette: palette,
       ));
       if (validateIntentPlan(refined, boardEmpty: boardEmpty) != null) {
         return plan;
@@ -2271,6 +2275,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         text: a.text,
         category: a.category,
         label: a.label,
+        color: a.color, // 避让只挪位置，模型挑的颜色要保留
       );
     }
     final warnings = [...plan.warnings];
@@ -2319,7 +2324,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final out = <Stroke>[];
     if (specs.isEmpty) return out;
     final strokeScale = loadStrokeScale();
-    final machineBrush = loadMachineBrush(); // 设置页：AI 落笔用的笔刷
     final total = specs.length;
     var written = 0;
     if (_mode == StudioMode.paged) _engines[_page].beginImport();
@@ -2333,10 +2337,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           waited++;
         }
         final style = StrokeStyle(
-            color: spec.color,
-            size: spec.size * strokeScale,
-            streamline: 0.25,
-            brush: machineBrush);
+            color: spec.color, size: spec.size * strokeScale, streamline: 0.25);
         final pres = spec.pressures;
         doc.beginStroke(
             spec.points.first, pres != null ? pres.first : 0.5, style,

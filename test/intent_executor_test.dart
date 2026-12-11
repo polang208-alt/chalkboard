@@ -1,3 +1,4 @@
+import 'package:chalkboard_mvp/ai/chalk_palette.dart';
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart' show rootBundle;
@@ -172,5 +173,51 @@ void main() {
     ));
     expect(e.strokes, isEmpty);
     expect(e.warnings.any((w) => w.contains('没有字形')), isTrue);
+  });
+
+  test('不同动作可以用不同颜色；缺省回退默认 AI 色', () async {
+    final e = await run(IntentPlan(
+      goal: IntentGoal.writeText,
+      understanding: 'u',
+      note: 'n',
+      actions: [
+        IntentAction(
+          kind: IntentKind.write,
+          text: '标题',
+          rect: ui.Rect.fromLTWH(50, 50, 400, 120),
+          color: ChalkPalette.defaults['黄'],
+          colorName: '黄',
+        ),
+        IntentAction(
+          kind: IntentKind.write,
+          text: '正文',
+          rect: ui.Rect.fromLTWH(50, 200, 400, 120),
+        ),
+      ],
+    ));
+    expect(e.strokes, isNotEmpty);
+    expect(e.strokes.where((s) => s.color == ChalkPalette.defaults['黄']),
+        isNotEmpty,
+        reason: '带颜色的动作用那个颜色');
+    expect(e.strokes.where((s) => s.color == IntentExecutor.aiColor),
+        isNotEmpty,
+        reason: '没带颜色的动作回退默认 AI 色');
+    expect(e.summary.first, contains('黄'));
+
+    final d = await run(IntentPlan(
+      goal: IntentGoal.emphasize,
+      understanding: 'u',
+      note: 'n',
+      actions: [
+        IntentAction(
+          kind: IntentKind.box,
+          rect: ui.Rect.fromLTWH(0, 0, 100, 60),
+          color: ChalkPalette.defaults['红'],
+        ),
+        IntentAction(kind: IntentKind.divide, at: 200),
+      ],
+    ));
+    expect(d.transform.actions.first.color, ChalkPalette.defaults['红']);
+    expect(d.transform.actions.last.color, isNull);
   });
 }

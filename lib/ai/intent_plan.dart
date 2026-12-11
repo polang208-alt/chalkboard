@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'board_capture.dart';
+import 'chalk_palette.dart';
 import 'http_ai_transport.dart'
     show
         clampPointTo,
@@ -157,6 +158,12 @@ class IntentAction {
   final ui.Offset? arrowTo;
   final double? at;
 
+  /// 模型为这个动作挑的粉笔色（色板内）；null = 用默认 AI 色。
+  final ui.Color? color;
+
+  /// 模型写的色名（状态条展示用）；null = 没给或色板外。
+  final String? colorName;
+
   const IntentAction({
     required this.kind,
     this.rect,
@@ -167,18 +174,24 @@ class IntentAction {
     this.arrowFrom,
     this.arrowTo,
     this.at,
+    this.color,
+    this.colorName,
   });
 
-  /// 卡片上给用户看的一句话（不含坐标）。
-  String get summary => switch (kind) {
-        IntentKind.write => '写：${_clip(text ?? '')}',
-        IntentKind.draw => '画：${_clip(category ?? '')}',
-        IntentKind.move => '移动一块内容${label == null ? '' : '（$label）'}',
-        IntentKind.box => '加框${label == null ? '' : '（$label）'}',
-        IntentKind.underline => '加下划线',
-        IntentKind.arrow => '画箭头',
-        IntentKind.divide => '加分隔线',
-      };
+  /// 卡片上给用户看的一句话（不含坐标；带颜色时附色名）。
+  String get summary {
+    final base = switch (kind) {
+      IntentKind.write => '写：${_clip(text ?? '')}',
+      IntentKind.draw => '画：${_clip(category ?? '')}',
+      IntentKind.move => '移动一块内容${label == null ? '' : '（$label）'}',
+      IntentKind.box => '加框${label == null ? '' : '（$label）'}',
+      IntentKind.underline => '加下划线',
+      IntentKind.arrow => '画箭头',
+      IntentKind.divide => '加分隔线',
+    };
+    final n = colorName;
+    return n == null ? base : '$base · $n';
+  }
 
   static String _clip(String s) {
     final t = s.replaceAll('\n', ' ').trim();
@@ -332,7 +345,8 @@ const int kMaxWriteChars = 60;
 ///
 /// [img] 非空时坐标按截图像素解析并映射回世界坐标（与既有变换指令同约定）。
 /// 未知 type 不报错但进 warnings——绝不静默丢弃。
-IntentPlan parseIntentPlan(String raw, CapturedBoard? img) {
+IntentPlan parseIntentPlan(String raw, CapturedBoard? img,
+    {ChalkPalette palette = ChalkPalette.builtin}) {
   final String block;
   try {
     block = extractJsonBlock(raw);
@@ -408,7 +422,7 @@ IntentPlan parseIntentPlan(String raw, CapturedBoard? img) {
       break;
     }
     if (e is! Map) continue;
-    final a = _parseIntentAction(e, bounds, warnings);
+    final a = _parseIntentAction(e, bounds, warnings, palette);
     if (a == null) continue;
     actions.add(img == null ? a : _mapToWorld(a, img));
   }
@@ -426,7 +440,7 @@ IntentPlan parseIntentPlan(String raw, CapturedBoard? img) {
 }
 
 IntentAction? _parseIntentAction(
-    Map e, ui.Rect? bounds, List<String> warnings) {
+    Map e, ui.Rect? bounds, List<String> warnings, ChalkPalette palette) {
   final typeRaw = (e['type'] ?? '').toString().toLowerCase().trim();
   final kind = switch (typeRaw) {
     'write' || 'text' || '写' => IntentKind.write,
@@ -444,6 +458,12 @@ IntentAction? _parseIntentAction(
   }
 
   final label = e['label']?.toString();
+  final colorRaw = e['color'];
+  final color = palette.parse(colorRaw);
+  final colorName = color == null ? null : palette.nameOf(color);
+  if (colorRaw != null && color == null) {
+    warnings.add('未识别的颜色「${colorRaw.toString().trim()}」已用默认色');
+  }
   var rect = parseRectField(e, 'rect') ??
       parseRectField(e, 'around') ??
       parseRectField(e, 'from');
@@ -475,7 +495,7 @@ IntentAction? _parseIntentAction(
         warnings.add('写字动作缺少有效区域，已跳过');
         return null;
       }
-      return IntentAction(kind: kind, rect: rect, text: text, label: label);
+      return IntentAction(kind: kind, rect: rect, text: text, label: label, color: color, colorName: colorName);
 
     case IntentKind.draw:
       final cat = (e['category'] ?? e['object'] ?? '').toString().trim();
@@ -487,18 +507,18 @@ IntentAction? _parseIntentAction(
         warnings.add('画图动作缺少有效区域，已跳过');
         return null;
       }
-      return IntentAction(kind: kind, rect: rect, category: cat, label: label);
+      return IntentAction(kind: kind, rect: rect, category: cat, label: label, color: color, colorName: colorName);
 
     case IntentKind.move:
       if (rect == null || to == null || rect.width < 4 || rect.height < 4) {
         return null;
       }
-      return IntentAction(kind: kind, rect: rect, to: to, label: label);
+      return IntentAction(kind: kind, rect: rect, to: to, label: label, color: color, colorName: colorName);
 
     case IntentKind.box:
     case IntentKind.underline:
       if (rect == null || rect.width < 4 || rect.height < 2) return null;
-      return IntentAction(kind: kind, rect: rect, label: label);
+      return IntentAction(kind: kind, rect: rect, label: label, color: color, colorName: colorName);
 
     case IntentKind.arrow:
       if (arrowFrom == null || arrowTo == null) {
@@ -509,11 +529,11 @@ IntentAction? _parseIntentAction(
         }
       }
       return IntentAction(
-          kind: kind, arrowFrom: arrowFrom, arrowTo: arrowTo, label: label);
+          kind: kind, arrowFrom: arrowFrom, arrowTo: arrowTo, label: label, color: color, colorName: colorName);
 
     case IntentKind.divide:
       if (at == null) return null;
-      return IntentAction(kind: kind, at: at, label: label);
+      return IntentAction(kind: kind, at: at, label: label, color: color, colorName: colorName);
   }
 }
 
@@ -529,6 +549,8 @@ IntentAction _mapToWorld(IntentAction a, CapturedBoard img) {
     text: a.text,
     category: a.category,
     label: a.label,
+    color: a.color,
+    colorName: a.colorName,
     arrowFrom: point(a.arrowFrom),
     arrowTo: point(a.arrowTo),
     at: a.at == null ? null : img.toWorld(ui.Offset(0, a.at!)).dy,
@@ -566,6 +588,7 @@ String intentSystemPrompt({
   bool zoom = false,
   bool enhance = false,
   String? emptyDirective,
+  ChalkPalette palette = ChalkPalette.builtin,
 }) {
   final coord = img != null
       ? '随附图片是用户当前黑板的${zoom ? '局部放大' : ''}截图，'
@@ -604,8 +627,8 @@ String intentSystemPrompt({
   final example = enhance
       ? '{"goal":"enhance","readback":"关键词：猫、房子","targets":[],'
           '"understanding":"板上是零散关键词，补充成一组有联系的内容",'
-          '"actions":[{"type":"write","text":"猫住在房子里","rect":[40,60,320,90]},'
-          '{"type":"draw","category":"cat","rect":[60,180,180,180]}],'
+          '"actions":[{"type":"write","text":"猫住在房子里","rect":[40,60,320,90],"color":"黄"},'
+          '{"type":"draw","category":"cat","rect":[60,180,180,180],"color":"白"}],'
           '"note":"补了一句联系并画了只猫","warnings":[]}\n'
       : '{"goal":"continue_work","readback":"10^{22} + 3^4",'
           '"targets":[{"rect":[20,30,300,120]}],'
@@ -624,7 +647,12 @@ String intentSystemPrompt({
       'unclear（读不清板面｜actions 必须为空，用 question 反问）、'
       'enhance（智能完善｜全部动作可用，必须 readback）。\n'
       '动作：write{text,rect}、draw{category,rect}、move{from,to}、box{around,label}、'
-      'underline{around}、arrow{from,to}、divide{at}；rect=[x,y,宽,高]。\n'
+      'underline{around}、arrow{from,to}、divide{at}；rect=[x,y,宽,高]；'
+      '每个动作都可以加一个 color 字段。\n'
+      '颜色：color 只能从这些粉笔色名里选：${palette.names.join('、')}'
+      '（用户粉笔盒里的粉笔；黑板是深色底，只有这些浅色）。'
+      '不写或写了色板之外的颜色就用默认色。同一份内容的不同部分可以用不同颜色'
+      '（例如标题用黄、过程用白、答案用绿、强调框用红）。\n'
       '可画物体（只能用这些英文名）：$catalog\n'
       '写数学式用 \$...\$，只支持 \\frac{}{}、^{}、_{}、\\sqrt{}、\\sqrt[n]{} 与 '
       '\\times \\div \\pm \\le \\ge \\ne \\approx \\pi \\sum \\int \\infty。\n'

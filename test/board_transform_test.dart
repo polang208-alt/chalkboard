@@ -178,4 +178,28 @@ void main() {
       expect(doc.strokes.first.points.first.pos.dx, closeTo(250, 1));
     });
   });
+
+  group('装饰颜色', () {
+    test('动作带颜色时，装饰笔画用该颜色；不带则用默认青色', () {
+      final doc = BoardDocument();
+      const red = Color(0xFFF08A84);
+      final specs = BoardTransform.decorationsFor(
+        doc,
+        _plan([
+          const TransformAction(
+              kind: TransformKind.box,
+              around: Rect.fromLTWH(0, 0, 100, 50),
+              color: red),
+          const TransformAction(
+              kind: TransformKind.underline,
+              around: Rect.fromLTWH(0, 100, 100, 20)),
+        ]),
+        boardBounds: const Rect.fromLTWH(0, 0, 400, 400),
+      );
+      final boxSpecs = specs.take(4);
+      expect(boxSpecs.every((s) => s.color == red), isTrue);
+      expect(specs.skip(4).every((s) => s.color == const Color(0xFF9FD8E8)),
+          isTrue);
+    });
+  });
 }

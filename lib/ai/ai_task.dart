@@ -30,6 +30,9 @@ class TransformAction {
   /// move / box 的语义标签（整理时帮助用户理解分组）。
   final String? label;
 
+  /// 这个动作的粉笔色（色板内）；null = 用默认 AI 青色。
+  final ui.Color? color;
+
   const TransformAction({
     required this.kind,
     this.from,
@@ -39,6 +42,7 @@ class TransformAction {
     this.arrowTo,
     this.at,
     this.label,
+    this.color,
   });
 }
 

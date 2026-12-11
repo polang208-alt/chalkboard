@@ -1,12 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ui' show Rect;
+import 'dart:ui' show Color, Rect;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:chalkboard_mvp/ai/ai_config.dart';
 import 'package:chalkboard_mvp/ai/board_capture.dart';
 import 'package:chalkboard_mvp/ai/board_observation.dart' show BoardRegion, BoardSnapshot;
+import 'package:chalkboard_mvp/ai/chalk_palette.dart';
 import 'package:chalkboard_mvp/ai/http_ai_transport.dart' show AiHttpException;
 import 'package:chalkboard_mvp/ai/intent_plan.dart';
 import 'package:chalkboard_mvp/ai/intent_transport.dart';
@@ -296,10 +297,24 @@ void main() {
       categories: [],
       enhance: true,
       emptyDirective: 'd',
+      palette: ChalkPalette.builtin,
     );
     final c = r.copyWith(repair: true);
     expect(c.enhance, isTrue);
     expect(c.emptyDirective, 'd');
     expect(c.repair, isTrue);
+    expect(identical(c.palette, r.palette), isTrue);
+  });
+
+  test('请求的色板进入系统提示（AI 只能从用户粉笔里选色）', () {
+    final pal = ChalkPalette.fromChalks(
+        const [('浅蓝', Color(0xFFA7C6E9))]);
+    final body = buildIntentBody(
+        cfg,
+        IntentRequest(
+            userText: '画只猫', categories: const [], palette: pal));
+    final system = (body['messages'] as List)[0]['content'] as String;
+    expect(system, contains('浅蓝'));
+    expect(system, isNot(contains('深绿')));
   });
 }

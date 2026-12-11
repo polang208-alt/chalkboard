@@ -1,3 +1,4 @@
+import 'package:chalkboard_mvp/ai/chalk_palette.dart';
 import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -333,4 +334,82 @@ void main() {
       expect(normal, isNot(contains('本次是「智能完善」')));
     });
   });
+
+  group('动作颜色', () {
+    test('色名解析为粉笔色；色板外的颜色回退默认并告警', () {
+      final p = parse('{"goal":"write_text","understanding":"u","note":"n",'
+          '"actions":['
+          '{"type":"write","text":"标题","rect":[10,10,200,60],"color":"黄"},'
+          '{"type":"write","text":"过程","rect":[10,80,200,60],"color":" 白 "},'
+          '{"type":"write","text":"答案","rect":[10,150,200,60]},'
+          '{"type":"box","around":[10,220,200,60],"color":"#123456"}]}');
+      expect(p.actions, hasLength(4));
+      expect(p.actions[0].color, ChalkPalette.defaults['黄']);
+      expect(p.actions[0].colorName, '黄');
+      expect(p.actions[1].color, ChalkPalette.defaults['白']);
+      expect(p.actions[2].color, isNull, reason: '没写颜色 → 默认色');
+      expect(p.actions[3].color, isNull, reason: '不在色板里 → 默认色');
+      expect(p.warnings.any((w) => w.contains('#123456')), isTrue,
+          reason: '未识别的颜色要告警');
+      expect(p.actions[0].summary, contains('黄'));
+      expect(p.actions[2].summary, isNot(contains('·')));
+    });
+
+    test('色板只认色名；深色十六进制不会被接受（黑板上看不见）', () {
+      const pal = ChalkPalette.builtin;
+      expect(pal.parse('黄'), ChalkPalette.defaults['黄']);
+      expect(pal.parse('#000000'), isNull);
+      expect(pal.parse(42), isNull);
+      expect(pal.parse(''), isNull);
+      expect(pal.nameOf(ChalkPalette.defaults['红']!), '红');
+      expect(pal.nameOf(const ui.Color(0xFF010203)), isNull);
+    });
+
+    test('从用户粉笔盒构建：同名取第一支；对比度不够的剔除；全被剔除回退内置', () {
+      const dark = ui.Color(0xFF101010);
+      final pal = ChalkPalette.fromChalks(const [
+        ('浅蓝', ui.Color(0xFFA7C6E9)),
+        ('浅蓝', ui.Color(0xFF7FA8D8)),
+        ('黑', dark),
+        ('  ', ui.Color(0xFFF6F1E4)),
+      ]);
+      expect(pal.names, ['浅蓝']);
+      expect(pal.parse('浅蓝'), const ui.Color(0xFFA7C6E9));
+      expect(pal.parse('黑'), isNull, reason: '与底色对比度不足，已剔除');
+      expect(ChalkPalette.contrast(const ui.Color(0xFFF6F1E4), ChalkPalette.board),
+          greaterThan(10));
+      expect(ChalkPalette.contrast(dark, ChalkPalette.board), lessThan(1.5));
+      expect(ChalkPalette.fromChalks(const [('黑', dark)]).names,
+          ChalkPalette.builtin.names,
+          reason: '一支都不剩 → 内置色板');
+    });
+
+    test('用自定义色板解析：内置色名不在用户色板里也算色板外', () {
+      final pal = ChalkPalette.fromChalks(const [('浅蓝', ui.Color(0xFFA7C6E9))]);
+      final p = parseIntentPlan(
+          '{"goal":"write_text","understanding":"u","note":"n","actions":['
+          '{"type":"write","text":"标题","rect":[10,10,200,60],"color":"浅蓝"},'
+          '{"type":"write","text":"过程","rect":[10,80,200,60],"color":"黄"}]}',
+          null,
+          palette: pal);
+      expect(p.actions[0].color, const ui.Color(0xFFA7C6E9));
+      expect(p.actions[1].color, isNull);
+      expect(p.warnings.any((w) => w.contains('黄')), isTrue);
+    });
+
+    test('提示词列出的是请求色板的颜色', () {
+      final pal = ChalkPalette.fromChalks(const [('浅蓝', ui.Color(0xFFA7C6E9))]);
+      final s = intentSystemPrompt(
+        userText: '画只猫',
+        categories: const [('cat', '猫')],
+        img: img,
+        palette: pal,
+      );
+      expect(s, contains('color'));
+      expect(s, contains('浅蓝'));
+      expect(s, isNot(contains('深绿')));
+      expect(s, contains('不同部分可以用不同颜色'));
+    });
+  });
+
 }

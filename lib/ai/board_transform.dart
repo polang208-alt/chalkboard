@@ -54,29 +54,31 @@ class BoardTransform {
       switch (a.kind) {
         case TransformKind.move:
           if (a.label != null && a.label!.isNotEmpty && a.to != null) {
-            specs.addAll(StrokeLibrary.labelAt(a.to!, a.label!));
+            specs.addAll(
+                StrokeLibrary.labelAt(a.to!, a.label!, color: a.color));
           }
           break;
         case TransformKind.box:
           if (a.around != null) {
-            specs.addAll(StrokeLibrary.box(a.around!, label: a.label));
+            specs.addAll(StrokeLibrary.box(a.around!,
+                label: a.label, color: a.color));
           }
           break;
         case TransformKind.underline:
           if (a.around != null) {
-            specs.addAll(StrokeLibrary.underline(a.around!));
+            specs.addAll(StrokeLibrary.underline(a.around!, color: a.color));
           }
           break;
         case TransformKind.arrow:
           final f = a.arrowFrom;
           final t = a.arrowTo;
           if (f != null && t != null && (t - f).distance > 24) {
-            specs.addAll(StrokeLibrary.arrow(f, t));
+            specs.addAll(StrokeLibrary.arrow(f, t, color: a.color));
           }
           break;
         case TransformKind.divide:
           if (a.at != null && board != null) {
-            specs.addAll(StrokeLibrary.divide(a.at!, board));
+            specs.addAll(StrokeLibrary.divide(a.at!, board, color: a.color));
           }
           break;
       }

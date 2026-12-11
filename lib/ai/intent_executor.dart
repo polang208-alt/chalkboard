@@ -128,7 +128,7 @@ class IntentExecutor {
           final r = TextStrokes.write(
             text: text,
             rect: rect,
-            color: color,
+            color: a.color ?? color,
             strokeSize: size,
             hanziLoaded: hanziLoaded,
             japaneseLoaded: japaneseLoaded,
@@ -175,7 +175,7 @@ class IntentExecutor {
             seed: ds,
             strokeSize: (side * 0.007).clamp(1.6, 4.5),
             label: 'AI 画 · ${match.zh}',
-            color: color,
+            color: a.color ?? color,
           );
           strokes.addAll(built.strokes);
           summary.add('画：${match.zh}');
@@ -185,29 +185,36 @@ class IntentExecutor {
               kind: TransformKind.move,
               from: a.rect,
               to: a.to,
-              label: a.label));
+              label: a.label,
+              color: a.color));
           summary.add(a.summary);
 
         case IntentKind.box:
           transformActions.add(TransformAction(
-              kind: TransformKind.box, around: a.rect, label: a.label));
+              kind: TransformKind.box,
+              around: a.rect,
+              label: a.label,
+              color: a.color));
           summary.add(a.summary);
 
         case IntentKind.underline:
-          transformActions.add(
-              TransformAction(kind: TransformKind.underline, around: a.rect));
+          transformActions.add(TransformAction(
+              kind: TransformKind.underline,
+              around: a.rect,
+              color: a.color));
           summary.add(a.summary);
 
         case IntentKind.arrow:
           transformActions.add(TransformAction(
               kind: TransformKind.arrow,
               arrowFrom: a.arrowFrom,
-              arrowTo: a.arrowTo));
+              arrowTo: a.arrowTo,
+              color: a.color));
           summary.add(a.summary);
 
         case IntentKind.divide:
-          transformActions
-              .add(TransformAction(kind: TransformKind.divide, at: a.at));
+          transformActions.add(TransformAction(
+              kind: TransformKind.divide, at: a.at, color: a.color));
           summary.add(a.summary);
       }
     }
