@@ -19,9 +19,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
-import '../ai/ai_collaborator.dart';
 import '../ai/ai_config.dart';
-import '../ai/ai_task.dart';
 import '../ai/board_capture.dart';
 import '../ai/board_annotations.dart';
 import '../ai/board_observation.dart';
@@ -29,7 +27,6 @@ import '../ai/readback_guard.dart';
 import '../ai/region_ocr.dart';
 import '../perf/perf_trace.dart';
 import '../ai/board_transform.dart';
-import '../ai/http_ai_transport.dart';
 import '../ai/intent_executor.dart';
 import '../ai/intent_layout.dart';
 import '../ai/intent_plan.dart';
@@ -115,10 +112,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   // ---- 模式2：无限画布（懒初始化，壳层只持引用） ----
   late final InfiniteEngine _infinite = InfiniteEngine();
 
-  // ---- 模式3：AI 协作者 ----
-  final AiCollaborator _ai = AiCollaborator();
-
-  // ---- 顶部状态条（描摹进度 / AI note） ----
+  // ---- 顶部状态条（描摹进度 / AI 状态） ----
   String? _traceStatus;
   Timer? _traceTimer;
 
@@ -215,11 +209,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         await Future<void>.delayed(const Duration(milliseconds: 500));
         if (mounted) _runBench();
       }
-      if (qp['ai'] == '1') {
-        // v0.5 自动化验收：直接跑一次整理任务（未配置真实 AI 时为 Mock）。
-        await Future<void>.delayed(const Duration(milliseconds: 1200));
-        if (mounted) _runAiTask(AiTask.organize);
-      }
       if (qp['traceimg'] != null) {
         // v0.6 自动化验收：从同源路径拉图走描摹管线。
         await Future<void>.delayed(const Duration(milliseconds: 1200));
@@ -260,7 +249,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       e.dispose();
     }
     _infinite.dispose();
-    _ai.dispose();
     _assistPan.dispose();
     super.dispose();
   }
@@ -1842,6 +1830,16 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         trace: (m, s) => _setTrace(m, holdSeconds: s),
       );
 
+  /// 长按 AI：智能完善当前黑板（统一提示词，模型自行判断；空板随机发挥）。
+  /// 阶段 2 接到 AI 钮长按之前先留着（避免分析器报未引用）。
+  // ignore: unused_element
+  Future<void> _runEnhance() => _aiIntent.run(
+        '',
+        plan: (text) => _planIntent(text, enhance: true),
+        commit: _commitIntent,
+        trace: (m, s) => _setTrace(m, holdSeconds: s),
+      );
+
   Future<void> _openIntentSheet({String initialText = ''}) async {
     setState(() {
       _aiMenuOpen = false;
@@ -1886,10 +1884,11 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   }
 
   /// 规划：AI 看整板截图给语义动作；失败**只**落本地规则，不换服务再试。
-  Future<IntentOutcome> _planIntent(String text) async {
+  Future<IntentOutcome> _planIntent(String text, {bool enhance = false}) async {
     // 同一句话每次执行都换一批涂鸦样本与姿态（不再固定成一张）；
     // 单次请求内 planner 与 executor 共用这个种子，场景本身仍然自洽。
-    final sceneSeed = DoodleSeed.hash(text, roll: _intentSceneRoll++);
+    final sceneSeed =
+        DoodleSeed.hash(enhance ? 'enhance' : text, roll: _intentSceneRoll++);
     final cfg = AiConfig.load();
     if (cfg == null || !cfg.isUsable) {
       throw const IntentNeedsModel('AI');
@@ -1897,6 +1896,17 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final router = await DoodleRouter.load();
     final lib = await DoodleLibrary.load();
     final doc = _activeDoc;
+
+    // 空白板 = 没有任何人类笔迹（AI 上一轮自己画的算 AI 笔迹）。
+    final boardEmpty = !doc.strokes
+        .any((s) => s.author == StrokeAuthor.human && !s.style.eraser);
+    // 空板随机发挥：本地掷硬币二选一（每次都换），给用户一个惊喜。
+    String? emptyDirective;
+    if (enhance && boardEmpty) {
+      emptyDirective = math.Random().nextBool()
+          ? '请直接画一个有意思的场景（多个物体 + 排版），给用户一个惊喜。'
+          : '请写一小段文字，并配一张图。';
+    }
 
     // 截图范围 = 允许落笔的区域（同一个矩形）：以前截图按内容包围盒、落笔却夹到
     // 可见视口，两个坐标系不一致，模型可能画到看不见的地方再被静默挪回来。
@@ -1939,6 +1949,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           board: obs.snapshot,
           repair: repair,
           thinkingOverride: thinking,
+          enhance: enhance,
+          emptyDirective: emptyDirective,
         );
     try {
       IntentPlan plan;
@@ -1974,15 +1986,27 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       } catch (e) {
         // 传输层失败 = AI 不可用 → 按目标决定有没有本地兜底。
         debugPrint('[intent] AI 不可用：$e');
+        if (enhance) {
+          // 空板 + 场景绘画可以本地兜底；其余（读板 / 文字+配图）一律明说需要模型。
+          if (boardEmpty &&
+              emptyDirective != null &&
+              emptyDirective.startsWith('请直接画')) {
+            return await _localOutcome(_randomTheme(), router, lib,
+                reason: '$e', seed: sceneSeed);
+          }
+          throw const IntentNeedsModel('智能完善');
+        }
         return await _localOutcome(text, router, lib,
             reason: '$e', seed: sceneSeed);
       }
 
       // 局部放大重读：只对需要读板的目标、且模型指出了区域；硬上限 1 次。
-      plan = await _refineByZoom(
-          plan, text, router, transport, obs.snapshot);
+      plan = await _refineByZoom(plan, text, router, transport, obs.snapshot,
+          enhance: enhance,
+          emptyDirective: emptyDirective,
+          boardEmpty: boardEmpty);
 
-      final reason = validateIntentPlan(plan);
+      final reason = validateIntentPlan(plan, boardEmpty: boardEmpty);
       if (reason != null) throw IntentRejected('AI 给的计划不自洽：$reason');
 
       if (plan.goal == IntentGoal.unclear) {
@@ -2051,8 +2075,11 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     String text,
     DoodleRouter router,
     HttpIntentTransport transport,
-    BoardSnapshot board,
-  ) async {
+    BoardSnapshot board, {
+    bool enhance = false,
+    String? emptyDirective,
+    bool boardEmpty = false,
+  }) async {
     final strictMath = needsStrictMathReadback(plan: plan, userText: text);
     if (!shouldZoomReadback(plan) && !strictMath) return plan;
     final t = plan.targets.isNotEmpty
@@ -2086,8 +2113,12 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         zoom: true,
         structure: zoomObs.summary,
         board: zoomObs.snapshot,
+        enhance: enhance,
+        emptyDirective: emptyDirective,
       ));
-      if (validateIntentPlan(refined) != null) return plan;
+      if (validateIntentPlan(refined, boardEmpty: boardEmpty) != null) {
+        return plan;
+      }
       // 把这次读到的原文挂到区域上：下一轮 prompt 会带上，避免重复读错。
       final readback = refined.readback?.trim();
       // 不要把「仍然只有数字」的读法写进缓存，否则下一轮会被错误标注带偏。
@@ -2109,6 +2140,18 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       return plan;
     }
   }
+
+  /// 空板「随机发挥」的本地兜底主题（模型不可用、且抽到场景绘画时用）。
+  static const List<String> _surpriseThemes = <String>[
+    '房子 小猫',
+    '太阳 大树',
+    '汽车',
+    '小鸟 花',
+    '鱼 水草',
+  ];
+
+  String _randomTheme() =>
+      _surpriseThemes[math.Random().nextInt(_surpriseThemes.length)];
 
   /// AI 不可用时的本地兜底：**只有「画物体」有**。
   ///
@@ -2246,34 +2289,36 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     return plan.copyWith(actions: actions, warnings: warnings.take(6).toList());
   }
 
-  /// 落笔：移动 → 装饰 → 内容笔画；整组登记为一次可撤销的 AI 编辑。
+  /// 落笔：移动 → 装饰 → 内容笔画；整轮（移动 + 落笔）合并成一次普通撤销。
   Future<int> _commitIntent(IntentOutcome outcome) async {
     if (_aiIntent.writing) return 0;
     _aiIntent.writing = true;
+    final doc = _activeDoc;
+    final exec = outcome.execution;
+    final boardBefore = doc.contentBounds;
+    doc.beginBatch(); // 移动与落笔并入同一个撤销单元（工具坞撤销一次撤掉整轮）
     try {
-      final doc = _activeDoc;
-      final exec = outcome.execution;
-      final boardBefore = doc.contentBounds;
-      final record = BoardTransform.applyMoves(doc, exec.transform);
+      final moved = BoardTransform.applyMoves(doc, exec.transform);
       final decorations = BoardTransform.decorationsFor(doc, exec.transform,
           boardBounds: boardBefore);
       final specs = [...exec.strokes, ...decorations];
-      if (specs.isEmpty && record.oldPoints.isEmpty) return 0;
+      if (specs.isEmpty && !moved) return 0;
       final added = await _writeIntentStrokes(specs);
-      record.addedDecorations.addAll(added);
-      _setTrace(null);
-      // 停笔也要有明确收尾：已写的那部分仍是一次可撤销的 AI 编辑。
-      _ai.adoptEdit(
-        doc,
-        record,
-        note: _aiIntent.cancelRequested
+      // 停笔也要有明确收尾：已写的那部分仍是一次可撤销的编辑。
+      _setTrace(
+        _aiIntent.cancelRequested
             ? '已停笔：写入 ${added.length} 笔（可撤销）'
             : outcome.statusText,
+        holdSeconds: 8,
       );
       HapticFeedback.selectionClick();
       return added.length;
     } finally {
+      doc.endBatch();
       _aiIntent.writing = false;
+      // 最后一次 _setTrace 发生在 writing 仍为 true 时：这里补一次重建，
+      // 否则工具坞的「AI 忙」会停在这一轮不消失。
+      if (mounted) setState(() {});
     }
   }
 
@@ -2324,24 +2369,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   // ================= AI 助理（工具坞下方独立操作区） =================
 
   static const _aiColor = Color(0xFF9FD8E8);
-
-  /// 跑一次整板任务：真实 AI 已配置则走模型，否则离线演示。
-  Future<void> _runAiTask(AiTask task) async {
-    if (_ai.busy) return;
-    setState(() {
-      _aiMenuOpen = false;
-      _trayOpen = false;
-    });
-    final cfg = AiConfig.load();
-    final transport = cfg != null && cfg.isUsable ? HttpAiTransport(cfg) : null;
-    await _ai.runTask(_activeDoc, task, transport: transport);
-  }
-
-  void _undoAiEdit() {
-    if (!_ai.canUndoAi) return;
-    setState(() => _aiMenuOpen = false);
-    _ai.undoAi();
-  }
 
   /// AI 按钮指针生命周期：按下武装手势助手（无限画布单指平移），
   /// 期间画布实际被拖过（onAssistConsumed）→ 抬指不算点击、不弹菜单。
@@ -2407,30 +2434,11 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                 ),
               ),
               _aiMenuItem(
-                icon: CupertinoIcons.square_grid_2x2,
-                title: '粗稿整理',
-                subtitle: '归拢分区 · 拉开间距',
-                onTap: () => _runAiTask(AiTask.organize),
-              ),
-              _aiMenuItem(
-                icon: CupertinoIcons.paintbrush,
-                title: '粗稿美化',
-                subtitle: '框出重点 · 强调结论',
-                onTap: () => _runAiTask(AiTask.beautify),
-              ),
-              _aiMenuItem(
                 icon: CupertinoIcons.text_bubble,
                 title: '说一句话',
                 subtitle: real ? 'AI 接过画笔 · 写字/画图' : '需先配置视觉模型',
                 onTap: _openIntentSheet,
               ),
-              if (_ai.canUndoAi)
-                _aiMenuItem(
-                  icon: CupertinoIcons.arrow_uturn_left,
-                  title: '撤销 AI 修改',
-                  subtitle: '恢复上一轮改动',
-                  onTap: _undoAiEdit,
-                ),
             ],
           ),
         ),
@@ -2507,7 +2515,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           surface,
           // 浮层（粉笔盒 / AI 菜单）打开时，点画布任意处收起。
           // 放在顶栏与工具坞之下，所以它们仍然可点。
-          if (!_focusMode && (_trayOpen || (_aiMenuOpen && !_ai.busy)))
+          if (!_focusMode && (_trayOpen || _aiMenuOpen))
             Positioned.fill(
               child: GestureDetector(
                 key: const Key('floating-scrim'),
@@ -2518,7 +2526,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           if (!_focusMode) _topBarArea(),
           if (!_focusMode) _studioDock(),
           if (!_focusMode) _chalkTrayPopup(),
-          if (!_focusMode && _aiMenuOpen && !_ai.busy)
+          if (!_focusMode && _aiMenuOpen)
             Positioned(
               right: 24,
               bottom: _bottomInset + 6,
@@ -2526,47 +2534,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
             ),
           if (_focusMode) _focusHandle(),
           Positioned(top: statusTop, left: 0, right: 0, child: _hintChip()),
-          ListenableBuilder(
-            listenable: _ai,
-            builder: (_, __) {
-              final ph = _ai.phase;
-              final n = _ai.note;
-              if (ph == AiPhase.idle && n == null) {
-                return const SizedBox.shrink();
-              }
-              return Positioned(
-                top: statusTop,
-                left: 0,
-                right: 0,
-                child: IgnorePointer(
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 340),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: Colors.black87,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: const Color(0x559FD8E8)),
-                        ),
-                        child: Text(
-                          ph == AiPhase.thinking
-                              ? 'AI 思考中…'
-                              : ph == AiPhase.writing
-                                  ? 'AI 书写中…'
-                                  : (n ?? 'AI 完成'),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                              color: Color(0xFF9FD8E8), fontSize: 12),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
           if (_benchRunning || _bench != null)
             Positioned(
                 top: statusTop, left: 14, right: 90, child: _benchPanel()),
@@ -2621,30 +2588,27 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       left: 24,
       right: 24,
       bottom: _safeBottom + 8,
-      child: ListenableBuilder(
-        listenable: _ai,
-        builder: (_, __) => CompactDock(
-          tool: _tool,
-          presets: _presets,
-          activeChalk: _chalk,
-          trayOpen: _trayOpen,
-          aiBusy: _ai.busy,
-          aiMenuOpen: _aiMenuOpen,
-          canUndo: _mode == StudioMode.paged
-              ? _engines[_page].canUndo
-              : _infinite.canUndo,
-          canRedo: _mode == StudioMode.paged
-              ? _engines[_page].canRedo
-              : _infinite.canRedo,
-          onOpenTray: _toggleTray,
-          onToggleEraser: _toggleEraser,
-          onUndo: _undo,
-          onRedo: _redo,
-          onAi: _onFabTap,
-          onFocus: _enterFocus,
-          onAiPressStart: _onAiPressStart,
-          onAiPressEnd: _onAiPressEnd,
-        ),
+      child: CompactDock(
+        tool: _tool,
+        presets: _presets,
+        activeChalk: _chalk,
+        trayOpen: _trayOpen,
+        aiBusy: _aiIntent.busy,
+        aiMenuOpen: _aiMenuOpen,
+        canUndo: _mode == StudioMode.paged
+            ? _engines[_page].canUndo
+            : _infinite.canUndo,
+        canRedo: _mode == StudioMode.paged
+            ? _engines[_page].canRedo
+            : _infinite.canRedo,
+        onOpenTray: _toggleTray,
+        onToggleEraser: _toggleEraser,
+        onUndo: _undo,
+        onRedo: _redo,
+        onAi: _onFabTap,
+        onFocus: _enterFocus,
+        onAiPressStart: _onAiPressStart,
+        onAiPressEnd: _onAiPressEnd,
       ),
     );
   }

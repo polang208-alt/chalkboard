@@ -98,4 +98,46 @@ void main() {
     replayed = replayStrokes(replayed, events);
     expect(replayed, isEmpty);
   });
+
+  test('撤销 / 重做变换都落 StrokesTransformed 事件，回放与文档一致', () {
+    final d = BoardDocument()..restoreStrokes([line(0)]);
+    d.drainEvents();
+    final s = d.strokes.single;
+
+    d.transformStrokes({s: const ui.Offset(10, 20)});
+    d.removeLast(); // 撤销移动
+    final undone = d.drainEvents();
+    expect(undone.whereType<StrokesTransformed>(), hasLength(2),
+        reason: '移动 + 撤销移动各一条');
+    expect(replayStrokes([s], undone).single.points.first.pos,
+        const ui.Offset(0, 0));
+    expect(s.points.first.pos, const ui.Offset(0, 0));
+
+    d.redoLast(); // 重做移动
+    final redone = d.drainEvents();
+    expect(redone.whereType<StrokesTransformed>(), hasLength(1));
+    expect(replayStrokes([s], [...undone, ...redone]).single.points.first.pos,
+        const ui.Offset(10, 20));
+  });
+
+  test('批量重做：整批逐笔记 StrokesAdded，回放后整批都在', () {
+    final d = BoardDocument();
+    d.beginBatch();
+    for (var i = 0; i < 3; i++) {
+      d.beginStroke(ui.Offset(0, i * 10.0), .5, chalk,
+          simulatedPressure: false, author: StrokeAuthor.ai);
+      d.extendStroke(ui.Offset(20, i * 10.0), .5);
+      d.endStroke();
+    }
+    d.endBatch();
+    final ids = [for (final s in d.strokes) s.id];
+
+    d.removeLast();
+    d.drainEvents();
+    d.redoLast();
+    final events = d.drainEvents();
+    expect(events.whereType<StrokesAdded>(), hasLength(3),
+        reason: '不能只记第一笔，否则崩溃重启后整批会丢');
+    expect([for (final s in replayStrokes([], events)) s.id], ids);
+  });
 }

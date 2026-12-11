@@ -43,7 +43,7 @@ void main() {
   });
 
   group('applyMoves', () {
-    test('区域成员按组中心平移，记录旧点位', () {
+    test('区域成员按组中心平移，返回 true', () {
       final doc = BoardDocument();
       _seed(doc, const Offset(0, 0), const Offset(100, 100));
       final plan = _plan([
@@ -53,9 +53,7 @@ void main() {
           to: Offset(300, 300),
         ),
       ]);
-      final rec = BoardTransform.applyMoves(doc, plan);
-      expect(rec.oldPoints, hasLength(1));
-      expect(rec.addedDecorations, isEmpty);
+      expect(BoardTransform.applyMoves(doc, plan), isTrue);
       // 组中心 ~ (50,50) → delta (250,250)
       expect(doc.strokes.first.points.first.pos.dx, closeTo(250, 1));
       expect(doc.strokes.first.points.first.pos.dy, closeTo(250, 1));
@@ -64,7 +62,7 @@ void main() {
           hasLength(1));
     });
 
-    test('目标已在原处（位移 <20）→ 不动', () {
+    test('目标已在原处（位移 <20）→ 不动，返回 false', () {
       final doc = BoardDocument();
       _seed(doc, const Offset(0, 0), const Offset(100, 100));
       final plan = _plan([
@@ -74,8 +72,7 @@ void main() {
           to: Offset(55, 55),
         ),
       ]);
-      final rec = BoardTransform.applyMoves(doc, plan);
-      expect(rec.oldPoints, isEmpty);
+      expect(BoardTransform.applyMoves(doc, plan), isFalse);
       expect(doc.strokes.first.points.first.pos, const Offset(0, 0));
     });
 
@@ -143,8 +140,8 @@ void main() {
     });
   });
 
-  group('undo', () {
-    test('恢复移动前的点位并删除装饰', () {
+  group('整轮撤销（移动 + 装饰）', () {
+    test('batch 内的移动与装饰合成一个撤销单元：撤销一次全部还原', () {
       final doc = BoardDocument();
       _seed(doc, const Offset(0, 0), const Offset(100, 100));
       final plan = _plan([
@@ -156,7 +153,8 @@ void main() {
         const TransformAction(
             kind: TransformKind.box, around: Rect.fromLTWH(0, 0, 200, 200)),
       ]);
-      final rec = BoardTransform.applyMoves(doc, plan);
+      doc.beginBatch(); // 意图链路：移动 + 落笔同属一轮
+      expect(BoardTransform.applyMoves(doc, plan), isTrue);
       final specs = BoardTransform.decorationsFor(doc, plan,
           boardBounds: const Rect.fromLTWH(0, 0, 400, 400));
       for (final spec in specs) {
@@ -166,13 +164,18 @@ void main() {
         for (var i = 1; i < spec.points.length; i++) {
           doc.extendStroke(spec.points[i], .5);
         }
-        rec.addedDecorations.add(doc.endStroke()!);
+        doc.endStroke();
       }
+      doc.endBatch();
       expect(doc.strokes.length, greaterThan(1));
 
-      BoardTransform.undo(doc, rec);
+      doc.removeLast(); // 一次撤销：装饰消失 + 原稿回到原位
       expect(doc.strokes, hasLength(1));
       expect(doc.strokes.first.points.first.pos, const Offset(0, 0));
+
+      doc.redoLast(); // 一次重做：原稿再移动 + 装饰回来
+      expect(doc.strokes.length, greaterThan(1));
+      expect(doc.strokes.first.points.first.pos.dx, closeTo(250, 1));
     });
   });
 }

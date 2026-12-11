@@ -6,25 +6,17 @@ import '../engine/stroke.dart';
 import 'ai_task.dart';
 import 'stroke_library.dart';
 
-/// 一次 AI 编辑的撤销记录：移动过的笔画旧点位 + 新增的装饰笔画。
-class AiEditRecord {
-  final Map<Stroke, List<StrokePoint>> oldPoints;
-  final List<Stroke> addedDecorations;
-  AiEditRecord({Map<Stroke, List<StrokePoint>>? oldPoints,
-      List<Stroke>? addedDecorations})
-      : oldPoints = oldPoints ?? {},
-        addedDecorations = addedDecorations ?? [];
-}
-
 /// 变换执行引擎：TransformPlan（模型语义）→ 几何操作（本地执行）。
 ///
 /// 核心分工：模型只输出区域级语义（哪块内容 → 哪里；哪块要加框），
 /// 本地负责全部几何——笔画分组判定、平移量计算、装饰笔画生成。
 /// 坐标容错从「像素级」降到「区域级」，模型输出歪 10pt 无影响。
+///
+/// 撤销：移动与装饰都走文档的普通撤销栈（`transformStrokes` 压栈；
+/// 一轮 AI 编辑用 `beginBatch/endBatch` 把移动与落笔并成一个单元）。
 class BoardTransform {
-  /// 执行 plan 的移动部分（瞬时）。返回撤销记录（装饰笔画写入后由调用方登记）。
-  static AiEditRecord applyMoves(BoardDocument doc, TransformPlan plan) {
-    final oldPoints = <Stroke, List<StrokePoint>>{};
+  /// 执行 plan 的移动部分（瞬时）。返回是否真的移动了笔画。
+  static bool applyMoves(BoardDocument doc, TransformPlan plan) {
     final deltas = <Stroke, ui.Offset>{};
     final claimed = <Stroke>{}; // 已在前面 move 分组的笔画不重复认领
     for (final a in plan.actions.where((a) => a.kind == TransformKind.move)) {
@@ -44,12 +36,12 @@ class BoardTransform {
 
       for (final s in members) {
         claimed.add(s);
-        oldPoints[s] = List.of(s.points);
         deltas[s] = delta;
       }
     }
+    if (deltas.isEmpty) return false;
     doc.transformStrokes(deltas);
-    return AiEditRecord(oldPoints: oldPoints, addedDecorations: []);
+    return true;
   }
 
   /// plan 的装饰部分 → 本地笔画规格（调用方逐笔动画写入）。
@@ -90,16 +82,6 @@ class BoardTransform {
       }
     }
     return specs;
-  }
-
-  /// 撤销整个 AI 编辑（恢复移动 + 删除装饰）。
-  static void undo(BoardDocument doc, AiEditRecord record) {
-    if (record.oldPoints.isNotEmpty) {
-      doc.applyStrokePoints(record.oldPoints);
-    }
-    if (record.addedDecorations.isNotEmpty) {
-      doc.removeStrokes(record.addedDecorations);
-    }
   }
 
   /// 区域成员判定：笔画包围盒与区域交集面积 > 笔画包围盒面积的 55%。

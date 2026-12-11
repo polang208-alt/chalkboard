@@ -97,13 +97,15 @@ void main() {
     expect(find.textContaining('已改用本地规则'), findsOneWidget);
     expect(find.textContaining('画：猫'), findsOneWidget);
 
-    // 整组 AI 编辑走同一撤销入口。
-    await tester.tap(find.byKey(const Key('ai-fab')));
-    await tester.pumpAndSettle();
-    expect(find.text('撤销 AI 修改'), findsOneWidget);
-    await tester.tap(find.text('撤销 AI 修改'));
+    // 整轮 AI 编辑进普通撤销栈：工具坞撤销一次就撤掉整轮（不再有「撤销 AI 修改」入口）。
+    expect(find.text('撤销 AI 修改'), findsNothing);
+    await tester.tap(find.byKey(const Key('undo')));
     await tester.pumpAndSettle();
     expect(board(tester).engine.doc.strokes.length, before);
+    // 重做一次，整轮回来。
+    await tester.tap(find.byKey(const Key('redo')));
+    await tester.pumpAndSettle();
+    expect(board(tester).engine.doc.strokes.length, greaterThan(before));
     await tester.pump(const Duration(seconds: 31));
   });
 

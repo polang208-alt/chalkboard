@@ -12,30 +12,54 @@ class RemovedStroke {
   const RemovedStroke(this.stroke, this.cells);
 }
 
-/// 撤销栈的操作记录：提交一笔，或一次局部擦除（若干单元，含原下标与保留段）。
+/// 撤销栈的操作记录：提交一笔、一次局部擦除，或一次批量变换。
 class _UndoOp {
   final Stroke? committed;
   final List<Stroke>? batch;
   final List<_EraseUnit> units;
   final Stroke? trail;
+
+  /// 批量变换（AI 移动已有内容）：[oldPoints] 撤销用，[newPoints] 重做用。
+  final Map<Stroke, List<StrokePoint>>? oldPoints;
+  final Map<Stroke, List<StrokePoint>>? newPoints;
+
   _UndoOp.commit(Stroke s)
       : committed = s,
         batch = null,
         units = const [],
-        trail = null;
+        trail = null,
+        oldPoints = null,
+        newPoints = null;
 
   /// 一次性导入（涂鸦 / 描摹）：整组笔画作为一个撤销单元。
   _UndoOp.batch(List<Stroke> s)
       : committed = null,
         batch = s,
         units = const [],
-        trail = null;
+        trail = null,
+        oldPoints = null,
+        newPoints = null;
 
   /// 局部擦除：碰到的原笔 → 拆成保留段（parts 为空 = 整条被擦）。
   /// [trail] 为这次擦除手势的轨迹，撤销时一并撤掉。
   _UndoOp.erase2(this.units, this.trail)
       : committed = null,
-        batch = null;
+        batch = null,
+        oldPoints = null,
+        newPoints = null;
+
+  _UndoOp.transform(this.oldPoints, this.newPoints)
+      : committed = null,
+        batch = null,
+        units = const [],
+        trail = null;
+
+  /// 一轮 AI 编辑 = 同一批落笔（[strokes]）+ 同一批变换（old → new），一次撤销。
+  _UndoOp.batchTransform(List<Stroke> strokes, this.oldPoints, this.newPoints)
+      : committed = null,
+        batch = strokes,
+        units = const [],
+        trail = null;
 }
 
 /// 一次局部擦除单元：原笔画 + 它当时在文档里的下标 + 替换它的保留段。
@@ -98,16 +122,20 @@ class BoardDocument extends ChangeNotifier {
 
   void Function()? onCleared;
 
-  /// 撤销操作栈（提交 / 擦除 / 批量导入三类操作，LIFO）。
+  /// 撤销操作栈（提交 / 擦除 / 批量导入 / 批量变换四类操作，LIFO）。
   final List<_UndoOp> _ops = [];
 
   /// 重做栈：[removeLast] 弹出的操作压入此处，[redoLast] 按逆序重放。
-  /// 任何绕过操作栈直接改动内容的编辑（AI 变换/移除、批量重放）都会清空它，
+  /// 任何绕过操作栈直接改动内容的编辑（AI 直接改点位、批量重放）都会清空它，
   /// 标准语义：编辑之后不能跨过新编辑重做。
   final List<_UndoOp> _redoOps = [];
 
-  /// 非 null 时表示正在批量导入；期间提交的笔画会合成一个撤销单元。
+  /// 非 null 时表示正在批量导入；期间提交的 AI 笔画会合成一个撤销单元。
   List<Stroke>? _batchStrokes;
+
+  /// 批量期间的变换（移动前 / 移动后点位）；[endBatch] 时与批量笔画合成一个撤销单元。
+  Map<Stroke, List<StrokePoint>>? _batchOld;
+  Map<Stroke, List<StrokePoint>>? _batchNew;
 
   /// 正在进行的板擦手势（实时擦除会话）；null = 没有板擦在走。
   _EraseSession? _erase;
@@ -184,9 +212,11 @@ class BoardDocument extends ChangeNotifier {
     strokes.add(a);
     _register(a);
     final batch = _batchStrokes;
-    if (batch != null) {
+    if (batch != null && a.author == StrokeAuthor.ai) {
       batch.add(a);
     } else {
+      // 批量导入期间用户自己落的一笔不进 AI 的撤销单元：
+      // 否则撤销 AI 那一轮会连带撤掉用户自己的笔迹。
       _ops.add(_UndoOp.commit(a));
       _redoOps.clear(); // 新编辑使重做失效
     }
@@ -221,22 +251,32 @@ class BoardDocument extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 把接下来提交的若干笔画合并成一个撤销单元。
-  /// 与引擎层 beginImport/endImport 配对使用，调用方必须 try/finally 收口。
+  /// 把接下来提交的若干 AI 笔画合并成一个撤销单元（AI 一轮落笔 = 一次撤销）。
+  /// 期间人类自己的落笔仍各自成单元。调用方必须 try/finally 收口。
   void beginBatch() {
     if (_erase != null) _settleErase();
     _batchStrokes = <Stroke>[];
+    _batchOld = null;
+    _batchNew = null;
   }
 
   void endBatch() {
     final b = _batchStrokes;
+    final bo = _batchOld;
+    final bn = _batchNew;
     _batchStrokes = null;
-    if (b == null || b.isEmpty) return;
+    _batchOld = null;
+    _batchNew = null;
+    final strokes = b ?? const <Stroke>[];
+    if (strokes.isEmpty && bo == null) return;
     _redoOps.clear(); // 新编辑使重做失效
-    if (b.length == 1) {
-      _ops.add(_UndoOp.commit(b.first));
+    if (bo != null && bn != null) {
+      // 移动 + 落笔合成一个撤销单元：撤销一次撤掉整轮 AI 编辑。
+      _ops.add(_UndoOp.batchTransform(strokes, bo, bn));
+    } else if (strokes.length == 1) {
+      _ops.add(_UndoOp.commit(strokes.first));
     } else {
-      _ops.add(_UndoOp.batch(b));
+      _ops.add(_UndoOp.batch(strokes));
     }
   }
 
@@ -246,6 +286,31 @@ class BoardDocument extends ChangeNotifier {
     if (_erase != null) _settleErase();
     if (_redoOps.isEmpty) return;
     final op = _redoOps.removeLast();
+    final newPts = op.newPoints;
+    if (newPts != null) {
+      // 重做批量变换（可能带同一轮的 AI 落笔）：
+      // 先把点位写回移动后，再把这批笔画按原顺序追加回去。
+      final (moved, oldBounds) = _writePoints(newPts);
+      final restored = <Stroke>[];
+      final batch = op.batch;
+      if (batch != null) {
+        for (final s in batch) {
+          strokes.add(s);
+          _register(s);
+          onStrokeCommitted?.call(s); // 逐笔增量烘焙：追加在末尾，z 序正确
+          restored.add(s);
+        }
+      }
+      if (moved.isEmpty && restored.isEmpty) return;
+      _ops.add(op);
+      _afterPointsWritten(moved, oldBounds);
+      for (final s in restored) {
+        revision++;
+        _pendingEvents.add(StrokesAdded(revision, s));
+      }
+      if (restored.isNotEmpty) notifyListeners();
+      return;
+    }
     final batch = op.batch;
     if (batch != null) {
       for (final s in batch) {
@@ -254,8 +319,10 @@ class BoardDocument extends ChangeNotifier {
         onStrokeCommitted?.call(s); // 逐笔增量烘焙：追加在末尾，z 序正确
       }
       _ops.add(op);
-      revision++;
-      _pendingEvents.add(StrokesAdded(revision, batch.first));
+      for (final s in batch) {
+        revision++;
+        _pendingEvents.add(StrokesAdded(revision, s)); // 逐笔记事件：整批都能回放
+      }
       notifyListeners();
       return;
     }
@@ -314,12 +381,41 @@ class BoardDocument extends ChangeNotifier {
   /// 撤销上一步操作。
   ///
   /// 上一步是提交 → 移除该笔（返回 RemovedStroke）；
-  /// 上一步是擦除 → 把被删笔画按原下标放回（LIFO 保证下标仍有效），返回 null。
+  /// 上一步是擦除 → 把被删笔画按原下标放回（LIFO 保证下标仍有效），返回 null；
+  /// 上一步是批量变换（可能带同一轮 AI 落笔）→ 撤掉那批笔画并把点位写回移动前。
   RemovedStroke? removeLast() {
     if (_erase != null) _settleErase(); // 板擦还按着就撤销：先把手势结算成一次擦除
     if (_ops.isEmpty) return null;
     final op = _ops.removeLast();
     // 压入重做栈（真正改动过内容的操作才有资格被重做）。
+    final oldPts = op.oldPoints;
+    if (oldPts != null) {
+      // 撤销批量变换（可能带同一轮的 AI 落笔）：
+      // 先撤掉这批笔画，再把被移动的笔画写回移动前的点位。
+      final removed = <Stroke>[];
+      final cells = <String>[];
+      final batch = op.batch;
+      if (batch != null) {
+        for (final s in batch.reversed) {
+          final i = strokes.lastIndexOf(s);
+          if (i < 0) continue;
+          strokes.removeAt(i);
+          cells.addAll(_unregister(s));
+          removed.add(s);
+        }
+      }
+      final (moved, oldBounds) = _writePoints(oldPts);
+      if (removed.isEmpty && moved.isEmpty) return null;
+      _redoOps.add(op);
+      if (removed.isNotEmpty) {
+        onStrokesRemoved?.call(removed);
+        revision++;
+        _pendingEvents
+            .add(StrokesRemoved(revision, [for (final s in removed) s.id]));
+      }
+      _afterPointsWritten(moved, oldBounds);
+      return removed.isEmpty ? null : RemovedStroke(removed.first, cells);
+    }
     final batch = op.batch;
     if (batch != null) {
       final removed = <Stroke>[];
@@ -409,6 +505,8 @@ class BoardDocument extends ChangeNotifier {
     _ops.clear();
     _redoOps.clear();
     _batchStrokes = null;
+    _batchOld = null;
+    _batchNew = null;
     onCleared?.call();
     revision++;
     _pendingEvents.add(BoardCleared(revision));
@@ -436,6 +534,8 @@ class BoardDocument extends ChangeNotifier {
     _ops.clear();
     _redoOps.clear();
     _batchStrokes = null;
+    _batchOld = null;
+    _batchNew = null;
     for (final s in list) {
       strokes.add(s);
       _register(s);
@@ -447,29 +547,44 @@ class BoardDocument extends ChangeNotifier {
 
   // ---------------- AI 整板编辑（v0.5：批量变换 + 装饰管理） ----------------
 
-  /// 批量平移笔画（AI 粗稿整理）。重新注册空间网格并触发缓存失效。
-  /// 不进撤销栈——AI 编辑的撤销走独立的 AiEditRecord（右下角 ↩ 按钮）。
+  /// 批量平移笔画（AI 整理 / 意图执行的 move 动作）。重新注册空间网格并触发缓存失效。
+  /// 整批变换压入普通撤销栈：工具坞的撤销/重做能撤掉 AI 的移动。
   void transformStrokes(Map<Stroke, ui.Offset> deltas) {
     if (deltas.isEmpty) return;
     if (_erase != null) _settleErase();
-    _redoOps.clear(); // 绕过操作栈的编辑使重做失效
     final moved = <Stroke>[];
     final oldBounds = <ui.Rect>[];
+    final oldPoints = <Stroke, List<StrokePoint>>{};
+    final newPoints = <Stroke, List<StrokePoint>>{};
     for (final e in deltas.entries) {
       final s = e.key;
       if (!strokes.contains(s)) continue;
       final d = e.value;
       if (d == ui.Offset.zero) continue;
       oldBounds.add(strokeBounds(s)); // 移动前采集
+      oldPoints[s] = copyPoints(s.points);
       for (var i = 0; i < s.points.length; i++) {
         final p = s.points[i];
         s.points[i] = StrokePoint(p.pos + d, p.pressure);
       }
+      newPoints[s] = copyPoints(s.points);
       _unregister(s);
       _register(s);
       moved.add(s);
     }
     if (moved.isEmpty) return;
+    if (_batchStrokes != null) {
+      // 批量期间（AI 一轮编辑）：变换并入同一个撤销单元。
+      final bo = _batchOld ??= <Stroke, List<StrokePoint>>{};
+      final bn = _batchNew ??= <Stroke, List<StrokePoint>>{};
+      for (final e in oldPoints.entries) {
+        bo.putIfAbsent(e.key, () => e.value); // 同一条被移动两次：以最初的旧点位为准
+      }
+      bn.addAll(newPoints);
+    } else {
+      _ops.add(_UndoOp.transform(oldPoints, newPoints));
+    }
+    _redoOps.clear(); // 新编辑使重做失效
     onStrokesTransformed?.call(moved, oldBounds);
     revision++;
     _pendingEvents.add(StrokesTransformed(revision, {
@@ -478,13 +593,13 @@ class BoardDocument extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 恢复笔画点位（AI 撤销：把移动过的笔画写回旧坐标）。
-  void applyStrokePoints(Map<Stroke, List<StrokePoint>> old) {
-    if (_erase != null) _settleErase();
-    _redoOps.clear(); // 绕过操作栈的编辑使重做失效
+  /// 把一批笔画的点位整体写成给定坐标（撤销 / 重做变换共用）。
+  /// 返回 (改动的笔画, 改前包围盒)。
+  (List<Stroke>, List<ui.Rect>) _writePoints(
+      Map<Stroke, List<StrokePoint>> points) {
     final moved = <Stroke>[];
     final oldBounds = <ui.Rect>[];
-    for (final e in old.entries) {
+    for (final e in points.entries) {
       final s = e.key;
       if (!strokes.contains(s)) continue;
       oldBounds.add(strokeBounds(s));
@@ -495,32 +610,17 @@ class BoardDocument extends ChangeNotifier {
       _register(s);
       moved.add(s);
     }
+    return (moved, oldBounds);
+  }
+
+  /// 写入点位后的收尾：失效回调 + 事件 + 通知（撤销 / 重做变换共用）。
+  void _afterPointsWritten(List<Stroke> moved, List<ui.Rect> oldBounds) {
     if (moved.isEmpty) return;
     onStrokesTransformed?.call(moved, oldBounds);
     revision++;
     _pendingEvents.add(StrokesTransformed(revision, {
       for (final s in moved) s.id: copyPoints(s.points),
     }));
-    notifyListeners();
-  }
-
-  /// 按对象移除笔画（AI 撤销其装饰；不进撤销栈）。
-  void removeStrokes(List<Stroke> list) {
-    if (_erase != null) _settleErase();
-    _redoOps.clear(); // 绕过操作栈的编辑使重做失效
-    final removed = <Stroke>[];
-    for (final s in list) {
-      final i = strokes.indexOf(s);
-      if (i < 0) continue;
-      strokes.removeAt(i);
-      _unregister(s);
-      removed.add(s);
-    }
-    if (removed.isEmpty) return;
-    onStrokesRemoved?.call(removed);
-    revision++;
-    _pendingEvents
-        .add(StrokesRemoved(revision, [for (final s in removed) s.id]));
     notifyListeners();
   }
 

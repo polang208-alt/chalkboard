@@ -8,8 +8,10 @@ import 'package:chalkboard_mvp/engine/stroke.dart';
 const chalk = StrokeStyle(color: ui.Color(0xFFF6F1E4), size: 8);
 const eraser = StrokeStyle(color: ui.Color(0x00000000), size: 24, eraser: true);
 
-void drawLine(BoardDocument d, {double y = 0}) {
-  d.beginStroke(ui.Offset(0, y), .5, chalk, simulatedPressure: false);
+void drawLine(BoardDocument d,
+    {double y = 0, StrokeAuthor author = StrokeAuthor.human}) {
+  d.beginStroke(ui.Offset(0, y), .5, chalk,
+      simulatedPressure: false, author: author);
   for (final x in [50.0, 100.0, 150.0, 200.0]) {
     d.extendStroke(ui.Offset(x, y), .5);
   }
@@ -65,8 +67,8 @@ void main() {
     test('批量导入（涂鸦/描摹）整组撤销 → 整组重做，z 序正确', () {
       final d = BoardDocument();
       d.beginBatch();
-      drawLine(d, y: 0);
-      drawLine(d, y: 100);
+      drawLine(d, y: 0, author: StrokeAuthor.ai);
+      drawLine(d, y: 100, author: StrokeAuthor.ai);
       d.endBatch();
       expect(d.strokes, hasLength(2));
 
@@ -76,6 +78,23 @@ void main() {
       expect(d.strokes, hasLength(2));
       expect(d.strokes.first.points.first.pos.dy, 0);
       expect(d.strokes.last.points.first.pos.dy, 100);
+    });
+
+    test('批量期间人类自己落笔：各算各的撤销单元，不被 AI 那一轮吞掉', () {
+      final d = BoardDocument();
+      d.beginBatch();
+      drawLine(d, y: 0, author: StrokeAuthor.ai);
+      drawLine(d, y: 100); // 用户在 AI 落笔期间写的一笔
+      drawLine(d, y: 200, author: StrokeAuthor.ai);
+      d.endBatch();
+      expect(d.strokes, hasLength(3));
+
+      d.removeLast(); // 只撤 AI 那一轮
+      expect(d.strokes, hasLength(1));
+      expect(d.strokes.single.points.first.pos.dy, 100);
+
+      d.removeLast(); // 再撤用户那一笔
+      expect(d.strokes, isEmpty);
     });
 
     test('局部擦除：撤销还原整条 → 重做重新拆成两截，轨迹也回来', () {
@@ -98,7 +117,7 @@ void main() {
       expect(d.eraseTrails, isEmpty);
     });
 
-    test('清空与绕过操作栈的编辑（AI 变换/移除）都使重做失效', () {
+    test('清空与 AI 变换都使重做失效', () {
       final d = BoardDocument();
       drawLine(d);
       d.removeLast();
@@ -109,7 +128,7 @@ void main() {
       d.redoLast();
       expect(d.strokes, isEmpty);
 
-      // AI 变换路径：绕过操作栈的编辑必须使重做失效
+      // AI 变换现在进普通撤销栈，但它仍是一次新编辑：重做必须失效。
       final d2 = BoardDocument();
       drawLine(d2);
       drawLine(d2, y: 100);
@@ -117,17 +136,30 @@ void main() {
       d2.removeLast(); // 撤销后一笔，重做栈非空，且第一笔仍可变换
       expect(d2.canRedo, isTrue);
       d2.transformStrokes({target: const ui.Offset(10, 0)});
-      expect(d2.canRedo, isFalse, reason: 'AI 变换绕过操作栈，重做必须失效');
+      expect(d2.canRedo, isFalse, reason: '变换是新编辑，重做必须失效');
     });
 
-    test('removeStrokes（AI 撤销装饰）同样使重做失效', () {
+    test('AI 移动进普通撤销栈：撤销写回原点位，重做再移动，缓存失效钩子都触发', () {
       final d = BoardDocument();
       drawLine(d);
-      drawLine(d, y: 100);
-      d.removeLast(); // 重做栈非空，且第一笔仍可移除
+      final s = d.strokes.single;
+      final before = List.of(s.points);
+      var transformed = 0;
+      d.onStrokesTransformed = (moved, _) => transformed += moved.length;
+
+      d.transformStrokes({s: const ui.Offset(40, 0)});
+      expect(s.points.first.pos, const ui.Offset(40, 0));
+      expect(transformed, 1);
+      expect(d.canUndo, isTrue, reason: '移动本身占一个撤销位');
+
+      d.removeLast();
+      expect(s.points.first.pos, before.first.pos, reason: '撤销：写回移动前');
+      expect(transformed, 2, reason: '撤销也要触发缓存失效');
       expect(d.canRedo, isTrue);
-      d.removeStrokes([d.strokes.first]);
-      expect(d.canRedo, isFalse);
+
+      d.redoLast();
+      expect(s.points.first.pos, const ui.Offset(40, 0), reason: '重做：写回移动后');
+      expect(transformed, 3);
     });
   });
 

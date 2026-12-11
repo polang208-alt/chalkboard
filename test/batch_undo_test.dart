@@ -62,4 +62,48 @@ void main() {
     d.endBatch();
     expect(d.removeLast(), isNull);
   });
+
+  test('AI 一轮 = 移动 + 落笔：一次撤销全部还原', () {
+    final d = BoardDocument();
+    d.beginStroke(const ui.Offset(0, 0), 0.5, style, simulatedPressure: false);
+    d.extendStroke(const ui.Offset(50, 0), 0.5);
+    d.endStroke();
+    final human = d.strokes.single;
+
+    d.beginBatch();
+    d.transformStrokes({human: const ui.Offset(100, 0)});
+    for (var i = 0; i < 2; i++) {
+      d.beginStroke(ui.Offset(i * 10.0, 200), 0.5, style,
+          simulatedPressure: false, author: StrokeAuthor.ai);
+      d.extendStroke(ui.Offset(i * 10.0 + 5, 220), 0.5);
+      d.endStroke();
+    }
+    d.endBatch();
+    expect(d.strokes, hasLength(3));
+    expect(human.points.first.pos, const ui.Offset(100, 0));
+
+    final r = d.removeLast();
+    expect(r, isNotNull);
+    expect(d.strokes, hasLength(1), reason: 'AI 落笔与移动一起撤掉');
+    expect(human.points.first.pos, const ui.Offset(0, 0), reason: '原稿回到原位');
+    expect(d.removeLast(), isNotNull, reason: '原稿自己的撤销位还在');
+    expect(d.strokes, isEmpty);
+  });
+
+  test('只有移动没有落笔：仍是一个可撤销单元', () {
+    final d = BoardDocument();
+    d.beginStroke(const ui.Offset(0, 0), 0.5, style, simulatedPressure: false);
+    d.extendStroke(const ui.Offset(50, 0), 0.5);
+    d.endStroke();
+    final human = d.strokes.single;
+
+    d.beginBatch();
+    d.transformStrokes({human: const ui.Offset(30, 40)});
+    d.endBatch();
+    expect(human.points.first.pos, const ui.Offset(30, 40));
+
+    d.removeLast();
+    expect(human.points.first.pos, const ui.Offset(0, 0));
+    expect(d.strokes, hasLength(1));
+  });
 }
