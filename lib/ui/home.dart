@@ -59,6 +59,7 @@ import '../session/project_session.dart';
 import '../storage/project_record.dart';
 import '../storage/repo_factory.dart' show openDefaultRepo, ProjectRepo;
 import 'controllers/export_controller.dart';
+import 'brush_settings.dart';
 import 'controllers/ai_intent_controller.dart';
 import 'controllers/session_controller.dart';
 import 'board_thumb.dart';
@@ -1204,6 +1205,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final doc = _activeDoc;
     final total = result.strokes.length;
     final strokeScale = loadStrokeScale();
+    final machineBrush = loadMachineBrush(); // 设置页：描摹/涂鸦用的笔刷
     var points = 0;
     var written = 0;
     final sw = Stopwatch()..start();
@@ -1215,7 +1217,10 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     try {
       for (final spec in result.strokes) {
         final style = StrokeStyle(
-            color: spec.color, size: spec.size * strokeScale, streamline: 0.25);
+            color: spec.color,
+            size: spec.size * strokeScale,
+            streamline: 0.25,
+            brush: machineBrush);
         final pres = spec.pressures;
         doc.beginStroke(
             spec.points.first, pres != null ? pres.first : 0.5, style,
@@ -2324,6 +2329,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final out = <Stroke>[];
     if (specs.isEmpty) return out;
     final strokeScale = loadStrokeScale();
+    final machineBrush = loadMachineBrush(); // 设置页：AI 落笔用的笔刷
     final total = specs.length;
     var written = 0;
     if (_mode == StudioMode.paged) _engines[_page].beginImport();
@@ -2337,7 +2343,10 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           waited++;
         }
         final style = StrokeStyle(
-            color: spec.color, size: spec.size * strokeScale, streamline: 0.25);
+            color: spec.color,
+            size: spec.size * strokeScale,
+            streamline: 0.25,
+            brush: machineBrush);
         final pres = spec.pressures;
         doc.beginStroke(
             spec.points.first, pres != null ? pres.first : 0.5, style,

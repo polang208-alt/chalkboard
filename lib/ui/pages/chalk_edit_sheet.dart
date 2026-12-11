@@ -261,7 +261,7 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
                       _brushPicker(),
                       const SizedBox(height: 4),
                       const Text(
-                        '经典粉笔 = 原有观感；粉笔感 = 边缘毛糙、有石板孔隙、轻重有浓淡。',
+                        '细腻 = 原有观感；粗糙 = 边缘毛糙、有石板孔隙、轻重有浓淡。',
                         style: TextStyle(
                             color: Color(0xFF8FA08A), fontSize: 11.5, height: 1.5),
                       ),

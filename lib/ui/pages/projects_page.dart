@@ -375,32 +375,33 @@ class _ProjectsPageState extends State<ProjectsPage> {
                   label: '返回画布',
                   onTap: () => Navigator.of(context).maybePop(),
                 ),
-                const Spacer(),
+                const Expanded(
+                  child: Text(
+                    '我的黑板',
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: ChalkColors.cream,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
                 if (hasMenu)
                   _headerButton(
                     key: const Key('cabinet-menu'),
                     icon: CupertinoIcons.ellipsis,
                     label: '黑板柜选项',
                     onTap: _cabinetMenu,
-                  ),
+                  )
+                else
+                  const SizedBox(width: 44),
               ],
             ),
           ),
         ),
-        const SizedBox(height: 2),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 24),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text('我的黑板',
-                style: TextStyle(
-                    color: ChalkColors.cream,
-                    fontSize: 28,
-                    fontWeight: FontWeight.w400,
-                    letterSpacing: -0.4)),
-          ),
-        ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 4),
         _subtitle(),
         const SizedBox(height: 2),
       ],
@@ -1354,24 +1355,25 @@ class _TrashPageState extends State<TrashPage> {
                     ),
                   ),
                 ),
+                const Expanded(
+                  child: Text(
+                    '最近删除',
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: ChalkColors.cream,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 44),
               ],
             ),
           ),
         ),
-        const SizedBox(height: 2),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 24),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text('最近删除',
-                style: TextStyle(
-                    color: ChalkColors.cream,
-                    fontSize: 28,
-                    fontWeight: FontWeight.w400,
-                    letterSpacing: -0.4)),
-          ),
-        ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 4),
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 24),
           child: Text('30 天后自动移除 · 可在此恢复',

@@ -13,11 +13,11 @@ enum Tool { chalk, eraser }
 ///
 /// 旧数据没有这个字段 → 一律按 [chalk] 读入，历史项目的观感不变。
 enum BrushKind {
-  /// 经典粉笔：实心底 + 颗粒 shader 两遍（项目原有观感）。
-  chalk('chalk', '经典粉笔'),
+  /// 细腻：实心底 + 颗粒 shader 两遍（项目原有观感）。
+  chalk('chalk', '细腻'),
 
-  /// 粉笔感：轮廓毛糙 + 石板孔隙 + 压力浓淡 + 起收笔干刷 + 粉尘晕。
-  chalkDry('chalk_dry', '粉笔感');
+  /// 粗糙：轮廓毛糙 + 石板孔隙 + 压力浓淡 + 起收笔干刷。
+  chalkDry('chalk_dry', '粗糙');
 
   const BrushKind(this.id, this.label);
 

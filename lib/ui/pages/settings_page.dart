@@ -7,10 +7,10 @@ import '../../engine/stroke.dart' show BrushKind;
 import '../../trace/trace_mode.dart';
 import '../../trace/ocr_language.dart';
 import 'stroke_preview.dart';
-import '../../trace/endpoints.dart';
 import '../../ai/http_ai_transport.dart';
 import '../brush_settings.dart';
 import '../chalk_theme.dart';
+import 'guide_page.dart';
 
 /// 设置页（iOS 风格）：Cupertino 大标题导航 + 分组卡片 + Cupertino 表单控件。
 /// 配置存本设备（web = localStorage），Key 不经过任何第三方服务器。
@@ -34,8 +34,6 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _obscure = true;
   bool _testing = false;
   String? _testResult;
-  late final TextEditingController _skelUrl;
-  late final TextEditingController _ocrUrl;
 
   @override
   void initState() {
@@ -49,8 +47,6 @@ class _SettingsPageState extends State<SettingsPage> {
     _apiKey = TextEditingController(text: _saved?.apiKey ?? '');
     _model = TextEditingController(text: _saved?.model ?? '');
     _thinking = _saved?.thinking ?? ThinkingMode.auto;
-    _skelUrl = TextEditingController(text: skeletonEndpointSaved());
-    _ocrUrl = TextEditingController(text: ocrEndpointSaved());
   }
 
   @override
@@ -58,8 +54,6 @@ class _SettingsPageState extends State<SettingsPage> {
     _endpoint.dispose();
     _apiKey.dispose();
     _model.dispose();
-    _skelUrl.dispose();
-    _ocrUrl.dispose();
     super.dispose();
   }
 
@@ -141,22 +135,11 @@ class _SettingsPageState extends State<SettingsPage> {
                     sliver: SliverList(
                       delegate: SliverChildListDelegate([
                         _section('图片描摹模式'),
-                        _info(
-                          '临摹：整图骨架化描摹，保留你的字迹形态（适合涂鸦/图形/签名，'
-                          '受照片质量影响）。iOS 端默认应用内推理（离线，随包内置模型）。\n'
-                          '誊写重写：自动识别文字行，汉字按标准板书笔顺重写为工整粉笔字'
-                          '（标点/数字用自绘笔画；未检出文字行时自动按临摹处理）。\n'
-                          '描摹不依赖任何字体；iOS 端除 OCR 外完全离线。',
-                        ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 2),
                         _modeSegment(),
                         const SizedBox(height: 16),
                         _section('誊写 OCR 语言'),
-                        _info(
-                          '默认模型覆盖中文、英文与日文；韩文需切换到随包韩文模型。'
-                          '切换只影响照片誊写，手写临摹不受影响。',
-                        ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 2),
                         _ocrLanguageSegment(),
                         CupertinoButton(
                           padding: EdgeInsets.zero,
@@ -169,12 +152,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         ),
                         const SizedBox(height: 18),
                         _section('笔触粗细'),
-                        _info(
-                          '临摹与誊写共用的粉笔笔画粗细。默认 1.0× 匹配原图检测到的'
-                          '笔画粗细（临摹用距离变换、誊写复用同一来源）；若字迹细、笔画'
-                          '粘连，往「细」调。下方为当前设置的真实笔触预览。',
-                        ),
-                        StrokePreview(scale: _strokeScale),
+                        StrokePreview(scale: _strokeScale, brush: _machineBrush),
                         Row(children: [
                           const Text('细',
                               style: TextStyle(
@@ -204,48 +182,10 @@ class _SettingsPageState extends State<SettingsPage> {
                         ]),
                         const SizedBox(height: 18),
                         _section('AI 与描摹的笔刷'),
-                        _info(
-                          'AI 落笔、照片描摹、涂鸦导入的笔画用哪种笔刷渲染。只影响新写的'
-                          '笔画；手写粉笔在粉笔盒里长按某支粉笔单独设置。',
-                        ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 2),
                         _machineBrushSegment(),
                         const SizedBox(height: 18),
-                        _section('描摹服务（可选自定义）'),
-                        _info(
-                          'iOS 临摹已默认走应用内推理，无需配置。以下服务端点仅在 '
-                          'web 端描摹与 OCR 誊写识别时使用；留空用默认部署。'
-                          '服务不可达时：临摹降级本地兜底，誊写降级为临摹。',
-                        ),
-                        _field('骨架服务 URL（临摹描摹）', _skelUrl,
-                            hint: kSkeletonEndpointDefault),
-                        _field('OCR 服务 URL（誊写识别）', _ocrUrl,
-                            hint: kOcrEndpointDefault),
-                        CupertinoButton(
-                          padding: EdgeInsets.zero,
-                          minimumSize: const Size(44, 36),
-                          alignment: Alignment.centerRight,
-                          onPressed: () {
-                            saveSkeletonEndpoint(_skelUrl.text);
-                            saveOcrEndpoint(_ocrUrl.text);
-                            setState(() {});
-                          },
-                          child: const Text('保存描摹服务设置',
-                              style: TextStyle(
-                                  color: Color(0xFF9FD8E8), fontSize: 13)),
-                        ),
-                        const SizedBox(height: 18),
                         _section('AI 配置 · 真实模型'),
-                        _info(
-                          '配置后右下角 AI 助理走真实模型：粗稿整理 / 粗稿美化 / '
-                          '「说一句话」让 AI 接过画笔（写字、画物体、整理）。'
-                          '请求会附上整板截图，模型需支持图片输入（多模态），'
-                          '只返回语义动作、笔画与几何由本地执行。'
-                          '失败或超时只落本地规则，不会换别的服务再试。'
-                          'web 端浏览器直连要求端点支持 CORS：OpenRouter ✓ / '
-                          'SiliconFlow ✓ / OpenAI 官方端点 ✗；iOS 无此限制。'
-                          '端点由你自己填，配置只保存在本设备。',
-                        ),
                         _field('端点 · OpenAI 兼容基地址', _endpoint,
                             hint: 'https://openrouter.ai/api/v1'),
                         _field('API Key（本地模型可留空）', _apiKey,
@@ -259,14 +199,6 @@ class _SettingsPageState extends State<SettingsPage> {
                         const Text('思考（reasoning）',
                             style: TextStyle(
                                 color: Color(0xFFD7DDCE), fontSize: 13)),
-                        const SizedBox(height: 4),
-                        _info(
-                          '推理型模型（nemotron / o 系列 / Qwen3-thinking / GLM 等）'
-                          '常把 token 花在推理上，正文为空——此时会提示「只返回了推理」。'
-                          '选「关闭」会发 reasoning.enabled=false 与 '
-                          'chat_template_kwargs.enable_thinking=false；'
-                          '端点忽略这两项时仍然无效，那就换个非推理模型。',
-                        ),
                         const SizedBox(height: 8),
                         _thinkingSegment(),
                         const SizedBox(height: 10),
@@ -305,9 +237,6 @@ class _SettingsPageState extends State<SettingsPage> {
                           _info(_testResult!),
                         ],
                         const SizedBox(height: 14),
-                        _section('粉笔盒'),
-                        _info('7 支预设粉笔（颜色 × 粗细）+ 刷子。自定义预设即将上线。'),
-                        const SizedBox(height: 14),
                         _section('关于'),
                         _kv('版本', '粉笔黑板 v$appVersion'),
                         _kv('引擎', 'Flutter 3.50 · perfect-freehand（笔迹几何）'),
@@ -324,6 +253,7 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  /// 顶栏：返回按钮与标题同一行（iOS 导航栏样式），右侧是「使用说明」入口。
   Widget _header() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -349,24 +279,39 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                   ),
                 ),
+                const Expanded(
+                  child: Text(
+                    '设置',
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: ChalkColors.cream,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                Semantics(
+                  button: true,
+                  label: '使用说明',
+                  child: GestureDetector(
+                    key: const Key('settings-guide'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _openGuide,
+                    child: const SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: Icon(CupertinoIcons.question_circle,
+                          size: 20, color: ChalkColors.cream),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
         ),
-        const SizedBox(height: 2),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 24),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text('设置',
-                style: TextStyle(
-                    color: ChalkColors.cream,
-                    fontSize: 28,
-                    fontWeight: FontWeight.w400,
-                    letterSpacing: -0.4)),
-          ),
-        ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 4),
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 24),
           child: Text('描摹、笔触与 AI 偏好 · 本机保存',
@@ -374,6 +319,12 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         const SizedBox(height: 4),
       ],
+    );
+  }
+
+  void _openGuide() {
+    Navigator.of(context).push(
+      CupertinoPageRoute<void>(builder: (_) => const GuidePage()),
     );
   }
 

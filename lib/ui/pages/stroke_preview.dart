@@ -11,7 +11,15 @@ import '../../trace/hanzi_strokes.dart';
 /// 颜色/几何/渲染器全部复用真实管线（StrokeRenderer），所见即所得。
 class StrokePreview extends StatefulWidget {
   final double scale;
-  const StrokePreview({super.key, required this.scale});
+
+  /// 预览用的笔刷（设置页切换「AI 与描摹的笔刷」时实时跟着变）。
+  final BrushKind brush;
+
+  const StrokePreview({
+    super.key,
+    required this.scale,
+    this.brush = BrushKind.chalk,
+  });
 
   @override
   State<StrokePreview> createState() => _StrokePreviewState();
@@ -44,7 +52,7 @@ class _StrokePreviewState extends State<StrokePreview> {
       ),
       child: _ready
           ? CustomPaint(
-              painter: _PreviewPainter(widget.scale),
+              painter: _PreviewPainter(widget.scale, widget.brush),
               child: const SizedBox.expand(),
             )
           : const Center(
@@ -57,7 +65,8 @@ class _StrokePreviewState extends State<StrokePreview> {
 
 class _PreviewPainter extends CustomPainter {
   final double scale;
-  _PreviewPainter(this.scale);
+  final BrushKind brush;
+  _PreviewPainter(this.scale, this.brush);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -85,7 +94,11 @@ class _PreviewPainter extends CustomPainter {
           StrokeRenderer.paintStroke(
             canvas,
             Stroke(
-              StrokeStyle(color: color, size: strokePx, streamline: 0.25),
+              StrokeStyle(
+                  color: color,
+                  size: strokePx,
+                  streamline: 0.25,
+                  brush: brush),
               [for (final p in pts) StrokePoint(p, 1.0)],
               false,
             ),
@@ -98,5 +111,6 @@ class _PreviewPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_PreviewPainter old) => old.scale != scale;
+  bool shouldRepaint(_PreviewPainter old) =>
+      old.scale != scale || old.brush != brush;
 }
