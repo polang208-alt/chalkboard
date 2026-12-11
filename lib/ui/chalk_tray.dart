@@ -117,6 +117,7 @@ class ChalkTray extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final labels = chalkShortLabels(presets);
     return Semantics(
       container: true,
       label: '粉笔盒，${presets.length} 支粉笔，选一支开始写；长按可编辑',
@@ -149,7 +150,7 @@ class ChalkTray extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         for (var i = 0; i < presets.length; i++)
-                          _chalkButton(i),
+                          _chalkButton(i, labels[i]),
                       ],
                     ),
                   ),
@@ -163,7 +164,7 @@ class ChalkTray extends StatelessWidget {
     );
   }
 
-  Widget _chalkButton(int i) {
+  Widget _chalkButton(int i, String label) {
     final p = presets[i];
     final selected = tool == Tool.chalk && i == activeChalk;
     final w = chalkStickWidth(p);
@@ -209,7 +210,7 @@ class ChalkTray extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  p.shortLabel,
+                  label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

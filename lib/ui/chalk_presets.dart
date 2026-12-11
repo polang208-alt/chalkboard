@@ -142,6 +142,34 @@ String chalkColorWord(Color c) {
 /// 推导名：色系 + 深浅 + 档位（例：浅紫65、深红100）。
 String chalkName(Color color, int grade) => '${chalkColorWord(color)}$grade';
 
+/// 粉笔盒短标签，两层消歧：
+/// 1. 默认「色系单字 + 档位」；与另一支重名时补上深浅（「浅蓝40」/「深蓝40」）；
+/// 2. 补了深浅仍相同（两支颜色不同但都叫「浅蓝40」）→ 追加序号（`浅蓝40·2`）。
+List<String> chalkShortLabels(List<ChalkPreset> presets) {
+  final base = <String>[
+    for (final p in presets) p.note ?? '${chalkColorBase(p.color)}${p.grade}',
+  ];
+  final count = <String, int>{};
+  for (final b in base) {
+    count[b] = (count[b] ?? 0) + 1;
+  }
+  final first = <String>[
+    for (var i = 0; i < presets.length; i++)
+      if (presets[i].note == null && (count[base[i]] ?? 0) > 1)
+        '${chalkColorWord(presets[i].color)}${presets[i].grade}'
+      else
+        base[i],
+  ];
+  final seen = <String, int>{};
+  final out = <String>[];
+  for (final l in first) {
+    final n = (seen[l] ?? 0) + 1;
+    seen[l] = n;
+    out.add(n == 1 ? l : '$l·$n');
+  }
+  return out;
+}
+
 // ---------------- 预设模型 ----------------
 
 /// 一支粉笔预设：颜色 × 粗细档位（× 可选备注名）。
@@ -236,17 +264,27 @@ const List<Color> kChalkSwatches = <Color>[
 
 // ---------------- 持久化（含 v1 迁移） ----------------
 
-/// v1 的自动名：默认 7 支的中文名与 `#RRGGBB`——迁移时丢弃（改为推导）。
-const Set<String> _kV1AutoNames = <String>{
-  '白 · 细', '白 · 中', '白 · 粗', '黄', '粉', '蓝', '绿',
-};
+/// v1 的预置 7 支（颜色 × 粗细 × 名字）：只有**三者全中**才算自动名。
+///
+/// 不能只按名字判：v1 从不落盘 `#RRGGBB`（那只是显示兜底），存储里出现的
+/// 6 位十六进制名一定是用户自己填的；默认色名「黄/粉/蓝/绿」同理可能被用户占用。
+const List<(int color, double size, String name)> _kV1Defaults =
+    <(int, double, String)>[
+  (0xFFF6F1E4, 4.5, '白 · 细'),
+  (0xFFF6F1E4, 7.0, '白 · 中'),
+  (0xFFF6F1E4, 11.0, '白 · 粗'),
+  (0xFFEBD65A, 5.0, '黄'),
+  (0xFFF2AEC0, 5.0, '粉'),
+  (0xFFA7C6E9, 5.0, '蓝'),
+  (0xFFA5D6A8, 5.0, '绿'),
+];
 
-bool _isV1AutoName(String s) {
-  final t = s.trim();
-  if (_kV1AutoNames.contains(t)) return true;
-  final hex = t.startsWith('#') ? t.substring(1) : t;
-  return hex.length == 6 &&
-      RegExp(r'^[0-9a-fA-F]{6}$').hasMatch(hex);
+bool _isV1Default(int argb, double size, String name) {
+  final t = name.trim();
+  for (final d in _kV1Defaults) {
+    if (d.$1 == argb && (d.$2 - size).abs() < 0.001 && d.$3 == t) return true;
+  }
+  return false;
 }
 
 ChalkPreset? _fromV1(Object? raw) {
@@ -254,13 +292,16 @@ ChalkPreset? _fromV1(Object? raw) {
   final c = raw['color'];
   final s = raw['size'];
   if (c is! int || s is! num) return null;
+  final size = s.toDouble();
+  if (!size.isFinite) return null;
+  final argb = 0xFF000000 | (c & 0xFFFFFF);
   final n = raw['name'];
-  String? note;
-  if (n is String && !_isV1AutoName(n)) note = normalizeChalkNote(n);
+  // 预置 7 支的自动名丢弃（改用推导名）；其余一律当用户备注名保留。
+  final isAuto = n is String && _isV1Default(argb, size, n);
   return ChalkPreset(
-    color: Color(0xFF000000 | (c & 0xFFFFFF)),
-    grade: chalkGradeForSize(s.toDouble()),
-    note: note,
+    color: Color(argb),
+    grade: chalkGradeForSize(size),
+    note: isAuto ? null : normalizeChalkNote(n is String ? n : null),
   );
 }
 

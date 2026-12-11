@@ -159,16 +159,22 @@ class CompactDock extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
+              // 放不下时整体缩小而不是省略号截断：ellipsis 正好会吃掉档位数字
+              // （「深红10…」读起来像错的档位）。
               Flexible(
-                child: Text(
-                  _label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: eraser ? const Color(0xFFB7B59B) : ChalkColors.cream,
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w500,
-                    letterSpacing: -0.1,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    _label,
+                    maxLines: 1,
+                    style: TextStyle(
+                      color:
+                          eraser ? const Color(0xFFB7B59B) : ChalkColors.cream,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w500,
+                      letterSpacing: -0.1,
+                    ),
                   ),
                 ),
               ),

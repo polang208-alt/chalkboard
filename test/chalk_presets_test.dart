@@ -85,6 +85,33 @@ void main() {
     });
   });
 
+  group('粉笔盒短标签', () {
+    test('默认「色系单字 + 档位」', () {
+      const p = ChalkPreset(color: Color(0xFFA7C6E9), grade: 40);
+      expect(chalkShortLabels(<ChalkPreset>[p]), <String>['蓝40']);
+    });
+
+    test('同档深浅重名时补上深浅修饰', () {
+      const light = ChalkPreset(color: Color(0xFFA7C6E9), grade: 40); // 浅蓝
+      const dark = ChalkPreset(color: Color(0xFF2F4A6B), grade: 40); // 深蓝
+      expect(chalkShortLabels(<ChalkPreset>[light, dark]),
+          <String>['浅蓝40', '深蓝40']);
+    });
+
+    test('全名仍相同（两支都叫浅蓝40）→ 追加序号', () {
+      const a = ChalkPreset(color: Color(0xFFA7C6E9), grade: 40);
+      const b = ChalkPreset(color: Color(0xFF7FA8D8), grade: 40);
+      expect(chalkShortLabels(<ChalkPreset>[a, b]),
+          <String>['浅蓝40', '浅蓝40·2']);
+    });
+
+    test('备注名不参与消歧', () {
+      const a = ChalkPreset(color: Color(0xFFA7C6E9), grade: 40, note: '标题');
+      const b = ChalkPreset(color: Color(0xFF7FA8D8), grade: 40);
+      expect(chalkShortLabels(<ChalkPreset>[a, b]), <String>['标题', '蓝40']);
+    });
+  });
+
   group('预设模型', () {
     test('默认 7 支', () {
       expect(kDefaultChalkPresets, hasLength(7));
@@ -195,13 +222,27 @@ void main() {
       final migrated = loadChalkPresets();
       expect(migrated, hasLength(4));
       expect(migrated[0].grade, 60, reason: '9.0 → 60 档');
-      expect(migrated[0].note, '橙 · 粗', reason: '非自动名按用户备注保留');
-      expect(migrated[1].note, isNull, reason: '#RRGGBB 是自动名 → 丢弃');
-      expect(migrated[2].note, isNull, reason: '默认中文名是自动名 → 丢弃');
+      expect(migrated[0].note, '橙 · 粗', reason: '非预置组合按用户备注保留');
+      expect(migrated[1].note, '#A7C6E9',
+          reason: 'v1 从不落盘 #RRGGBB，存储里出现的一定是用户自己填的 → 保留');
+      expect(migrated[2].note, isNull,
+          reason: '颜色+粗细+名字全中预置 7 支 → 才是自动名，丢弃');
       expect(migrated[3].note, '我的绿');
       expect(migrated[2].name, '白50', reason: '改用推导名');
 
       expect(kv.read(kChalkPresetsKey), isNotEmpty, reason: '迁移结果落盘');
+    });
+
+    test('v1 迁移：名字像预置但颜色/粗细对不上 → 仍算用户备注', () {
+      kv.write(
+        kChalkPresetsKeyV1,
+        jsonEncode(<Map<String, dynamic>>[
+          // 名字是默认名「黄」，但颜色是橙、粗细 9：不是预置组合
+          <String, dynamic>{'color': 0xFFF2B880, 'size': 9, 'name': '黄'},
+        ]),
+      );
+      final migrated = loadChalkPresets();
+      expect(migrated.single.note, '黄');
     });
 
     test('v2 存在时优先于 v1', () {

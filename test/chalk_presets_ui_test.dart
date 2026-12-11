@@ -216,21 +216,101 @@ void main() {
       expect(_chalkCount(tester), 2);
     });
 
-    testWidgets('v1 数据自动迁移：自动名换成推导名', (tester) async {
+    testWidgets('v1 数据自动迁移：预置自动名换成推导名', (tester) async {
+      kv.write(
+        kChalkPresetsKeyV1,
+        jsonEncode(<Map<String, dynamic>>[
+          <String, dynamic>{
+            'color': 0xFFF6F1E4,
+            'size': 7,
+            'name': '白 · 中', // 颜色+粗细+名字全中预置 → 自动名，迁移后丢弃
+          },
+        ]),
+      );
+      await _pumpHome(tester);
+
+      expect(find.text('白50'), findsOneWidget, reason: '7.0 → 50 档 + 推导名');
+      expect(kv.read(kChalkPresetsKey), isNotEmpty, reason: '迁移结果落盘');
+    });
+
+    testWidgets('v1 迁移：用户自己填的十六进制名保留为备注名', (tester) async {
       kv.write(
         kChalkPresetsKeyV1,
         jsonEncode(<Map<String, dynamic>>[
           <String, dynamic>{
             'color': 0xFFF2B880,
             'size': 9,
-            'name': '#F2B880', // v1 的自动名 → 迁移后丢弃
+            'name': '#F2B880', // v1 从不落盘 #RRGGBB → 这是用户填的
           },
         ]),
       );
       await _pumpHome(tester);
 
-      expect(find.text('浅橙60'), findsOneWidget, reason: '9.0 → 60 档 + 推导名');
-      expect(kv.read(kChalkPresetsKey), isNotEmpty, reason: '迁移结果落盘');
+      expect(find.text('#F2B880'), findsOneWidget);
+    });
+
+    testWidgets('工具坞：长名字缩放显示而不是被省略号截断', (tester) async {
+      kv.write(
+        kChalkPresetsKey,
+        jsonEncode(<Map<String, dynamic>>[
+          <String, dynamic>{'color': 0xFF9ACD32, 'grade': 95}, // 浅黄绿95
+        ]),
+      );
+      await _pumpHome(tester);
+
+      expect(find.text('浅黄绿95'), findsOneWidget, reason: '整名完整渲染');
+      final chip = tester.getRect(find.byKey(const Key('dock-chalk')));
+      final label = tester.getRect(find.text('浅黄绿95'));
+      expect(label.right, lessThanOrEqualTo(chip.right + 0.5),
+          reason: '标签缩放后完整落在 chip 内，没有被截断');
+    });
+
+    testWidgets('二次确认：armed 后改备注名会解除，再点一次不会删', (tester) async {
+      await _pumpHome(tester);
+      await _openTray(tester);
+      await tester.longPress(find.byKey(const ValueKey('chalk-0')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('chalk-delete')));
+      await tester.pump();
+      await tester.enterText(
+          find.byKey(const Key('chalk-note-input')), '临时');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('chalk-delete')));
+      await tester.pumpAndSettle();
+
+      expect(_stored(), isEmpty, reason: '改过备注名后确认已解除，这一下只是重新进入确认');
+      expect(find.byKey(const Key('chalk-cancel')), findsOneWidget,
+          reason: 'sheet 仍然开着');
+      await tester.tap(find.byKey(const Key('chalk-cancel')));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('饱和度拖到 0 再拖回：色相保留（不会变成红/粉）', (tester) async {
+      kv.write(
+        kChalkPresetsKey,
+        jsonEncode(<Map<String, dynamic>>[
+          <String, dynamic>{'color': 0xFFA7C6E9, 'grade': 50}, // 浅蓝50
+        ]),
+      );
+      await _pumpHome(tester);
+      await _openTray(tester);
+      await tester.longPress(find.byKey(const ValueKey('chalk-0')));
+      await tester.pumpAndSettle();
+
+      // 0 色相 / 1 饱和度 / 2 明度 / 3 档位；直接驱动滑条回调，避免手势拖拽的坐标误差
+      final sat = find.byType(CupertinoSlider).at(1);
+      tester.widget<CupertinoSlider>(sat).onChanged!(0.0);
+      await tester.pump();
+      tester.widget<CupertinoSlider>(sat).onChanged!(1.0);
+      await tester.pump();
+
+      final name = tester
+          .widget<Text>(find.byKey(const Key('chalk-derived-name')))
+          .data;
+      expect(name, isNotNull);
+      expect(name!.contains('蓝'), isTrue,
+          reason: '色相应保留为蓝，实际是 $name');
     });
   });
 }

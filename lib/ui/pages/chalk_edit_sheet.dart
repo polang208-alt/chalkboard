@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -52,11 +53,21 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
   late final TextEditingController _note =
       TextEditingController(text: widget.initial.note ?? '');
 
+  // HSL 三滑条的值自己存一份：颜色变灰/变黑后再从 8 位色反推会丢色相与饱和度
+  // （饱和度拖到 0 再拖回来，原来的蓝就找不回来了）。
+  late final ({double hue, double saturation, double lightness}) _hsl0 =
+      chalkHsl(opaqueChalk(widget.initial.color));
+  late double _hue = _hsl0.hue;
+  late double _sat = _hsl0.saturation;
+  late double _light = _hsl0.lightness;
+
   bool _confirmDelete = false;
   bool _confirmReset = false;
+  Timer? _disarmTimer;
 
   @override
   void dispose() {
+    _disarmTimer?.cancel();
     _note.dispose();
     super.dispose();
   }
@@ -67,11 +78,49 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
         note: normalizeChalkNote(_note.text),
       );
 
-  void _setColor(Color c) => setState(() {
-        _color = opaqueChalk(c);
-        _confirmDelete = false;
-        _confirmReset = false;
+  /// 色板点选：整体换色，并把三滑条同步到新颜色。
+  void _setColor(Color c) {
+    final hsl = chalkHsl(c);
+    setState(() {
+      _color = opaqueChalk(c);
+      _hue = hsl.hue;
+      _sat = hsl.saturation;
+      _light = hsl.lightness;
+      _disarm();
+    });
+  }
+
+  /// HSL 滑条：只改被拖的那一维，其余沿用 State 里的值。
+  void _setHsl({double? hue, double? saturation, double? lightness}) {
+    setState(() {
+      _hue = hue ?? _hue;
+      _sat = saturation ?? _sat;
+      _light = lightness ?? _light;
+      _color = chalkFromHsl(_hue, _sat, _light);
+      _disarm();
+    });
+  }
+
+  void _setGrade(int g) => setState(() {
+        _grade = g;
+        _disarm();
       });
+
+  /// 解除删除/恢复默认的二次确认：任何编辑动作都会解除。
+  void _disarm() {
+    _confirmDelete = false;
+    _confirmReset = false;
+    _disarmTimer?.cancel();
+    _disarmTimer = null;
+  }
+
+  /// 进入二次确认后 4 秒不动自动解除，避免「点过一次删除」后隔很久误删。
+  void _armTimer() {
+    _disarmTimer?.cancel();
+    _disarmTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted) setState(_disarm);
+    });
+  }
 
   void _save() {
     widget.onSave(_draft);
@@ -83,7 +132,6 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
     final bottom = MediaQuery.paddingOf(context).bottom;
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final maxHeight = MediaQuery.sizeOf(context).height - keyboard - 24;
-    final hsl = chalkHsl(_color);
     final draft = _draft;
     return AnimatedPadding(
       duration: const Duration(milliseconds: 180),
@@ -167,30 +215,27 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
                 const SizedBox(height: 10),
                 _sliderRow(
                   label: '色相',
-                  value: hsl.hue,
+                  value: _hue,
                   min: 0,
                   max: 360,
-                  display: hsl.hue.round().toString(),
-                  onChanged: (v) => _setColor(
-                      chalkFromHsl(v, hsl.saturation, hsl.lightness)),
+                  display: _hue.round().toString(),
+                  onChanged: (v) => _setHsl(hue: v),
                 ),
                 _sliderRow(
                   label: '饱和度',
-                  value: hsl.saturation,
+                  value: _sat,
                   min: 0,
                   max: 1,
-                  display: '${(hsl.saturation * 100).round()}%',
-                  onChanged: (v) =>
-                      _setColor(chalkFromHsl(hsl.hue, v, hsl.lightness)),
+                  display: '${(_sat * 100).round()}%',
+                  onChanged: (v) => _setHsl(saturation: v),
                 ),
                 _sliderRow(
                   label: '明度',
-                  value: hsl.lightness,
+                  value: _light,
                   min: 0,
                   max: 1,
-                  display: '${(hsl.lightness * 100).round()}%',
-                  onChanged: (v) =>
-                      _setColor(chalkFromHsl(hsl.hue, hsl.saturation, v)),
+                  display: '${(_light * 100).round()}%',
+                  onChanged: (v) => _setHsl(lightness: v),
                 ),
                 const SizedBox(height: 6),
                 _sectionLabel('粗细档位'),
@@ -201,8 +246,8 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
                   max: kChalkGradeMax.toDouble(),
                   divisions: (kChalkGradeMax - kChalkGradeMin) ~/ kChalkGradeStep,
                   display: chalkSizeText(draft),
-                  onChanged: (v) =>
-                      setState(() => _grade = normalizeChalkGrade(v)),
+                  valueWidth: 132,
+                  onChanged: (v) => _setGrade(normalizeChalkGrade(v)),
                 ),
                 const SizedBox(height: 6),
                 _sectionLabel('备注名（可选）'),
@@ -222,7 +267,7 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
                     borderRadius: BorderRadius.circular(9),
                     border: Border.all(color: const Color(0x33F6F1E4)),
                   ),
-                  onChanged: (_) => setState(() {}),
+                  onChanged: (_) => setState(_disarm),
                 ),
                 const SizedBox(height: 4),
                 const Text(
@@ -327,6 +372,7 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
     required String display,
     required ValueChanged<double> onChanged,
     int? divisions,
+    double valueWidth = 76,
   }) {
     return Row(
       children: [
@@ -347,7 +393,7 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
           ),
         ),
         SizedBox(
-          width: 96,
+          width: valueWidth,
           child: Text(
             display,
             textAlign: TextAlign.right,
@@ -378,6 +424,7 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
                   _confirmDelete = true;
                   _confirmReset = false;
                 });
+                _armTimer();
               }
             },
           ),
@@ -395,6 +442,7 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
                   _confirmReset = true;
                   _confirmDelete = false;
                 });
+                _armTimer();
               }
             },
           ),
