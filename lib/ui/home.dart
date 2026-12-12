@@ -1890,9 +1890,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final lib = await DoodleLibrary.load();
     final doc = _activeDoc;
 
-    // 空白板 = 没有任何人类笔迹（AI 上一轮自己画的算 AI 笔迹）。
-    final boardEmpty = !doc.strokes
-        .any((s) => s.author == StrokeAuthor.human && !s.style.eraser);
+    // 空白板 = 没有任何可见笔迹。AI 上一轮自己画的也算内容：
+    // 再次长按时它要在自己的基础上继续画，而不是当空板重新随机发挥。
+    final boardEmpty = !doc.strokes.any((s) => !s.style.eraser);
     // 空板随机发挥：本地掷硬币二选一（每次都换），给用户一个惊喜。
     String? emptyDirective;
     if (enhance && boardEmpty) {

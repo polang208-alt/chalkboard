@@ -117,6 +117,53 @@ void main() {
       expect(d.eraseTrails, isEmpty);
     });
 
+    test('AI 批量落笔期间用户擦了一下：撤销到底再重做，不越界、不留残段', () {
+      final d = BoardDocument();
+      // 第一轮 AI
+      d.beginBatch();
+      drawLine(d, y: 0, author: StrokeAuthor.ai);
+      d.endBatch();
+      // 第二轮 AI 写到一半，用户用板擦擦断了其中一笔，AI 继续写完
+      d.beginBatch();
+      drawLine(d, y: 100, author: StrokeAuthor.ai);
+      drawLine(d, y: 200, author: StrokeAuthor.ai);
+      eraseAt(d, 100, y: 200);
+      drawLine(d, y: 300, author: StrokeAuthor.ai);
+      d.endBatch();
+      expect(d.strokes.length, 5, reason: '1 + 1 + 2（第二笔断成两截）+ 1');
+
+      while (d.canUndo) {
+        d.removeLast();
+      }
+      expect(d.strokes, isEmpty);
+
+      while (d.canRedo) {
+        d.redoLast();
+      }
+      expect(d.strokes.length, 5);
+      expect(d.strokes.where((s) => s.points.first.pos.dy == 200), hasLength(2),
+          reason: '被擦断的那一笔重做后仍是两截');
+      expect(d.eraseTrails.length, 1);
+    });
+
+    test('整批重做：一次 onStrokesRestored，不逐笔 onStrokeCommitted', () {
+      final d = BoardDocument();
+      d.beginBatch();
+      drawLine(d, y: 0, author: StrokeAuthor.ai);
+      drawLine(d, y: 100, author: StrokeAuthor.ai);
+      d.endBatch();
+      var committed = 0;
+      var restored = 0;
+      d.onStrokeCommitted = (_) => committed++;
+      d.onStrokesRestored = (_) => restored++;
+
+      d.removeLast();
+      d.redoLast();
+      expect(d.strokes, hasLength(2));
+      expect(committed, 0, reason: '逐笔烘焙会为每一笔分配一张全视口位图');
+      expect(restored, 1, reason: '整批一次全量重放');
+    });
+
     test('清空与 AI 变换都使重做失效', () {
       final d = BoardDocument();
       drawLine(d);
