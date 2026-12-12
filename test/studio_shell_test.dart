@@ -158,7 +158,7 @@ void main() {
   });
 
   group('A · 更多菜单', () {
-    testWidgets('文档动作收进更多；清空在同一 sheet 内二次确认', (tester) async {
+    testWidgets('文档动作收进更多；清空先弹确认', (tester) async {
       await _pumpHome(tester);
 
       // 先画一笔，清空才会出现。
@@ -175,6 +175,8 @@ void main() {
       expect(find.text('清空当前板'), findsOneWidget);
 
       await tester.tap(find.text('清空当前板'));
+      // 动作表退场后才弹确认（两层 modal 叠在一起时后一层不可点）。
+      await tester.pump(const Duration(milliseconds: 400));
       await tester.pumpAndSettle();
       expect(find.text('清空第 1 块黑板？'), findsOneWidget);
       expect(find.text('取消'), findsOneWidget);

@@ -8,7 +8,7 @@ import 'chalk_presets.dart';
 import 'chalk_theme.dart';
 import 'chalk_tray.dart';
 
-/// 紧凑工具坞：默认只占 56pt，一条安静的深色板岩。
+/// 紧凑工具坞：默认只占 56pt，容器由父级 ChromeGlass 提供。
 ///
 /// 创作时画布是主角。当前粉笔、板擦、撤销、AI 四件事留在手边；
 /// 板号/缩放/模式全部回到顶栏标题 sheet，七支粉笔收进按需展开的粉笔盒。
@@ -71,15 +71,6 @@ class CompactDock extends StatelessWidget {
       child: Container(
         height: height,
         padding: const EdgeInsets.symmetric(horizontal: 5),
-        decoration: BoxDecoration(
-          color: const Color(0xF2161F1A),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0x1FF6F1E4)),
-          boxShadow: const [
-            BoxShadow(
-                color: Color(0x40000000), blurRadius: 18, offset: Offset(0, 6)),
-          ],
-        ),
         child: Row(
           children: [
             Expanded(child: _chalkChip()),

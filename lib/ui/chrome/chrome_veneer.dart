@@ -94,21 +94,27 @@ class ChromePage extends StatelessWidget {
     super.key,
     required this.title,
     this.subtitle,
+    this.onTitleTap,
+    this.titleKey,
     this.backLabel,
     this.onBack,
     this.backKey,
     this.actions = const [],
     this.backgroundColor,
+    this.resizeToAvoidBottomInset = true,
     required this.child,
   });
 
   final String title;
   final String? subtitle;
+  final VoidCallback? onTitleTap;
+  final Key? titleKey;
   final String? backLabel;
   final VoidCallback? onBack;
   final Key? backKey;
   final List<ChromeBarAction> actions;
   final Color? backgroundColor;
+  final bool resizeToAvoidBottomInset;
   final Widget child;
 
   @override
@@ -117,11 +123,14 @@ class ChromePage extends StatelessWidget {
       return cup.ChromePage(
         title: title,
         subtitle: subtitle,
+        onTitleTap: onTitleTap,
+        titleKey: titleKey,
         backLabel: backLabel,
         onBack: onBack,
         backKey: backKey,
         actions: actions,
         backgroundColor: backgroundColor,
+        resizeToAvoidBottomInset: resizeToAvoidBottomInset,
         child: child,
       );
     }
@@ -136,7 +145,17 @@ class ChromePage extends StatelessWidget {
                 title: backLabel,
                 onPressed: onBack,
               ),
-        title: NativeBarTitle(title: title, subtitle: subtitle),
+        // 可点的标题必须是 capsule：复刻里的普通标题不接收触摸。
+        title: NativeBarTitle(
+          title: title,
+          subtitle: subtitle,
+          capsule: onTitleTap != null,
+          accessory: onTitleTap == null
+              ? null
+              : const NativeIcon.symbol('chevron.down',
+                  fallback: CupertinoIcons.chevron_down),
+          onPressed: onTitleTap,
+        ),
         trailing: [
           for (final a in actions)
             NativeBarButton(

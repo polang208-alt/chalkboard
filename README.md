@@ -212,7 +212,6 @@ lib/ai/http_ai_transport.dart     OpenAI 兼容真实通道（纯函数可测）
 lib/ui/chalk_theme.dart            A 方案色板（单一真源）
 lib/ui/chalk_presets.dart          粉笔预设模型 / 档位映射 / 命名推导 / 持久化与 v1 迁移
 lib/ui/studio_mode.dart            模式枚举
-lib/ui/top_bar.dart                安静顶栏（黑板柜 / 标题+板信息 / 更多）
 lib/ui/compact_dock.dart           紧凑工具坞（当前粉笔 / 板擦 / 撤销 / 专注 / AI）
 lib/ui/chalk_tray.dart             按需粉笔盒（用户预设粉笔，选完收起；长按编辑 / ＋新增）
 lib/ui/pages/board_sheet.dart      「黑板与模式」sheet（板导航 / 模式 / 适合画面）

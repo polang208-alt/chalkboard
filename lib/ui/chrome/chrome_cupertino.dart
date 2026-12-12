@@ -40,18 +40,25 @@ class ChromePage extends StatelessWidget {
     super.key,
     required this.title,
     this.subtitle,
+    this.onTitleTap,
+    this.titleKey,
     this.backLabel,
     this.onBack,
     this.backKey,
     this.actions = const [],
     this.backgroundColor,
+    this.resizeToAvoidBottomInset = true,
     required this.child,
   });
 
   final String title;
-
-  /// 副标题：只在 veneer 后端显示。
   final String? subtitle;
+
+  /// 点按标题（打开文档层）；null = 标题不可点。
+  final VoidCallback? onTitleTap;
+
+  /// 标题命中区的 key（测试用；[onTitleTap] 为 null 时不挂）。
+  final Key? titleKey;
 
   /// 上一级页面名；null = 没有返回按钮。
   final String? backLabel;
@@ -59,14 +66,18 @@ class ChromePage extends StatelessWidget {
   final Key? backKey;
   final List<ChromeBarAction> actions;
   final Color? backgroundColor;
+
+  /// 键盘弹出时内容是否避开底部 inset。画布页传 false：画布不该被键盘顶缩。
+  final bool resizeToAvoidBottomInset;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     return CupertinoPageScaffold(
       backgroundColor: backgroundColor ?? ChalkColors.cabinet,
+      resizeToAvoidBottomInset: resizeToAvoidBottomInset,
       navigationBar: CupertinoNavigationBar(
-        middle: Text(title),
+        middle: _middle(),
         leading: backLabel == null
             ? null
             : CupertinoNavigationBarBackButton(
@@ -82,6 +93,47 @@ class ChromePage extends StatelessWidget {
               ),
       ),
       child: child,
+    );
+  }
+
+  /// 标题（可带副标题）。可点时整块都是命中区，并带一个下拉箭头示意。
+  Widget _middle() {
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+            if (onTitleTap != null) ...[
+              const SizedBox(width: 6),
+              const Icon(CupertinoIcons.chevron_down,
+                  size: 12, color: ChalkColors.muted),
+            ],
+          ],
+        ),
+        if (subtitle != null)
+          Text(
+            subtitle!,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: ChalkColors.muted,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w400,
+              letterSpacing: 0.1,
+            ),
+          ),
+      ],
+    );
+    if (onTitleTap == null) return content;
+    return GestureDetector(
+      key: titleKey,
+      behavior: HitTestBehavior.opaque,
+      onTap: onTitleTap,
+      child: content,
     );
   }
 

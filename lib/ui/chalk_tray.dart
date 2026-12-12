@@ -123,19 +123,6 @@ class ChalkTray extends StatelessWidget {
       label: '粉笔盒，${presets.length} 支粉笔，选一支开始写；长按可编辑',
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [ChalkColors.shelfTop, ChalkColors.shelf],
-          ),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: ChalkColors.shelfEdge),
-          boxShadow: const [
-            BoxShadow(
-                color: Color(0x400E160F), blurRadius: 18, offset: Offset(0, 8)),
-          ],
-        ),
         // 「＋」固定在右侧、不参与滚动：粉笔再多它也始终完整可见；
         // 粉笔列表放得下就居中，放不下才横向滚动。
         child: Row(

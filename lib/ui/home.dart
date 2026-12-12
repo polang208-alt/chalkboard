@@ -68,19 +68,18 @@ import 'board_page.dart';
 import 'chalk_presets.dart';
 import 'chalk_theme.dart';
 import 'chalk_tray.dart';
+import 'chrome/chrome.dart';
 import 'compact_dock.dart';
 import '../infinite/infinite_view.dart';
 import 'pages/board_sheet.dart';
 import 'pages/chalk_edit_sheet.dart';
 import 'pages/doodle_sheet.dart';
 import 'pages/intent_sheet.dart';
-import 'pages/more_sheet.dart';
 import 'pages/projects_page.dart';
 import 'pages/settings_page.dart';
 import 'pages/trace_sheet.dart';
 import 'studio_mode.dart';
 import 'toast.dart';
-import 'top_bar.dart';
 
 /// 壳层：安静的顶栏 + 常驻粉笔槽 + 两种画布 surface。
 ///
@@ -125,6 +124,11 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   /// 显式专注：隐藏顶栏与工具坞，只留底部恢复把手。无计时器、不自动退出。
   bool _focusMode = false;
+
+  /// 当前板是否为空（「更多」里的「清空当前板」据此出现）。
+  /// 导航栏菜单在构建期定型，文档从空变非空（或反过来）时要重建一次页面。
+  BoardDocument? _watchedDoc;
+  bool _watchedEmpty = true;
 
   // ---- 手势助手（v0.7）：按住专注把手 + 画布触点 = 单指平移/双指缩放/翻板 ----
   final ValueNotifier<bool> _assistPan = ValueNotifier<bool>(false);
@@ -243,6 +247,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   @override
   void dispose() {
+    _watchedDoc?.removeListener(_onWatchedDocChanged);
     _lifecycle.dispose();
     _session?.dispose();
     _pages.dispose();
@@ -262,6 +267,23 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     if (_mode != StudioMode.paged) return _infinite.doc;
     final i = _page.clamp(0, _engines.length - 1);
     return _engines[i].doc;
+  }
+
+  /// 订阅当前板：只在「空 ↔ 非空」翻转时重建页面（菜单项要跟着变）。
+  void _watchActiveDoc() {
+    final doc = _activeDoc;
+    if (identical(doc, _watchedDoc)) return;
+    _watchedDoc?.removeListener(_onWatchedDocChanged);
+    _watchedDoc = doc;
+    _watchedEmpty = doc.isEmpty;
+    doc.addListener(_onWatchedDocChanged);
+  }
+
+  void _onWatchedDocChanged() {
+    final empty = _watchedDoc?.isEmpty ?? true;
+    if (empty == _watchedEmpty) return;
+    _watchedEmpty = empty;
+    if (mounted) setState(() {});
   }
 
   void _ensureInfiniteSeeded() {
@@ -453,48 +475,75 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     );
   }
 
-  /// 「更多」：分享 / 描摹 / 设置 / 渲染基准 / 清空当前板。
-  /// 清空确认在同一个 sheet 内完成，不叠第二层 modal 路由。
-  Future<void> _openMoreSheet() async {
+  /// 「更多」菜单：分享 / 描摹 / 涂鸦 / 设置 / 渲染基准 / 清空当前板。
+  List<ChromeMenuItem> _moreMenuItems() => [
+        ChromeMenuItem(
+          title: '分享当前板',
+          icon: CupertinoIcons.share,
+          onSelected: () => _afterMenu(_shareAction),
+        ),
+        ChromeMenuItem(
+          title: '照片描摹',
+          icon: CupertinoIcons.photo,
+          onSelected: () {
+            _dismissFloating();
+            _importImage();
+          },
+        ),
+        ChromeMenuItem(
+          title: '画一张涂鸦',
+          icon: CupertinoIcons.paintbrush,
+          onSelected: () => _afterMenu(_openDoodleSheet),
+        ),
+        ChromeMenuItem(
+          title: '设置',
+          icon: CupertinoIcons.gear,
+          onSelected: () => _afterMenu(() async => _openSettings()),
+        ),
+        if (kIsWeb || kDebugMode)
+          ChromeMenuItem(
+            title: '渲染基准',
+            icon: CupertinoIcons.bolt_fill,
+            onSelected: () {
+              _dismissFloating();
+              _runBench();
+            },
+          ),
+        if (!_activeDoc.isEmpty)
+          ChromeMenuItem(
+            title: '清空当前板',
+            icon: CupertinoIcons.trash,
+            destructive: true,
+            onSelected: () => _afterMenu(_confirmClear),
+          ),
+      ];
+
+  /// 菜单项回调：收起粉笔盒，等动作表退场后再执行——两层 modal 路由叠在一起时，
+  /// 后弹出的那层会可见但不可点（web 上还会抛框架异常）。
+  Future<void> _afterMenu(Future<void> Function() action) async {
     _dismissFloating();
-    await showCupertinoModalPopup<void>(
-      context: context,
-      builder: (ctx) => MoreSheet(
-        title: _projectTitle,
-        paged: _mode == StudioMode.paged,
-        page: _page,
-        canClear: !_activeDoc.isEmpty,
-        showBench: kIsWeb || kDebugMode,
-        onShare: () async {
-          Navigator.of(ctx).pop();
-          await Future<void>.delayed(const Duration(milliseconds: 320));
-          await _shareAction();
-        },
-        onTrace: () {
-          Navigator.of(ctx).pop();
-          _importImage();
-        },
-        onDoodle: () async {
-          Navigator.of(ctx).pop();
-          await Future<void>.delayed(const Duration(milliseconds: 320));
-          if (mounted) await _openDoodleSheet();
-        },
-        onSettings: () async {
-          Navigator.of(ctx).pop();
-          await Future<void>.delayed(const Duration(milliseconds: 320));
-          _openSettings();
-        },
-        onBench: () {
-          Navigator.of(ctx).pop();
-          _runBench();
-        },
-        onClear: () {
-          HapticFeedback.mediumImpact();
-          _clear();
-        },
-        onClose: () => Navigator.of(ctx).pop(),
-      ),
+    await Future<void>.delayed(const Duration(milliseconds: 320));
+    if (mounted) await action();
+  }
+
+  /// 清板是破坏性操作（撤销栈随 clear 一起清空）：HIG 要求确认。
+  Future<void> _confirmClear() async {
+    final paged = _mode == StudioMode.paged;
+    final i = await showChromeAlert(
+      context,
+      title: paged ? '清空第 ${_page + 1} 块黑板？' : '清空无限画布？',
+      message: paged
+          ? '第 ${_page + 1} 块黑板上的所有笔迹都会被移除，其他黑板不受影响。此操作不可撤销。'
+          : '无限画布上的所有笔迹都会被移除。此操作不可撤销。',
+      actions: const [
+        ChromeAlertAction(title: '取消', style: ChromeAlertActionStyle.cancel),
+        ChromeAlertAction(
+            title: '清空当前板', style: ChromeAlertActionStyle.destructive),
+      ],
     );
+    if (i != 1) return;
+    HapticFeedback.mediumImpact();
+    _clear();
   }
 
   // ---- Quick Draw 涂鸦（纯离线，逐笔写进当前文档） ----
@@ -1681,7 +1730,13 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   /// 描摹内容只落在工具坞与顶栏之间的可见画布，不钻到工具坞后面。
   double get _safeTop => MediaQuery.paddingOf(context).top;
   double get _safeBottom => MediaQuery.paddingOf(context).bottom;
-  double get _topInset => _safeTop + 62;
+
+  /// chrome 导航栏的下沿：半透明导航栏把自身高度写进子树的 MediaQuery 顶部内边距，
+  /// 构建期记下，供描摹 / AI 布局在构建之外读取。
+  double _chromeTop = 0;
+
+  /// 可见画布的上边界：非专注时就是导航栏下沿；专注模式没有导航栏，保留原来的留白。
+  double get _topInset => _focusMode ? _safeTop + 62 : _chromeTop;
   double get _bottomInset =>
       _focusMode ? _safeBottom + 12 : _safeBottom + CompactDock.height + 16;
 
@@ -2436,6 +2491,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   @override
   Widget build(BuildContext context) {
+    _watchActiveDoc();
     final surface = _mode == StudioMode.paged
         ? Listener(
             behavior: HitTestBehavior.opaque,
@@ -2457,15 +2513,17 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
             onAssistConsumed: () => _assistConsumed = true,
           );
 
-    final statusTop = _focusMode ? _safeTop + 8 : _topInset + 6;
-
-    return Container(
-      color: ChalkColors.board,
-      child: Stack(
+    // 状态条要落在导航栏下方：导航栏下沿只有子树的 MediaQuery 知道
+    // （半透明导航栏把自身高度写进顶部内边距）。
+    final canvas = Builder(builder: (ctx) {
+      final top = MediaQuery.paddingOf(ctx).top;
+      _chromeTop = top;
+      final statusTop = _focusMode ? top + 8 : top + 6;
+      return Stack(
         children: [
           surface,
           // 粉笔盒打开时，点画布任意处收起。
-          // 放在顶栏与工具坞之下，所以它们仍然可点。
+          // 放在导航栏与工具坞之下，所以它们仍然可点。
           if (!_focusMode && _trayOpen)
             Positioned.fill(
               child: GestureDetector(
@@ -2474,7 +2532,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                 onTap: _dismissFloating,
               ),
             ),
-          if (!_focusMode) _topBarArea(),
           if (!_focusMode) _studioDock(),
           if (!_focusMode) _chalkTrayPopup(),
           if (_focusMode) _focusHandle(),
@@ -2483,45 +2540,43 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
             Positioned(
                 top: statusTop, left: 14, right: 90, child: _benchPanel()),
         ],
-      ),
-    );
-  }
+      );
+    });
 
-  /// 顶栏是一块漂浮的深色板岩：与画布同色系、带细边和阴影，
-  /// 不再是一条通栏渐变。它只负责导航与文档层。
-  Widget _topBarArea() {
-    return Positioned(
-      top: _safeTop + 6,
-      left: 16,
-      right: 16,
-      child: ListenableBuilder(
-        listenable: _infinite,
-        builder: (_, __) => Listener(
-          behavior: HitTestBehavior.opaque,
-          child: Container(
-            height: 56,
-            decoration: BoxDecoration(
-              color: const Color(0xF2161F1A),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0x1FF6F1E4)),
-              boxShadow: const [
-                BoxShadow(
-                    color: Color(0x40000000),
-                    blurRadius: 18,
-                    offset: Offset(0, 6)),
-              ],
-            ),
-            child: TopBar(
-              title: _projectTitle,
-              subtitle: _mode == StudioMode.paged
-                  ? '第 ${_page + 1} 块 · 共 ${_engines.length} 块'
-                  : '无限画布 · ${_infinite.zoomPercent}%',
-              onCabinet: _openProjects,
-              onTitleTap: _openBoardSheet,
-              onMore: _openMoreSheet,
-            ),
+    // 专注模式没有导航栏：只留画布、恢复把手与状态提示。
+    if (_focusMode) {
+      return Container(color: ChalkColors.board, child: canvas);
+    }
+
+    // 相机缩放百分比在副标题里：只重建 chrome，画布子树沿用同一份 widget。
+    return ListenableBuilder(
+      listenable: _infinite,
+      builder: (_, __) => ChromePage(
+        title: _projectTitle,
+        subtitle: _mode == StudioMode.paged
+            ? '第 ${_page + 1} 块 · 共 ${_engines.length} 块'
+            : '无限画布 · ${_infinite.zoomPercent}%',
+        backLabel: null,
+        onTitleTap: _openBoardSheet,
+        titleKey: const Key('top-title'),
+        backgroundColor: ChalkColors.board,
+        resizeToAvoidBottomInset: false,
+        actions: [
+          ChromeBarAction(
+            key: const Key('top-cabinet'),
+            icon: CupertinoIcons.square_grid_2x2,
+            label: '打开黑板柜',
+            onPressed: _openProjects,
           ),
-        ),
+          ChromeBarAction(
+            key: const Key('top-more'),
+            icon: CupertinoIcons.ellipsis,
+            label: '更多黑板操作',
+            menu: _moreMenuItems(),
+            menuTitle: '更多',
+          ),
+        ],
+        child: canvas,
       ),
     );
   }
@@ -2533,25 +2588,28 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       left: 24,
       right: 24,
       bottom: _safeBottom + 8,
-      child: CompactDock(
-        tool: _tool,
-        presets: _presets,
-        activeChalk: _chalk,
-        trayOpen: _trayOpen,
-        aiBusy: _aiIntent.busy,
-        canUndo: _mode == StudioMode.paged
-            ? _engines[_page].canUndo
-            : _infinite.canUndo,
-        canRedo: _mode == StudioMode.paged
-            ? _engines[_page].canRedo
-            : _infinite.canRedo,
-        onOpenTray: _toggleTray,
-        onToggleEraser: _toggleEraser,
-        onUndo: _undo,
-        onRedo: _redo,
-        onAi: _onFabTap,
-        onAiLongPress: _onAiLongPress,
-        onFocus: _enterFocus,
+      child: ChromeGlass(
+        borderRadius: 16,
+        child: CompactDock(
+          tool: _tool,
+          presets: _presets,
+          activeChalk: _chalk,
+          trayOpen: _trayOpen,
+          aiBusy: _aiIntent.busy,
+          canUndo: _mode == StudioMode.paged
+              ? _engines[_page].canUndo
+              : _infinite.canUndo,
+          canRedo: _mode == StudioMode.paged
+              ? _engines[_page].canRedo
+              : _infinite.canRedo,
+          onOpenTray: _toggleTray,
+          onToggleEraser: _toggleEraser,
+          onUndo: _undo,
+          onRedo: _redo,
+          onAi: _onFabTap,
+          onAiLongPress: _onAiLongPress,
+          onFocus: _enterFocus,
+        ),
       ),
     );
   }
@@ -2578,16 +2636,19 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           ),
         ),
         child: _trayOpen
-            ? ChalkTray(
-                key: const ValueKey('chalk-tray'),
-                tool: _tool,
-                presets: _presets,
-                activeChalk: _chalk.clamp(0, _presets.length - 1),
-                onPickChalk: _pickChalk,
-                onEditChalk: (i) => _openChalkEditor(index: i),
-                onAddChalk: _presets.length < kChalkPresetMax
-                    ? () => _openChalkEditor()
-                    : null,
+            ? ChromeGlass(
+                borderRadius: 16,
+                child: ChalkTray(
+                  key: const ValueKey('chalk-tray'),
+                  tool: _tool,
+                  presets: _presets,
+                  activeChalk: _chalk.clamp(0, _presets.length - 1),
+                  onPickChalk: _pickChalk,
+                  onEditChalk: (i) => _openChalkEditor(index: i),
+                  onAddChalk: _presets.length < kChalkPresetMax
+                      ? () => _openChalkEditor()
+                      : null,
+                ),
               )
             : const SizedBox.shrink(key: ValueKey('chalk-tray-closed')),
       ),
