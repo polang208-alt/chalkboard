@@ -7,7 +7,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../../storage/project_record.dart';
 import '../chalk_theme.dart';
-import '../toast.dart';
+import '../chrome/chrome.dart';
 
 /// 我的黑板：导航栏 + 分组列表（黑板 / 新建 / 最近删除），全页 Cupertino 标准组件。
 /// 列表配色：沿用黑板主题的卡片色与分隔线，不用系统灰。
@@ -113,15 +113,9 @@ class _ProjectsPageState extends State<ProjectsPage> {
     }
   }
 
-  /// 动作表统一奶油白：粉笔黄只用于「新建」与当前选择。
-  Widget _creamSheet(BuildContext ctx, Widget child) => CupertinoTheme(
-        data: CupertinoTheme.of(ctx).copyWith(primaryColor: ChalkColors.cream),
-        child: child,
-      );
-
   void _toast(String msg) {
     if (!mounted) return;
-    showChalkToast(context, msg);
+    showChromeToast(context, msg);
   }
 
   Future<void> _newProjectDialog() async {
@@ -167,105 +161,44 @@ class _ProjectsPageState extends State<ProjectsPage> {
     }
   }
 
-  Future<void> _actionSheet(ProjectMeta m) async {
-    final action = await showCupertinoModalPopup<String>(
-      context: context,
-      builder: (ctx) => _creamSheet(
-        ctx,
-        CupertinoActionSheet(
-          message: Text(m.name,
-              style:
-                  const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-          actions: [
-            CupertinoActionSheetAction(
-              onPressed: () => Navigator.pop(ctx, 'open'),
-              child: const Text('打开'),
-            ),
-            CupertinoActionSheetAction(
-              onPressed: () => Navigator.pop(ctx, 'rename'),
-              child: const Text('重命名'),
-            ),
-            CupertinoActionSheetAction(
-              onPressed: () => Navigator.pop(ctx, 'duplicate'),
-              child: const Text('复制副本'),
-            ),
-            CupertinoActionSheetAction(
-              isDestructiveAction: true,
-              onPressed: () => Navigator.pop(ctx, 'trash'),
-              child: const Text('移入最近删除'),
-            ),
-          ],
-          cancelButton: CupertinoActionSheetAction(
-            isDefaultAction: true,
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消'),
-          ),
+  /// 项目卡片的菜单项：长按卡片与点「更多」共用同一份。
+  List<ChromeMenuItem> _projectMenu(ProjectMeta m) => [
+        ChromeMenuItem(title: '打开', onSelected: () => _open(m)),
+        ChromeMenuItem(title: '重命名', onSelected: () => _renameFromMenu(m)),
+        ChromeMenuItem(title: '复制副本', onSelected: () => _duplicate(m)),
+        ChromeMenuItem(
+          title: '移入最近删除',
+          destructive: true,
+          onSelected: () => _trash(m),
         ),
-      ),
-    );
-    if (action == null || !mounted) return;
-    switch (action) {
-      case 'open':
-        await _open(m);
-      case 'rename':
-        // 先让动作表退出动画结束再 push 重命名 dialog；否则 web 上会叠
-        // 一个正在退场的透明路由，对话框可见但不可点。
-        await Future<void>.delayed(const Duration(milliseconds: 420));
-        if (mounted) await _renameDialog(m);
-      case 'duplicate':
-        final ok = await widget.onDuplicate(m.id) != null;
-        if (!mounted) return;
-        if (ok) {
-          HapticFeedback.selectionClick();
-          await _reload();
-        } else {
-          _toast('复制失败');
-        }
-      case 'trash':
-        final ok = await widget.onTrash(m.id);
-        if (!mounted) return;
-        if (ok) {
-          HapticFeedback.mediumImpact();
-          await _reload();
-        } else {
-          _toast('删除失败');
-        }
+      ];
+
+  Future<void> _renameFromMenu(ProjectMeta m) async {
+    // 先让菜单退场动画结束再 push 重命名 dialog；否则 web 上会叠
+    // 一个正在退场的透明路由，对话框可见但不可点。
+    await Future<void>.delayed(const Duration(milliseconds: 420));
+    if (mounted) await _renameDialog(m);
+  }
+
+  Future<void> _duplicate(ProjectMeta m) async {
+    final ok = await widget.onDuplicate(m.id) != null;
+    if (!mounted) return;
+    if (ok) {
+      HapticFeedback.selectionClick();
+      await _reload();
+    } else {
+      _toast('复制失败');
     }
   }
 
-  Future<void> _cabinetMenu() async {
-    final action = await showCupertinoModalPopup<String>(
-      context: context,
-      builder: (ctx) => _creamSheet(
-        ctx,
-        CupertinoActionSheet(
-          title: const Text('黑板柜'),
-          actions: [
-            if (widget.multiProject)
-              CupertinoActionSheetAction(
-                onPressed: () => Navigator.pop(ctx, 'trash'),
-                child: const Text('最近删除'),
-              ),
-            if (widget.onSettings != null)
-              CupertinoActionSheetAction(
-                onPressed: () => Navigator.pop(ctx, 'settings'),
-                child: const Text('设置'),
-              ),
-          ],
-          cancelButton: CupertinoActionSheetAction(
-            isDefaultAction: true,
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消'),
-          ),
-        ),
-      ),
-    );
+  Future<void> _trash(ProjectMeta m) async {
+    final ok = await widget.onTrash(m.id);
     if (!mounted) return;
-    switch (action) {
-      case 'trash':
-        await _openTrash();
-      case 'settings':
-        widget.onSettings?.call();
+    if (ok) {
+      HapticFeedback.mediumImpact();
+      await _reload();
+    } else {
+      _toast('删除失败');
     }
   }
 
@@ -273,25 +206,26 @@ class _ProjectsPageState extends State<ProjectsPage> {
   Widget build(BuildContext context) {
     final hasMenu = widget.multiProject || widget.onSettings != null;
     final empty = !_loading && _projects.isEmpty;
-    return CupertinoPageScaffold(
-      backgroundColor: ChalkColors.cabinet,
-      navigationBar: CupertinoNavigationBar(
-        middle: const Text('我的黑板'),
-        leading: CupertinoNavigationBarBackButton(
-          previousPageTitle: '画布',
-          onPressed: () => Navigator.of(context).maybePop(),
-        ),
-        trailing: hasMenu
-            ? CupertinoButton(
-                key: const Key('cabinet-menu'),
-                padding: EdgeInsets.zero,
-                minimumSize: const Size(44, 44),
-                onPressed: _cabinetMenu,
-                child: const Icon(CupertinoIcons.ellipsis,
-                    size: 22, color: ChalkColors.cream),
-              )
-            : null,
-      ),
+    return ChromePage(
+      title: '我的黑板',
+      backLabel: '画布',
+      onBack: () => Navigator.of(context).maybePop(),
+      actions: [
+        if (hasMenu)
+          ChromeBarAction(
+            key: const Key('cabinet-menu'),
+            icon: CupertinoIcons.ellipsis,
+            label: '黑板柜选项',
+            menuTitle: '黑板柜',
+            menu: [
+              if (widget.multiProject)
+                ChromeMenuItem(title: '最近删除', onSelected: () => _openTrash()),
+              if (widget.onSettings != null)
+                ChromeMenuItem(
+                    title: '设置', onSelected: () => widget.onSettings?.call()),
+            ],
+          ),
+      ],
       child: Stack(
         children: [
           _loading
@@ -474,8 +408,9 @@ class _ProjectsPageState extends State<ProjectsPage> {
       separatorColor: _separator,
       children: [
         for (final m in _projects)
-          GestureDetector(
-            onLongPress: widget.multiProject ? () => _actionSheet(m) : null,
+          ChromeContextMenu(
+            title: m.name,
+            items: widget.multiProject ? _projectMenu(m) : const [],
             child: CupertinoListTile(
               key: ValueKey('project-${m.id}'),
               leading: SizedBox(
@@ -494,12 +429,16 @@ class _ProjectsPageState extends State<ProjectsPage> {
                   ? const Text('当前', style: _subStyle)
                   : null,
               trailing: widget.multiProject
-                  ? CupertinoButton(
-                      padding: EdgeInsets.zero,
-                      minimumSize: const Size(44, 44),
-                      onPressed: () => _actionSheet(m),
-                      child: const Icon(CupertinoIcons.ellipsis,
-                          size: 18, color: Color(0xFFA9B69E)),
+                  ? ChromeMenuAnchor(
+                      title: m.name,
+                      items: _projectMenu(m),
+                      child: const SizedBox.square(
+                        dimension: 44,
+                        child: Center(
+                          child: Icon(CupertinoIcons.ellipsis,
+                              size: 18, color: Color(0xFFA9B69E)),
+                        ),
+                      ),
                     )
                   : null,
               onTap: () => _open(m),
@@ -569,7 +508,6 @@ class _EmptyThumbPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
-
 
 /// 名字输入框：由对话框自己持有 controller，路由退出动画结束才 dispose。
 class _NameField extends StatelessWidget {
@@ -761,9 +699,7 @@ class _NewProjectDialogState extends State<_NewProjectDialog> {
         CupertinoDialogAction(
             onPressed: () => Navigator.pop(context), child: const Text('取消')),
         CupertinoDialogAction(
-            isDefaultAction: true,
-            onPressed: _submit,
-            child: const Text('新建')),
+            isDefaultAction: true, onPressed: _submit, child: const Text('新建')),
       ],
     );
   }
@@ -836,9 +772,7 @@ class _RenameDialogState extends State<_RenameDialog> {
         CupertinoDialogAction(
             onPressed: () => Navigator.pop(context), child: const Text('取消')),
         CupertinoDialogAction(
-            isDefaultAction: true,
-            onPressed: _submit,
-            child: const Text('存储')),
+            isDefaultAction: true, onPressed: _submit, child: const Text('存储')),
       ],
     );
   }
@@ -1075,23 +1009,17 @@ class _TrashPageState extends State<TrashPage> {
   }
 
   Future<void> _destroyConfirm(TrashedProject t) async {
-    final ok = await showCupertinoDialog<bool>(
-      context: context,
-      builder: (ctx) => CupertinoAlertDialog(
-        title: const Text('彻底删除？'),
-        content: Text('「${t.meta.name}」将被永久删除，无法恢复。'),
-        actions: [
-          CupertinoDialogAction(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('取消')),
-          CupertinoDialogAction(
-              isDestructiveAction: true,
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('删除')),
-        ],
-      ),
+    final ok = await showChromeAlert(
+      context,
+      title: '彻底删除？',
+      message: '「${t.meta.name}」将被永久删除，无法恢复。',
+      actions: const [
+        ChromeAlertAction(title: '取消', style: ChromeAlertActionStyle.cancel),
+        ChromeAlertAction(
+            title: '删除', style: ChromeAlertActionStyle.destructive),
+      ],
     );
-    if (ok != true) return;
+    if (ok != 1) return;
     if (await widget.onDestroy(t.meta.id)) {
       HapticFeedback.mediumImpact();
       await _reload();
@@ -1100,16 +1028,11 @@ class _TrashPageState extends State<TrashPage> {
 
   @override
   Widget build(BuildContext context) {
-    return CupertinoPageScaffold(
-      backgroundColor: ChalkColors.cabinet,
-      navigationBar: CupertinoNavigationBar(
-        middle: const Text('最近删除'),
-        leading: CupertinoNavigationBarBackButton(
-          key: const Key('trash-back'),
-          previousPageTitle: '我的黑板',
-          onPressed: () => Navigator.of(context).maybePop(),
-        ),
-      ),
+    return ChromePage(
+      title: '最近删除',
+      backLabel: '我的黑板',
+      backKey: const Key('trash-back'),
+      onBack: () => Navigator.of(context).maybePop(),
       child: _loading
           ? const Center(child: CupertinoActivityIndicator(radius: 14))
           : _items.isEmpty
@@ -1119,8 +1042,8 @@ class _TrashPageState extends State<TrashPage> {
                       EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
                   child: const Center(
                       child: Text('回收站是空的',
-                          style:
-                              TextStyle(color: Color(0x61FFFFFF), fontSize: 15))),
+                          style: TextStyle(
+                              color: Color(0x61FFFFFF), fontSize: 15))),
                 )
               : ListView(
                   // padding 留空：自动消费导航栏与底部安全区。

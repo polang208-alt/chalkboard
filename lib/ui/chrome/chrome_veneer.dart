@@ -303,6 +303,7 @@ class ChromeSlider extends StatelessWidget {
     required this.onChanged,
     this.min = 0,
     this.max = 1,
+    this.divisions,
     this.activeColor,
   });
 
@@ -310,6 +311,9 @@ class ChromeSlider extends StatelessWidget {
   final ValueChanged<double>? onChanged;
   final double min;
   final double max;
+
+  /// 档位数：只在 cupertino 后端生效。
+  final int? divisions;
   final Color? activeColor;
 
   @override
@@ -320,6 +324,7 @@ class ChromeSlider extends StatelessWidget {
         onChanged: onChanged,
         min: min,
         max: max,
+        divisions: divisions,
         activeColor: activeColor,
       );
     }

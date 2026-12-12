@@ -135,6 +135,50 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
     });
+
+    testWidgets('长按菜单与点按菜单：锚点整块区域可点', (tester) async {
+      final picked = <String>[];
+      await pumpApp(
+        tester,
+        Column(
+          children: [
+            ChromeContextMenu(
+              title: '项目 A',
+              items: [
+                ChromeMenuItem(
+                    title: '重命名', onSelected: () => picked.add('长按')),
+              ],
+              child: const SizedBox(
+                  width: 200, height: 44, child: Center(child: Text('卡片'))),
+            ),
+            ChromeMenuAnchor(
+              items: [
+                ChromeMenuItem(
+                    title: '复制副本', onSelected: () => picked.add('点按')),
+              ],
+              child: const SizedBox(
+                  width: 200, height: 44, child: Center(child: Text('更多'))),
+            ),
+          ],
+        ),
+      );
+
+      await tester.longPress(find.text('卡片'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CupertinoActionSheet), findsOneWidget);
+      await tester.tap(find.text('重命名'));
+      await tester.pumpAndSettle();
+      expect(picked, ['长按']);
+
+      // 点在文字之外的空白处：锚点整块区域都算点按区域。
+      final label = tester.getRect(find.text('更多'));
+      await tester.tapAt(Offset(label.left - 20, label.center.dy));
+      await tester.pumpAndSettle();
+      expect(find.byType(CupertinoActionSheet), findsOneWidget);
+      await tester.tap(find.text('复制副本'));
+      await tester.pumpAndSettle();
+      expect(picked, ['长按', '点按']);
+    });
   });
 
   group('veneer 后端（复刻）', () {
@@ -253,6 +297,46 @@ void main() {
       expect(find.text('已保存'), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
+    });
+
+    testWidgets('长按菜单与点按菜单（复刻）', (tester) async {
+      final picked = <String>[];
+      await pumpApp(
+        tester,
+        Column(
+          children: [
+            ChromeContextMenu(
+              items: [
+                ChromeMenuItem(
+                    title: '重命名', onSelected: () => picked.add('长按')),
+              ],
+              child: const SizedBox(
+                  width: 200, height: 44, child: Center(child: Text('卡片'))),
+            ),
+            ChromeMenuAnchor(
+              items: [
+                ChromeMenuItem(
+                    title: '复制副本', onSelected: () => picked.add('点按')),
+              ],
+              child: const SizedBox(
+                  width: 200, height: 44, child: Center(child: Text('更多'))),
+            ),
+          ],
+        ),
+      );
+
+      await tester.longPress(find.text('卡片'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('重命名'));
+      await tester.pumpAndSettle();
+      expect(picked, ['长按']);
+
+      final label = tester.getRect(find.text('更多'));
+      await tester.tapAt(Offset(label.left - 20, label.center.dy));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('复制副本'));
+      await tester.pumpAndSettle();
+      expect(picked, ['长按', '点按']);
     });
   });
 }

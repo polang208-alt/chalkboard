@@ -12,6 +12,7 @@ import 'stroke_preview.dart';
 import '../../ai/http_ai_transport.dart';
 import '../brush_settings.dart';
 import '../chalk_theme.dart';
+import '../chrome/chrome.dart';
 import 'guide_page.dart';
 
 /// 设置页：Cupertino 导航栏 + inset grouped 列表 + 标准表单控件。
@@ -28,7 +29,6 @@ class _SettingsPageState extends State<SettingsPage> {
   static const _card = Color(0xFF2C3E33);
   static const _cardPressed = Color(0xFF3A4F41);
   static const _separator = Color(0x1FF6F1E4);
-  static const _track = Color(0xFF18281F);
   static const _headerStyle = TextStyle(
       color: Color(0xFFA4B09D), fontSize: 12, fontWeight: FontWeight.w600);
   static const _footerStyle =
@@ -131,22 +131,12 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   void _showLicense() {
-    showCupertinoDialog(
-      context: context,
-      builder: (ctx) => CupertinoAlertDialog(
-        title: const Text('开源许可与数据来源'),
-        content: const Text(
-          '誊写笔画中线数据取自 Make Me a Hanzi，字形源自 Arphic 字体，'
+    showChromeAlert(
+      context,
+      title: '开源许可与数据来源',
+      message: '誊写笔画中线数据取自 Make Me a Hanzi，字形源自 Arphic 字体，'
           '按 Arphic Public License 1999 分发。',
-          textAlign: TextAlign.start,
-        ),
-        actions: [
-          CupertinoDialogAction(
-              isDefaultAction: true,
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('好')),
-        ],
-      ),
+      actions: const [ChromeAlertAction(title: '好')],
     );
   }
 
@@ -167,24 +157,19 @@ class _SettingsPageState extends State<SettingsPage> {
       if (_testResult != null) _testResult!,
     ].join('\n');
 
-    return CupertinoPageScaffold(
-      backgroundColor: ChalkColors.cabinet,
-      navigationBar: CupertinoNavigationBar(
-        middle: const Text('设置'),
-        leading: CupertinoNavigationBarBackButton(
-          key: const Key('settings-back'),
-          previousPageTitle: '画布',
-          onPressed: () => Navigator.of(context).maybePop(),
-        ),
-        trailing: CupertinoButton(
+    return ChromePage(
+      title: '设置',
+      backLabel: '画布',
+      backKey: const Key('settings-back'),
+      onBack: () => Navigator.of(context).maybePop(),
+      actions: [
+        ChromeBarAction(
           key: const Key('settings-guide'),
-          padding: EdgeInsets.zero,
-          minimumSize: const Size(44, 44),
+          icon: CupertinoIcons.question_circle,
+          label: '使用说明',
           onPressed: _openGuide,
-          child: const Icon(CupertinoIcons.question_circle,
-              size: 22, color: ChalkColors.cream),
         ),
-      ),
+      ],
       child: ListView(
         // padding 留空：自动消费导航栏与底部安全区，内容从半透明导航栏下方穿过。
         children: [
@@ -197,19 +182,16 @@ class _SettingsPageState extends State<SettingsPage> {
             _tile(
               title: '描摹方式',
               subtitle: _traceMode == TraceMode.transcribe ? '誊写重写' : '手写临摹',
-              trailing: CupertinoSlidingSegmentedControl<TraceMode>(
-                groupValue: _traceMode,
-                thumbColor: _cardPressed,
-                backgroundColor: _track,
-                onValueChanged: (m) {
-                  if (m == null) return;
+              trailing: ChromeSegmented<TraceMode>(
+                value: _traceMode,
+                items: const {
+                  TraceMode.lineArt: '临摹',
+                  TraceMode.transcribe: '誊写',
+                },
+                onChanged: (m) {
                   HapticFeedback.selectionClick();
                   setState(() => _traceMode = m);
                   saveTraceMode(m);
-                },
-                children: const {
-                  TraceMode.lineArt: Text('临摹'),
-                  TraceMode.transcribe: Text('誊写'),
                 },
               ),
             ),
@@ -223,19 +205,16 @@ class _SettingsPageState extends State<SettingsPage> {
             _tile(
               title: '识别语言',
               subtitle: _ocrLanguage == OcrLanguage.korean ? '韩文' : '中 / 英 / 日',
-              trailing: CupertinoSlidingSegmentedControl<OcrLanguage>(
-                groupValue: _ocrLanguage,
-                thumbColor: _cardPressed,
-                backgroundColor: _track,
-                onValueChanged: (l) {
-                  if (l == null) return;
+              trailing: ChromeSegmented<OcrLanguage>(
+                value: _ocrLanguage,
+                items: const {
+                  OcrLanguage.general: '中 / 英 / 日',
+                  OcrLanguage.korean: '韩文',
+                },
+                onChanged: (l) {
                   HapticFeedback.selectionClick();
                   setState(() => _ocrLanguage = l);
                   saveOcrLanguage(l);
-                },
-                children: const {
-                  OcrLanguage.general: Text('中 / 英 / 日'),
-                  OcrLanguage.korean: Text('韩文'),
                 },
               ),
             ),
@@ -251,7 +230,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   Text('${_strokeScale.toStringAsFixed(2)}×', style: _subStyle),
               trailing: SizedBox(
                 width: 180,
-                child: CupertinoSlider(
+                child: ChromeSlider(
                   value: _strokeScale,
                   min: 0.5,
                   max: 1.6,
@@ -268,19 +247,17 @@ class _SettingsPageState extends State<SettingsPage> {
             _tile(
               title: '笔刷',
               subtitle: _machineBrush.label,
-              trailing: CupertinoSlidingSegmentedControl<BrushKind>(
-                groupValue: _machineBrush,
-                thumbColor: _cardPressed,
-                backgroundColor: _track,
-                onValueChanged: (b) {
-                  if (b == null) return;
+              trailing: ChromeSegmented<BrushKind>(
+                value: _machineBrush,
+                items: {for (final b in BrushKind.values) b: b.label},
+                itemKeys: {
+                  for (final b in BrushKind.values)
+                    b: ValueKey('machine-brush-${b.id}'),
+                },
+                onChanged: (b) {
                   HapticFeedback.selectionClick();
                   setState(() => _machineBrush = b);
                   saveMachineBrush(b);
-                },
-                children: {
-                  for (final b in BrushKind.values)
-                    b: Text(b.label, key: ValueKey('machine-brush-${b.id}')),
                 },
               ),
             ),
@@ -311,7 +288,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
               _tile(
                 title: '显示密钥',
-                trailing: CupertinoSwitch(
+                trailing: ChromeSwitch(
                   value: !_obscure,
                   onChanged: (v) => setState(() => _obscure = !v),
                 ),
@@ -332,18 +309,15 @@ class _SettingsPageState extends State<SettingsPage> {
                   children: [
                     const Text('思考', style: _titleStyle),
                     const Spacer(),
-                    CupertinoSlidingSegmentedControl<ThinkingMode>(
-                      groupValue: _thinking,
-                      thumbColor: _cardPressed,
-                      backgroundColor: _track,
-                      onValueChanged: (m) {
-                        if (m == null) return;
+                    ChromeSegmented<ThinkingMode>(
+                      value: _thinking,
+                      items: {
+                        for (final m in ThinkingMode.values) m: m.label,
+                      },
+                      onChanged: (m) {
                         HapticFeedback.selectionClick();
                         setState(() => _thinking = m);
                         _scheduleSave();
-                      },
-                      children: {
-                        for (final m in ThinkingMode.values) m: Text(m.label),
                       },
                     ),
                   ],

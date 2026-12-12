@@ -1,6 +1,10 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalMaterialLocalizations, GlobalWidgetsLocalizations;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:veneer/veneer.dart';
 import 'package:chalkboard_mvp/storage/project_record.dart';
+import 'package:chalkboard_mvp/ui/chrome/chrome.dart';
 import 'package:chalkboard_mvp/ui/pages/projects_page.dart';
 
 ProjectMeta _meta(String id, String name,
@@ -31,6 +35,34 @@ Future<void> _pumpPage(WidgetTester tester, ProjectsPage page) async {
         onPressed: () =>
             Navigator.push(ctx, CupertinoPageRoute(builder: (_) => page)),
         child: const Text('go'),
+      ),
+    ),
+  ));
+  await tester.tap(find.text('go'));
+  await tester.pumpAndSettle();
+}
+
+/// veneer 后端（复刻）：同样的推入方式，外加 ChromeRoot 与两套本地化委托。
+Future<void> _pumpVeneer(WidgetTester tester, Widget page) async {
+  tester.view.physicalSize = const Size(390, 844);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  ChromeDebug.backendOverride = ChromeBackend.veneer;
+  addTearDown(() => ChromeDebug.backendOverride = null);
+  await tester.pumpWidget(ChromeRoot(
+    child: CupertinoApp(
+      localizationsDelegates: [
+        GlobalCupertinoLocalizations.delegate,
+        ...chromeExtraLocalizationsDelegates(),
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+      ],
+      home: Builder(
+        builder: (ctx) => CupertinoButton(
+          onPressed: () =>
+              Navigator.push(ctx, CupertinoPageRoute(builder: (_) => page)),
+          child: const Text('go'),
+        ),
       ),
     ),
   ));
@@ -298,5 +330,99 @@ void main() {
         .last);
     await tester.pumpAndSettle();
     expect(destroyed, ['a']);
+  });
+
+  group('veneer 后端（复刻）', () {
+    testWidgets('导航栏是原生导航栏，返回可用', (tester) async {
+      await _pumpVeneer(
+          tester,
+          ProjectsPage(
+            multiProject: true,
+            currentId: 'a',
+            loadList: () async => [_meta('a', '项目 A'), _meta('b', '项目 B')],
+            loadTrash: () async => const [],
+            readThumb: (_) async => null,
+            onOpen: (_) async => true,
+            onCreate: (_, __) async => null,
+            onRename: (_, __) async => null,
+            onDuplicate: (_) async => null,
+            onTrash: (_) async => false,
+            onRestore: (_) async => false,
+            onDestroy: (_) async => false,
+          ));
+
+      expect(find.byType(NativeNavigationBar), findsOneWidget);
+      expect(find.byType(CupertinoNavigationBar), findsNothing);
+      expect(find.text('项目 A'), findsOneWidget);
+
+      await tester.tap(find.byIcon(CupertinoIcons.chevron_back));
+      await tester.pumpAndSettle();
+      expect(find.text('go'), findsOneWidget);
+    });
+
+    testWidgets('卡片菜单：长按与「更多」都走抽象层菜单', (tester) async {
+      final trashed = <String>[];
+      var list = [_meta('a', '项目 A'), _meta('b', '项目 B')];
+      await _pumpVeneer(
+          tester,
+          ProjectsPage(
+            multiProject: true,
+            currentId: 'a',
+            loadList: () async => list,
+            loadTrash: () async => const [],
+            readThumb: (_) async => null,
+            onOpen: (_) async => true,
+            onCreate: (_, __) async => null,
+            onRename: (_, __) async => null,
+            onDuplicate: (_) async => null,
+            onTrash: (id) async {
+              trashed.add(id);
+              list = list.where((m) => m.id != id).toList();
+              return true;
+            },
+            onRestore: (_) async => false,
+            onDestroy: (_) async => false,
+          ));
+
+      // 长按卡片：上下文菜单的复刻。
+      await tester.longPress(find.text('项目 B'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('移入最近删除'));
+      await tester.pumpAndSettle();
+      expect(trashed, ['b']);
+      expect(find.text('项目 B'), findsNothing);
+
+      // 点卡片右侧的「更多」：菜单锚点的复刻（锚点在子组件上盖了一层透明命中区）。
+      await tester.tap(find.descendant(
+          of: find.byKey(const ValueKey('project-a')),
+          matching: find.byType(GlassShape)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('移入最近删除'));
+      await tester.pumpAndSettle();
+      expect(trashed, ['b', 'a']);
+      expect(find.text('项目 A'), findsNothing);
+    });
+
+    testWidgets('回收站页：彻底删除走抽象层警告框', (tester) async {
+      final destroyed = <String>[];
+      await _pumpVeneer(
+          tester,
+          TrashPage(
+            loadTrash: () async => [_trashed('a', '被删项目')],
+            onRestore: (_) async => true,
+            onDestroy: (id) async {
+              destroyed.add(id);
+              return true;
+            },
+          ));
+
+      expect(find.byType(NativeNavigationBar), findsOneWidget);
+      await tester.tap(find.text('彻底删除'));
+      await tester.pumpAndSettle();
+      expect(find.text('彻底删除？'), findsOneWidget);
+      await tester.tap(find.text('删除'));
+      await tester.pumpAndSettle();
+      expect(destroyed, ['a']);
+    });
   });
 }

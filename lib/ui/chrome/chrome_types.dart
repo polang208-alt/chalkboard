@@ -22,6 +22,7 @@ class ChromeBarAction {
     required this.label,
     this.onPressed,
     this.menu,
+    this.menuTitle,
     this.key,
     this.tint,
   });
@@ -32,6 +33,9 @@ class ChromeBarAction {
   final String label;
   final VoidCallback? onPressed;
   final List<ChromeMenuItem>? menu;
+
+  /// 菜单标题：只在 cupertino 后端生效（veneer 的导航栏菜单没有标题位）。
+  final String? menuTitle;
   final Key? key;
 
   /// 强调色：veneer 上是 tinted glass，cupertino 上是图标颜色。

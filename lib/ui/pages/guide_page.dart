@@ -1,6 +1,7 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../chalk_theme.dart';
+import '../chrome/chrome.dart';
 
 /// 使用说明：设置页里各功能的解释文字都搬到这里，设置页只留控件。
 class GuidePage extends StatelessWidget {
@@ -14,16 +15,11 @@ class GuidePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return CupertinoPageScaffold(
-      backgroundColor: ChalkColors.cabinet,
-      navigationBar: CupertinoNavigationBar(
-        middle: const Text('使用说明'),
-        leading: CupertinoNavigationBarBackButton(
-          key: const Key('guide-back'),
-          previousPageTitle: '设置',
-          onPressed: () => Navigator.of(context).maybePop(),
-        ),
-      ),
+    return ChromePage(
+      title: '使用说明',
+      backLabel: '设置',
+      backKey: const Key('guide-back'),
+      onBack: () => Navigator.of(context).maybePop(),
       child: ListView(
         // padding 留空：自动消费导航栏与底部安全区。
         children: [

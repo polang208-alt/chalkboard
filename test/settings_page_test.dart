@@ -1,8 +1,13 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalMaterialLocalizations, GlobalWidgetsLocalizations;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:veneer/veneer.dart';
 import 'package:chalkboard_mvp/ai/ai_storage.dart' as kv;
 import 'package:chalkboard_mvp/engine/stroke.dart';
 import 'package:chalkboard_mvp/ui/brush_settings.dart';
+import 'package:chalkboard_mvp/ui/chrome/chrome.dart';
+import 'package:chalkboard_mvp/ui/pages/guide_page.dart';
 import 'package:chalkboard_mvp/ui/pages/settings_page.dart';
 import 'package:chalkboard_mvp/ui/pages/stroke_preview.dart';
 
@@ -17,6 +22,35 @@ Future<void> _openSettings(WidgetTester tester) async {
         onPressed: () => Navigator.push(
             ctx, CupertinoPageRoute(builder: (_) => const SettingsPage())),
         child: const Text('go'),
+      ),
+    ),
+  ));
+  await tester.tap(find.text('go'));
+  await tester.pumpAndSettle();
+}
+
+/// veneer 后端（复刻）：与 [_openSettings] 同样的推入方式，外加 ChromeRoot 与两套本地化委托。
+Future<void> _openSettingsVeneer(WidgetTester tester) async {
+  tester.view.physicalSize = const Size(390, 844);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  ChromeDebug.backendOverride = ChromeBackend.veneer;
+  addTearDown(() => ChromeDebug.backendOverride = null);
+
+  await tester.pumpWidget(ChromeRoot(
+    child: CupertinoApp(
+      localizationsDelegates: [
+        GlobalCupertinoLocalizations.delegate,
+        ...chromeExtraLocalizationsDelegates(),
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+      ],
+      home: Builder(
+        builder: (ctx) => CupertinoButton(
+          onPressed: () => Navigator.push(
+              ctx, CupertinoPageRoute(builder: (_) => const SettingsPage())),
+          child: const Text('go'),
+        ),
       ),
     ),
   ));
@@ -107,5 +141,36 @@ void main() {
     await tester.pumpAndSettle();
     final updated = tester.widget<StrokePreview>(find.byType(StrokePreview));
     expect(updated.brush, BrushKind.chalkDry);
+  });
+
+  testWidgets('veneer 后端（复刻）：原生导航栏、分段控件与使用说明',
+      (tester) async {
+    await _openSettingsVeneer(tester);
+
+    expect(find.byType(NativeNavigationBar), findsOneWidget);
+    expect(find.byType(CupertinoNavigationBar), findsNothing);
+
+    // 笔刷分段在 veneer 上没有 key，按标签文字点。
+    final dry = find.text(BrushKind.chalkDry.label);
+    await tester.scrollUntilVisible(dry, 300,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    await tester.tap(dry);
+    await tester.pumpAndSettle();
+    expect(loadMachineBrush(), BrushKind.chalkDry);
+    expect(kv.read(kMachineBrushKey), 'chalk_dry');
+
+    // 导航栏按钮在 veneer 上由原生层绘制，没有 key：按图标找。
+    await tester.tap(find.descendant(
+        of: find.byType(SettingsPage),
+        matching: find.byIcon(CupertinoIcons.question_circle)));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('整图骨架化描摹'), findsOneWidget);
+
+    await tester.tap(find.descendant(
+        of: find.byType(GuidePage),
+        matching: find.byIcon(CupertinoIcons.chevron_back)));
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsPage), findsOneWidget);
   });
 }

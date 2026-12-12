@@ -90,7 +90,7 @@ class ChromePage extends StatelessWidget {
         padding: EdgeInsets.zero,
         minimumSize: const Size(44, 44),
         onPressed: a.menu != null
-            ? () => showChromeMenu(context, items: a.menu!)
+            ? () => showChromeMenu(context, title: a.menuTitle, items: a.menu!)
             : a.onPressed,
         child: Icon(a.icon, size: 22, color: a.tint ?? ChalkColors.cream),
       );
@@ -123,8 +123,10 @@ Future<void> showChromeMenu(
             for (final i in items.where((i) => !i.isDivider))
               CupertinoActionSheetAction(
                 isDestructiveAction: i.destructive,
-                onPressed: () {
+                onPressed: () async {
+                  final route = ModalRoute.of(ctx);
                   Navigator.pop(ctx);
+                  await route?.popped; // 等动作表退场结束再回调
                   i.onSelected?.call();
                 },
                 child: Text(i.title),
@@ -138,7 +140,8 @@ Future<void> showChromeMenu(
       ),
     );
 
-/// 点按子组件打开菜单。子组件自己有 onTap 时以子组件为准。
+/// 点按子组件打开菜单。整块子组件都是点按区域（空白处也算）；
+/// 子组件自己有 onTap 时以子组件为准。
 class ChromeMenuAnchor extends StatelessWidget {
   const ChromeMenuAnchor({
     super.key,
@@ -153,7 +156,7 @@ class ChromeMenuAnchor extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => GestureDetector(
-        behavior: HitTestBehavior.deferToChild,
+        behavior: HitTestBehavior.opaque,
         onTap: items.isEmpty
             ? null
             : () => showChromeMenu(context, title: title, items: items),
@@ -235,6 +238,7 @@ class ChromeSlider extends StatelessWidget {
     required this.onChanged,
     this.min = 0,
     this.max = 1,
+    this.divisions,
     this.activeColor,
   });
 
@@ -242,6 +246,9 @@ class ChromeSlider extends StatelessWidget {
   final ValueChanged<double>? onChanged;
   final double min;
   final double max;
+
+  /// 档位数：只在 cupertino 后端生效。
+  final int? divisions;
   final Color? activeColor;
 
   @override
@@ -249,6 +256,7 @@ class ChromeSlider extends StatelessWidget {
         value: value,
         min: min,
         max: max,
+        divisions: divisions,
         onChanged: onChanged,
         activeColor: activeColor ?? ChalkColors.yellow,
       );
