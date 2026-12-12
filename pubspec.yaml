@@ -14,6 +14,9 @@ dependencies:
   # Cupertino 设计系统（Flutter 3.47 起从 SDK 解耦，3.50 起 SDK 内版本已弃用）。
   # 钉 1.1.8：本次迁移验证过的版本；升级前先跑 flutter test。
   cupertino_ui: 1.1.8
+  # iOS 26+ 原生 chrome 的尖刺（veneer-spike 分支）：只允许在
+  # lib/ui/veneer_spike/spike_entry_io.dart 里 import，web 构建不能引用。
+  veneer: ^0.25.7
   cupertino_icons: ^1.0.8
   http: ^1.2.2
   image_picker: ^1.1.2

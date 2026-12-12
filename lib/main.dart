@@ -13,7 +13,7 @@ import 'dart:ui' show Brightness, Color, Locale;
 
 import 'ai/ai_storage.dart';
 import 'perf/perf_trace.dart';
-import 'ui/home.dart';
+import 'ui/veneer_spike/spike_entry.dart';
 
 Future<void> main() async {
   // 必须先初始化绑定：ensureStorageReady 会走 shared_preferences 的平台通道，
@@ -65,9 +65,10 @@ class ChalkboardApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const CupertinoApp(
+    return CupertinoApp(
       title: '粉笔黑板',
       debugShowCheckedModeBanner: false,
+      navigatorObservers: spikeObservers(),
       theme: CupertinoThemeData(
         brightness: Brightness.dark,
         // 粉笔黄：按钮 / 开关 / 滑条等交互强调色
@@ -88,7 +89,7 @@ class ChalkboardApp extends StatelessWidget {
         Locale('zh', 'CN'),
         Locale('en', 'US'),
       ],
-      home: ChalkboardHome(),
+      home: spikeHome(),
     );
   }
 }

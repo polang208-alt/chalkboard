@@ -10,6 +10,9 @@
 	<string>拍摄照片导入到黑板进行描摹临摹</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<!-- veneer-spike：UIKit chrome 固定深色，与黑板主题一致 -->
+	<key>UIUserInterfaceStyle</key>
+	<string>Dark</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
