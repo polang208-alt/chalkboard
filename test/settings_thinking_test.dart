@@ -21,7 +21,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('思考开关：三档可选，保存后写进配置', (tester) async {
+  testWidgets('思考开关：三档可选，改动后自动保存', (tester) async {
     AiConfig.save(
         const AiConfig(endpoint: 'https://x/v1', apiKey: '', model: 'm'));
     await open(tester);
@@ -34,19 +34,31 @@ void main() {
     expect(find.text('自动'), findsOneWidget);
     expect(find.text('关闭'), findsOneWidget);
     expect(find.text('开启'), findsOneWidget);
+    expect(find.text('保存'), findsNothing, reason: '保存按钮已去掉');
 
     await tester.tap(find.text('关闭'));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('保存'), 300,
-        scrollable: find.byType(Scrollable).first);
-    await tester.tap(find.text('保存'));
-    await tester.pumpAndSettle();
-    expect(find.text('配置已保存'), findsOneWidget); // 保存有明确反馈
-    await tester.pump(const Duration(seconds: 3)); // 等提示气泡自己消失
+    await tester.pump(const Duration(milliseconds: 600)); // 自动保存的防抖
     await tester.pumpAndSettle();
 
     expect(AiConfig.load()?.thinking, ThinkingMode.off);
     expect(AiConfig.load()?.endpoint, 'https://x/v1');
+  });
+
+  testWidgets('离开设置页时补写还没到防抖时间的改动', (tester) async {
+    AiConfig.save(
+        const AiConfig(endpoint: 'https://y/v1', apiKey: '', model: 'm'));
+    await open(tester);
+    await tester.scrollUntilVisible(find.text('思考'), 300,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('开启'));
+    await tester.pump(); // 还没到防抖时间就返回
+    await tester.tap(find.byKey(const Key('settings-back')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('go'), findsOneWidget);
+    expect(AiConfig.load()?.thinking, ThinkingMode.on);
   });
 
   testWidgets('旧配置（无 thinking 字段）打开显示「自动」', (tester) async {

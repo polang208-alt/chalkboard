@@ -101,13 +101,32 @@ void main() {
     expect(find.byKey(const Key('doodle-draw')), findsOneWidget); // sheet 仍在
     final afterOne = board().engine.doc.strokes.length;
     expect(afterOne, greaterThan(before));
+    final firstIds = board()
+        .engine
+        .doc
+        .strokes
+        .skip(before)
+        .map((s) => s.id)
+        .toSet();
 
     // 再换一张：替换刚画的那组，笔画数不无限累加。
+    // （两张样本的笔数不同，按 id 判断替换比按笔数判断可靠。）
     await tester.tap(find.byKey(const Key('doodle-reroll')));
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pumpAndSettle();
     final afterTwo = board().engine.doc.strokes.length;
-    expect(afterTwo, lessThan(afterOne * 2));
+    expect(afterTwo, greaterThan(before));
+    expect(
+        board()
+            .engine
+            .doc
+            .strokes
+            .skip(before)
+            .map((s) => s.id)
+            .toSet()
+            .intersection(firstIds),
+        isEmpty,
+        reason: '上一张的笔画应被整组替换掉');
 
     // 整组作为一次撤销单元。
     board().engine.removeLastStroke();
