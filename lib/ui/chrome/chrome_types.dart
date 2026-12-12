@@ -1,7 +1,8 @@
 // chrome 抽象层的公共类型：两套实现（cupertino_ui / veneer）共用，不依赖任何一方。
 //
 // 页面只 import `chrome.dart`（按平台条件导出），不直接碰 Cupertino* 或 Native* 组件。
-import 'package:flutter/widgets.dart' show Color, IconData, Key, VoidCallback;
+import 'package:flutter/widgets.dart'
+    show BuildContext, Color, IconData, InheritedWidget, Key, VoidCallback;
 
 /// 运行时用哪套 chrome 实现。
 enum ChromeBackend { cupertino, veneer }
@@ -63,6 +64,22 @@ class ChromeMenuItem {
   final VoidCallback? onSelected;
   final bool destructive;
   final bool isDivider;
+}
+
+/// `showChromeSheet` 在 veneer 路径上给面板内容套的标记。
+///
+/// veneer 的面板自带表面（圆角、抓手、材质）并把内容铺满当前档位的高度；
+/// 面板据此不画自己的圆角容器与抓手。cupertino 路径不套这个标记，
+/// 面板保持原来的容器（底色 + 圆角顶 + 抓手）。
+class ChromeSheetScope extends InheritedWidget {
+  const ChromeSheetScope({super.key, required super.child});
+
+  /// [context] 是否在 veneer 的面板里。
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ChromeSheetScope>() != null;
+
+  @override
+  bool updateShouldNotify(ChromeSheetScope oldWidget) => false;
 }
 
 enum ChromeAlertActionStyle { normal, cancel, destructive }

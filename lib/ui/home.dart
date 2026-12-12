@@ -5,13 +5,7 @@ import 'dart:typed_data' show Uint8List;
 import 'dart:ui' as ui;
 
 import 'package:cupertino_ui/cupertino_ui.dart'
-    show
-        CupertinoIcons,
-        CupertinoPageRoute,
-        showCupertinoModalPopup,
-        CupertinoActionSheet,
-        CupertinoActionSheetAction,
-        CupertinoTheme;
+    show CupertinoIcons, CupertinoPageRoute;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart'
@@ -79,7 +73,6 @@ import 'pages/projects_page.dart';
 import 'pages/settings_page.dart';
 import 'pages/trace_sheet.dart';
 import 'studio_mode.dart';
-import 'toast.dart';
 
 /// 壳层：安静的顶栏 + 常驻粉笔槽 + 两种画布 surface。
 ///
@@ -341,8 +334,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final initial = isNew
         ? _presets[_chalk.clamp(0, _presets.length - 1)]
         : _presets[index];
-    showCupertinoModalPopup<void>(
-      context: context,
+    showChromeSheet<void>(
+      context,
+      detents: const [0.6, 1.0],
       builder: (ctx) => ChalkEditSheet(
         initial: initial,
         isNew: isNew,
@@ -446,8 +440,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   /// 标题 / 板信息：模式与板的唯一入口。
   Future<void> _openBoardSheet() async {
     _dismissFloating();
-    await showCupertinoModalPopup<void>(
-      context: context,
+    await showChromeSheet<void>(
+      context,
+      detents: const [0.5, 1.0],
       builder: (ctx) => BoardSheet(
         mode: _mode,
         page: _page,
@@ -564,8 +559,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   Future<void> _openDoodleSheet() async {
     _dismissFloating();
     _doodleReplaceable = false;
-    await showCupertinoModalPopup<void>(
-      context: context,
+    await showChromeSheet<void>(
+      context,
+      detents: const [1.0],
       builder: (ctx) => DoodleSheet(
         onDraw: _drawDoodle,
         onClose: () => Navigator.of(ctx).pop(),
@@ -762,55 +758,33 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final hasMoreBoards = _mode == StudioMode.paged && _engines.length > 1;
     final filledBoards =
         _engines.where((e) => e.doc.strokes.isNotEmpty).length;
-    final action = await showCupertinoModalPopup<String>(
-      context: context,
-      builder: (ctx) => _creamSheet(
-        ctx,
-        CupertinoActionSheet(
-          actions: [
-            CupertinoActionSheetAction(
-                onPressed: () => Navigator.pop(ctx, 'single'),
-                child: Text(singleLabel)),
-            CupertinoActionSheetAction(
-                onPressed: () => Navigator.pop(ctx, 'transparent'),
-                child: Text(_mode == StudioMode.paged
-                    ? '分享透明背景 PNG（当前板）'
-                    : '分享透明背景 PNG（画布）')),
-            if (hasMoreBoards)
-              CupertinoActionSheetAction(
-                  onPressed: () => Navigator.pop(ctx, 'all'),
-                  child: Text('分享全部板（${_engines.length} 张）')),
-            if (_mode == StudioMode.paged && filledBoards > 0)
-              CupertinoActionSheetAction(
-                  onPressed: () => Navigator.pop(ctx, 'pdf'),
-                  child: Text('导出 PDF（全部板 · $filledBoards 页）')),
-            if (_canSavePhotos)
-              CupertinoActionSheetAction(
-                  onPressed: () => Navigator.pop(ctx, 'save'),
-                  child: Text(
-                      _mode == StudioMode.paged ? '存入「照片」（当前板）' : '存入「照片」')),
-          ],
-          cancelButton: CupertinoActionSheetAction(
-            isDefaultAction: true,
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消'),
-          ),
+    await showChromeMenu(
+      context,
+      items: [
+        ChromeMenuItem(title: singleLabel, onSelected: _exportSingle),
+        ChromeMenuItem(
+          title: _mode == StudioMode.paged
+              ? '分享透明背景 PNG（当前板）'
+              : '分享透明背景 PNG（画布）',
+          onSelected: _exportTransparent,
         ),
-      ),
+        if (hasMoreBoards)
+          ChromeMenuItem(
+            title: '分享全部板（${_engines.length} 张）',
+            onSelected: _exportAllBoards,
+          ),
+        if (_mode == StudioMode.paged && filledBoards > 0)
+          ChromeMenuItem(
+            title: '导出 PDF（全部板 · $filledBoards 页）',
+            onSelected: _exportPdf,
+          ),
+        if (_canSavePhotos)
+          ChromeMenuItem(
+            title: _mode == StudioMode.paged ? '存入「照片」（当前板）' : '存入「照片」',
+            onSelected: _exportSavePhotos,
+          ),
+      ],
     );
-    if (action == null || !mounted) return;
-    switch (action) {
-      case 'single':
-        await _exportSingle();
-      case 'transparent':
-        await _exportTransparent();
-      case 'all':
-        await _exportAllBoards();
-      case 'pdf':
-        await _exportPdf();
-      case 'save':
-        await _exportSavePhotos();
-    }
   }
 
   Future<void> _exportSingle() async {
@@ -886,14 +860,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   void _toast(String msg, {bool error = false}) {
     if (!mounted) return;
-    showChalkToast(context, msg, error: error);
+    showChromeToast(context, msg, error: error);
   }
-
-  /// 动作表用奶油白而不是粉笔黄：黄只留给「新建」与当前选择。
-  Widget _creamSheet(BuildContext ctx, Widget child) => CupertinoTheme(
-        data: CupertinoTheme.of(ctx).copyWith(primaryColor: ChalkColors.cream),
-        child: child,
-      );
 
   // ================= 模式1手势机 =================
 
@@ -1365,8 +1333,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       final img = await _decodeScaled(bytes, 1600);
       debugPrint('[trace] 解码 ${img.$2}x${img.$3}');
       if (!mounted) return;
-      await showCupertinoModalPopup<void>(
-        context: context,
+      await showChromeSheet<void>(
+        context,
+        detents: const [0.7, 1.0],
         builder: (ctx) => TraceSheet(
           imageBytes: bytes,
           initialMode: loadTraceMode(),
@@ -1907,8 +1876,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         });
       });
     }
-    await showCupertinoModalPopup<void>(
-      context: context,
+    await showChromeSheet<void>(
+      context,
+      detents: const [0.5, 1.0],
       builder: (ctx) => IntentSheet(
         modelReady: ready,
         modelHost: ready ? Uri.tryParse(cfg.endpoint)?.host : null,

@@ -8,6 +8,7 @@ import '../../engine/stroke_renderer.dart';
 import '../chalk_presets.dart';
 import '../chalk_theme.dart';
 import '../chalk_tray.dart' show ChalkStick;
+import '../chrome/chrome.dart';
 
 /// 粉笔预设编辑 sheet：调色（精选粉笔色 + HSL 微调）/ 粗细档位 / 备注名 / 删除。
 ///
@@ -141,17 +142,8 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
       padding: EdgeInsets.only(bottom: keyboard),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: maxHeight),
-        child: Container(
-          decoration: const BoxDecoration(
-            color: ChalkColors.sheet,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-            boxShadow: [
-              BoxShadow(
-                  color: Color(0x30101E17),
-                  blurRadius: 32,
-                  offset: Offset(0, -8)),
-            ],
-          ),
+        child: ChromeSheetSurface(
+          color: ChalkColors.sheet,
           padding: EdgeInsets.fromLTRB(24, 10, 24, 18 + bottom),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -162,16 +154,7 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Center(
-                        child: Container(
-                          width: 32,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: const Color(0x9980917A),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                        ),
-                      ),
+                      const ChromeSheetGrabber(),
                       const SizedBox(height: 6),
                       SizedBox(
                         height: 44,

@@ -157,6 +157,53 @@ Future<T?> showChromeSheet<T>(
 }) =>
     showCupertinoModalPopup<T>(context: context, builder: builder);
 
+/// 面板的表面：cupertino 后端就是面板原来的容器（底色 + 圆角顶 + 投影）。
+class ChromeSheetSurface extends StatelessWidget {
+  const ChromeSheetSurface({
+    super.key,
+    required this.child,
+    required this.color,
+    required this.padding,
+  });
+
+  final Widget child;
+  final Color color;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          boxShadow: const [
+            BoxShadow(
+                color: Color(0x30101E17),
+                blurRadius: 32,
+                offset: Offset(0, -8)),
+          ],
+        ),
+        padding: padding,
+        child: child,
+      );
+}
+
+/// 面板顶部的抓手：cupertino 后端由面板自己画。
+class ChromeSheetGrabber extends StatelessWidget {
+  const ChromeSheetGrabber({super.key});
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Container(
+          width: 32,
+          height: 4,
+          decoration: BoxDecoration(
+            color: const Color(0x9980917A),
+            borderRadius: BorderRadius.circular(4),
+          ),
+        ),
+      );
+}
+
 /// 动作表菜单（带「取消」）。
 Future<void> showChromeMenu(
   BuildContext context, {

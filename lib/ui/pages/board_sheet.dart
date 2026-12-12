@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../document/board_document.dart';
 import '../../engine/stroke_renderer.dart';
 import '../chalk_theme.dart';
+import '../chrome/chrome.dart';
 import '../studio_mode.dart';
 
 /// 「板组与模式」任务 sheet：模式切换、板导航、新增板、适合画面。
@@ -41,94 +42,80 @@ class BoardSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.paddingOf(context).bottom;
-    return Container(
+    return ConstrainedBox(
       constraints: BoxConstraints(
         maxHeight: MediaQuery.sizeOf(context).height - 88,
       ),
-      decoration: const BoxDecoration(
+      child: ChromeSheetSurface(
         color: ChalkColors.sheet,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        boxShadow: [
-          BoxShadow(
-              color: Color(0x30101E17), blurRadius: 32, offset: Offset(0, -8)),
-        ],
-      ),
-      padding: EdgeInsets.fromLTRB(24, 10, 24, 20 + bottom),
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Center(
-              child: Container(
-                width: 32,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: const Color(0x9980917A),
-                  borderRadius: BorderRadius.circular(4),
+        padding: EdgeInsets.fromLTRB(24, 10, 24, 20 + bottom),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const ChromeSheetGrabber(),
+              const SizedBox(height: 6),
+              SizedBox(
+                height: 44,
+                child: Row(
+                  children: [
+                    const Text('黑板与模式',
+                        style: TextStyle(
+                            color: ChalkColors.cream,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w600)),
+                    const Spacer(),
+                    _closeButton(),
+                  ],
                 ),
               ),
-            ),
-            const SizedBox(height: 6),
-            SizedBox(
-              height: 44,
-              child: Row(
-                children: [
-                  const Text('黑板与模式',
-                      style: TextStyle(
-                          color: ChalkColors.cream,
-                          fontSize: 17,
-                          fontWeight: FontWeight.w600)),
-                  const Spacer(),
-                  _closeButton(),
-                ],
-              ),
-            ),
-            const SizedBox(height: 2),
-            const Text(
-              '多块黑板左右翻页；无限画布是一块延伸的黑板。'
-              '两种模式各自保存自己的画面。',
-              style: TextStyle(
-                  color: Color(0xFFB3C0A9), fontSize: 12, height: 1.7),
-            ),
-            const SizedBox(height: 14),
-            _modeSwitch(),
-            const SizedBox(height: 8),
-            Text(
-              mode == StudioMode.paged
-                  ? '板组：一屏一块，双指左右拖动翻板。'
-                  : '无限画布：双指拖动平移，捏合缩放。',
-              style: const TextStyle(
-                  color: Color(0xFFA4B49C), fontSize: 12, height: 1.7),
-            ),
-            const SizedBox(height: 16),
-            const Divider(height: 1, color: Color(0x1FF6F1E4)),
-            const SizedBox(height: 16),
-            if (mode == StudioMode.paged) ...[
-              const Text('黑板',
-                  style: TextStyle(
-                      color: Color(0xFFC2CEB6),
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.4)),
-              const SizedBox(height: 10),
-              _boardGrid(),
-              const SizedBox(height: 14),
+              const SizedBox(height: 2),
               const Text(
-                '双指左右拖动也能直接翻板。新增的板接在最后一页。',
+                '多块黑板左右翻页；无限画布是一块延伸的黑板。'
+                '两种模式各自保存自己的画面。',
                 style: TextStyle(
+                    color: Color(0xFFB3C0A9), fontSize: 12, height: 1.7),
+              ),
+              const SizedBox(height: 14),
+              _modeSwitch(),
+              const SizedBox(height: 8),
+              Text(
+                mode == StudioMode.paged
+                    ? '板组：一屏一块，双指左右拖动翻板。'
+                    : '无限画布：双指拖动平移，捏合缩放。',
+                style: const TextStyle(
                     color: Color(0xFFA4B49C), fontSize: 12, height: 1.7),
               ),
-            ] else
-              _infiniteCard(),
-            const SizedBox(height: 16),
-            const Text(
-              '切换模式不会转换笔迹：首次切过去看到空白是正常的，'
-              '切回来原来的内容仍在。',
-              style: TextStyle(
-                  color: Color(0xFF8FA08A), fontSize: 12, height: 1.7),
-            ),
-          ],
+              const SizedBox(height: 16),
+              const Divider(height: 1, color: Color(0x1FF6F1E4)),
+              const SizedBox(height: 16),
+              if (mode == StudioMode.paged) ...[
+                const Text('黑板',
+                    style: TextStyle(
+                        color: Color(0xFFC2CEB6),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.4)),
+                const SizedBox(height: 10),
+                _boardGrid(),
+                const SizedBox(height: 14),
+                const Text(
+                  '双指左右拖动也能直接翻板。新增的板接在最后一页。',
+                  style: TextStyle(
+                      color: Color(0xFFA4B49C), fontSize: 12, height: 1.7),
+                ),
+              ] else
+                _infiniteCard(),
+              const SizedBox(height: 16),
+              const Text(
+                '切换模式不会转换笔迹：首次切过去看到空白是正常的，'
+                '切回来原来的内容仍在。',
+                style: TextStyle(
+                    color: Color(0xFF8FA08A), fontSize: 12, height: 1.7),
+              ),
+            ],
+          ),
         ),
       ),
     );

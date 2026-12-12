@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../chalk_theme.dart';
+import '../chrome/chrome.dart';
 import '../../draw/doodle_router.dart' show DoodleRouter;
 
 /// 「画一张」输入 sheet：一句中文 → 本地类别路由 → 逐笔写到当前板。
@@ -68,31 +69,15 @@ class _DoodleSheetState extends State<DoodleSheet> {
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.paddingOf(context).bottom;
-    return Container(
-      decoration: const BoxDecoration(
-        color: ChalkColors.sheet,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        boxShadow: [
-          BoxShadow(
-              color: Color(0x30101E17), blurRadius: 32, offset: Offset(0, -8)),
-        ],
-      ),
+    return ChromeSheetSurface(
+      color: ChalkColors.sheet,
       padding: EdgeInsets.fromLTRB(24, 10, 24, 18 + bottom),
       child: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Center(
-              child: Container(
-                width: 32,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: const Color(0x9980917A),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
-            ),
+            const ChromeSheetGrabber(),
             const SizedBox(height: 6),
             SizedBox(
               height: 44,

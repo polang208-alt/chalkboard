@@ -7,6 +7,7 @@ import '../../ai/stroke_library.dart' show AiStrokeSpec;
 import '../../trace/svg_to_strokes.dart';
 import '../../trace/trace_mode.dart';
 import '../chalk_theme.dart';
+import '../chrome/chrome.dart';
 
 /// 照片描摹任务 sheet：先看原图，再选临摹/誊写，看到笔画预览后
 /// 才决定「放到当前板」。生成过程不写文档——取消不留痕迹。
@@ -90,106 +91,92 @@ class _TraceSheetState extends State<TraceSheet> {
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.paddingOf(context).bottom;
-    return Container(
+    return ConstrainedBox(
       constraints: BoxConstraints(
         maxHeight: MediaQuery.sizeOf(context).height - 88,
       ),
-      decoration: const BoxDecoration(
+      child: ChromeSheetSurface(
         color: ChalkColors.sheet,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        boxShadow: [
-          BoxShadow(
-              color: Color(0x30101E17), blurRadius: 32, offset: Offset(0, -8)),
-        ],
-      ),
-      padding: EdgeInsets.fromLTRB(24, 10, 24, 18 + bottom),
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Center(
-              child: Container(
-                width: 32,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: const Color(0x9980917A),
-                  borderRadius: BorderRadius.circular(4),
+        padding: EdgeInsets.fromLTRB(24, 10, 24, 18 + bottom),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const ChromeSheetGrabber(),
+              const SizedBox(height: 6),
+              SizedBox(
+                height: 44,
+                child: Row(
+                  children: [
+                    const Text('照片变成粉笔画',
+                        style: TextStyle(
+                            color: ChalkColors.cream,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w600)),
+                    const Spacer(),
+                    _closeButton(),
+                  ],
                 ),
               ),
-            ),
-            const SizedBox(height: 6),
-            SizedBox(
-              height: 44,
-              child: Row(
-                children: [
-                  const Text('照片变成粉笔画',
-                      style: TextStyle(
-                          color: ChalkColors.cream,
-                          fontSize: 17,
-                          fontWeight: FontWeight.w600)),
-                  const Spacer(),
-                  _closeButton(),
-                ],
+              const Text(
+                '从本地选一张照片，让线条留在黑板上。',
+                style: TextStyle(
+                    color: Color(0xFFB3C0A9), fontSize: 12, height: 1.7),
               ),
-            ),
-            const Text(
-              '从本地选一张照片，让线条留在黑板上。',
-              style: TextStyle(
-                  color: Color(0xFFB3C0A9), fontSize: 12, height: 1.7),
-            ),
-            const SizedBox(height: 12),
-            _modeSwitch(),
-            const SizedBox(height: 8),
-            const Text(
-              '誊写支持中文、英文、日文与韩文；其他语言请用临摹。',
-              style: TextStyle(
-                  color: Color(0xFF8FA08A), fontSize: 11.5, height: 1.5),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: _PreviewTile(
-                    label: '原图',
-                    caption: '仅本次转换',
-                    child: Image.memory(
-                      widget.imageBytes,
-                      fit: BoxFit.contain,
-                      gaplessPlayback: true,
-                      cacheWidth: 420,
+              const SizedBox(height: 12),
+              _modeSwitch(),
+              const SizedBox(height: 8),
+              const Text(
+                '誊写支持中文、英文、日文与韩文；其他语言请用临摹。',
+                style: TextStyle(
+                    color: Color(0xFF8FA08A), fontSize: 11.5, height: 1.5),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: _PreviewTile(
+                      label: '原图',
+                      caption: '仅本次转换',
+                      child: Image.memory(
+                        widget.imageBytes,
+                        fit: BoxFit.contain,
+                        gaplessPlayback: true,
+                        cacheWidth: 420,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _PreviewTile(
-                    label: '粉笔预览',
-                    caption: _busy
-                        ? '识别中…'
-                        : _result == null
-                            ? '待生成'
-                            : '${_result!.strokes.length} 笔',
-                    child: _chalkPreview(),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _PreviewTile(
+                      label: '粉笔预览',
+                      caption: _busy
+                          ? '识别中…'
+                          : _result == null
+                              ? '待生成'
+                              : '${_result!.strokes.length} 笔',
+                      child: _chalkPreview(),
+                    ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            _statusLine(),
-            const SizedBox(height: 14),
-            _placeButton(),
-            const SizedBox(height: 2),
-            _cancelButton(),
-            const SizedBox(height: 4),
-            const Text(
-              '照片只用于本次转换；放置后得到可擦除、可撤销的粉笔笔画。',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                  color: Color(0xFF8FA08A), fontSize: 11.5, height: 1.6),
-            ),
-          ],
+                ],
+              ),
+              const SizedBox(height: 10),
+              _statusLine(),
+              const SizedBox(height: 14),
+              _placeButton(),
+              const SizedBox(height: 2),
+              _cancelButton(),
+              const SizedBox(height: 4),
+              const Text(
+                '照片只用于本次转换；放置后得到可擦除、可撤销的粉笔笔画。',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                    color: Color(0xFF8FA08A), fontSize: 11.5, height: 1.6),
+              ),
+            ],
+          ),
         ),
       ),
     );

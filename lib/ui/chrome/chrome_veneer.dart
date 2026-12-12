@@ -4,6 +4,7 @@
 // UIMenu、UIAlertController），Android 与 iOS 15–25 是同布局的 Flutter 复刻。
 // 桌面端也会编译到这份文件，但运行时退回 cupertino 实现。
 import 'dart:io' show Platform;
+import 'dart:math' as math;
 
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter/material.dart'
@@ -187,10 +188,52 @@ Future<T?> showChromeSheet<T>(
   }
   return showNativeSheet<T>(
     context: context,
-    builder: builder,
+    builder: (ctx) => ChromeSheetScope(child: Builder(builder: builder)),
     detents: [for (final d in detents) NativeSheetDetent.fraction(d)],
     isDismissible: dismissible,
   );
+}
+
+/// 面板的表面。veneer 的面板自带表面（圆角、抓手、材质）并把内容铺满当前档位：
+/// 这里只铺面板自己的底色，并避开面板给的顶部留白（抓手位）。
+class ChromeSheetSurface extends StatelessWidget {
+  const ChromeSheetSurface({
+    super.key,
+    required this.child,
+    required this.color,
+    required this.padding,
+  });
+
+  final Widget child;
+  final Color color;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!ChromeSheetScope.of(context)) {
+      return cup.ChromeSheetSurface(
+          color: color, padding: padding, child: child);
+    }
+    final top = MediaQuery.paddingOf(context).top;
+    return ColoredBox(
+      color: color,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(padding.left,
+            math.max(padding.top, top), padding.right, padding.bottom),
+        child: child,
+      ),
+    );
+  }
+}
+
+/// 面板顶部的抓手：veneer 的面板自己画，面板里不重复画。
+class ChromeSheetGrabber extends StatelessWidget {
+  const ChromeSheetGrabber({super.key});
+
+  @override
+  Widget build(BuildContext context) => ChromeSheetScope.of(context)
+      ? const SizedBox.shrink()
+      : const cup.ChromeSheetGrabber();
 }
 
 /// 没有锚点的动作表：veneer 后端暂时也用动作表。

@@ -1,6 +1,7 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../chalk_theme.dart';
+import '../chrome/chrome.dart';
 
 /// 「让 AI 接过画笔」输入 sheet。
 ///
@@ -64,102 +65,88 @@ class _IntentSheetState extends State<IntentSheet> {
       padding: EdgeInsets.only(bottom: keyboard),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: maxHeight),
-        child: Container(
-      decoration: const BoxDecoration(
-        color: ChalkColors.sheet,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        boxShadow: [
-          BoxShadow(
-              color: Color(0x30101E17), blurRadius: 32, offset: Offset(0, -8)),
-        ],
-      ),
-      padding: EdgeInsets.fromLTRB(24, 10, 24, 18 + bottom),
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Center(
-              child: Container(
-                width: 32,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: const Color(0x9980917A),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
-            ),
-            const SizedBox(height: 6),
-            SizedBox(
-              height: 44,
-              child: Row(
-                children: [
-                  const Expanded(
-                    child: Text('让 AI 接过画笔',
-                        style: TextStyle(
-                            color: ChalkColors.cream,
-                            fontSize: 17,
-                            fontWeight: FontWeight.w600)),
+        child: ChromeSheetSurface(
+          color: ChalkColors.sheet,
+          padding: EdgeInsets.fromLTRB(24, 10, 24, 18 + bottom),
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const ChromeSheetGrabber(),
+                const SizedBox(height: 6),
+                SizedBox(
+                  height: 44,
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Text('让 AI 接过画笔',
+                            style: TextStyle(
+                                color: ChalkColors.cream,
+                                fontSize: 17,
+                                fontWeight: FontWeight.w600)),
+                      ),
+                      _closeButton(),
+                    ],
                   ),
-                  _closeButton(),
-                ],
-              ),
-            ),
-            if (!widget.modelReady) ...[
-              const Text(
-                '需要先在设置里配置视觉模型（端点由你自己填）。'
-                '没有模型时 AI 不会替你写画——想直接画现成物体，用「画一张涂鸦」。',
-                style: TextStyle(
-                    color: Color(0xFFB3C0A9), fontSize: 12, height: 1.7),
-              ),
-              const SizedBox(height: 14),
-              _secondaryButton('去设置', widget.onOpenSettings),
-            ] else ...[
-              _privacyLine(),
-              const SizedBox(height: 10),
-              CupertinoTextField(
-                key: const Key('intent-input'),
-                controller: _ctrl,
-                autofocus: false,
-                maxLength: 60,
-                placeholder: '想让它做什么？例如：把这段续写下去 / 画只猫在右上角',
-                style: const TextStyle(color: ChalkColors.cream, fontSize: 16),
-                cursorColor: ChalkColors.yellow,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1E3025),
-                  borderRadius: BorderRadius.circular(9),
-                  border: Border.all(color: const Color(0x33F6F1E4)),
                 ),
-                onSubmitted: (_) => _submit(),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final s in const [
-                    '画只小猫在右上角',
-                    '把这段续写下去',
-                    '帮我把重点框出来',
-                    '在下面画一座房子',
-                  ])
-                    _chip(s),
+                if (!widget.modelReady) ...[
+                  const Text(
+                    '需要先在设置里配置视觉模型（端点由你自己填）。'
+                    '没有模型时 AI 不会替你写画——想直接画现成物体，用「画一张涂鸦」。',
+                    style: TextStyle(
+                        color: Color(0xFFB3C0A9), fontSize: 12, height: 1.7),
+                  ),
+                  const SizedBox(height: 14),
+                  _secondaryButton('去设置', widget.onOpenSettings),
+                ] else ...[
+                  _privacyLine(),
+                  const SizedBox(height: 10),
+                  CupertinoTextField(
+                    key: const Key('intent-input'),
+                    controller: _ctrl,
+                    autofocus: false,
+                    maxLength: 60,
+                    placeholder: '想让它做什么？例如：把这段续写下去 / 画只猫在右上角',
+                    style:
+                        const TextStyle(color: ChalkColors.cream, fontSize: 16),
+                    cursorColor: ChalkColors.yellow,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1E3025),
+                      borderRadius: BorderRadius.circular(9),
+                      border: Border.all(color: const Color(0x33F6F1E4)),
+                    ),
+                    onSubmitted: (_) => _submit(),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final s in const [
+                        '画只小猫在右上角',
+                        '把这段续写下去',
+                        '帮我把重点框出来',
+                        '在下面画一座房子',
+                      ])
+                        _chip(s),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  _primaryButton('交给 AI', _submit),
+                  const SizedBox(height: 6),
+                  const Text(
+                    '提交后弹窗关闭，AI 直接落笔；不满意就在 AI 菜单里撤销。',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        color: Color(0xFF8FA08A), fontSize: 11.5),
+                  ),
                 ],
-              ),
-              const SizedBox(height: 14),
-              _primaryButton('交给 AI', _submit),
-              const SizedBox(height: 6),
-              const Text(
-                '提交后弹窗关闭，AI 直接落笔；不满意就在 AI 菜单里撤销。',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Color(0xFF8FA08A), fontSize: 11.5),
-              ),
-            ],
-          ],
-        ),
-      ),
+              ],
+            ),
+          ),
         ),
       ),
     );
