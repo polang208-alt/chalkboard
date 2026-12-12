@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import '../document/board_document.dart';
-import '../engine/stroke.dart';
 import '../engine/stroke_renderer.dart';
 
 /// 黑板离屏截图（AI 的"眼睛"）。
@@ -12,7 +11,7 @@ import '../engine/stroke_renderer.dart';
 /// 不截屏幕（RepaintBoundary）而从文档离屏渲染：
 /// - 与视口无关——无限画布没平移到的笔画也能看到
 /// - 不含工具浮层等 UI
-/// - **排除 AI 自己上一轮的笔画**（防自指回路）
+/// - **包含 AI 自己上一轮的笔画**：让它能在自己画的基础上继续补充、美化
 ///
 /// 渲染复用 StrokeRenderer 纯函数（核心共享层，与真实绘制同一条代码路径）。
 class CapturedBoard {
@@ -73,7 +72,7 @@ class BoardCapture {
   static const ui.Color bg = ui.Color(0xFF26382F);
 
   /// 截取指定区域（世界坐标）——意图「局部放大重读」用。
-  /// 与 [capture] 同样的约定：排除 AI 自己的笔迹、排除橡皮、长边钳制。
+  /// 与 [capture] 同样的约定：含 AI 自己上一轮的笔迹、排除橡皮、长边钳制。
   /// 区域过小则按最小 64px 放大，保证模型看得清。
   static Future<CapturedBoard?> captureRegion(
       BoardDocument doc, ui.Rect region) async {
@@ -104,7 +103,6 @@ class BoardCapture {
     c.translate(-r.left, -r.top);
     for (final st in doc.strokesIn(r)) {
       if (st.style.eraser) continue;
-      if (st.author == StrokeAuthor.ai) continue; // 防自指
       StrokeRenderer.paintStroke(c, st, complete: true);
     }
     final img = rec.endRecording().toImageSync(w, h);
@@ -122,11 +120,11 @@ class BoardCapture {
     }
   }
 
-  /// 截取整块黑板内容（仅人类笔画）。返回 null = 板上没有可看的内容。
+  /// 截取整块黑板内容（用户笔迹 + AI 自己上一轮的笔迹）。
+  /// 返回 null = 板上没有可看的内容。
   static Future<CapturedBoard?> capture(BoardDocument doc) async {
-    final hasHuman = doc.strokes
-        .any((s) => s.author == StrokeAuthor.human && !s.style.eraser);
-    if (!hasHuman) return null;
+    final hasInk = doc.strokes.any((s) => !s.style.eraser);
+    if (!hasInk) return null;
 
     final region = doc.contentBounds?.inflate(32);
     if (region == null) return null;
@@ -148,7 +146,6 @@ class BoardCapture {
     c.translate(-region.left, -region.top);
     for (final st in doc.strokesIn(region)) {
       if (st.style.eraser) continue;
-      if (st.author == StrokeAuthor.ai) continue; // 防自指
       StrokeRenderer.paintStroke(c, st, complete: true);
     }
     final img = rec.endRecording().toImageSync(w, h);

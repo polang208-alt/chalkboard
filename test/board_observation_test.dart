@@ -44,13 +44,32 @@ void main() {
     expect(obs.summary.contains('用户'), isTrue);
   });
 
-  test('AI 笔迹不进摘要（与截图口径一致，避免模型看到图里没有的簇）', () {
+  test('AI 自己的笔迹进摘要并标成「你上一轮画的」（再次长按能在其上继续画）', () {
     final doc = docWith([
       [const ui.Offset(10, 10), const ui.Offset(60, 10)],
     ], author: StrokeAuthor.ai);
     final obs = BoardObservation.build(doc: doc, area: area);
-    expect(obs.summary.contains('内容簇'), isFalse);
-    expect(obs.summary.contains('空的'), isTrue);
+    expect(obs.summary.contains('内容簇 1'), isTrue);
+    expect(obs.summary.contains('你上一轮画的'), isTrue);
+    expect(obs.summary.contains('空的'), isFalse);
+    expect(obs.snapshot.regions.single.hasAi, isTrue);
+    expect(obs.snapshot.regions.single.hasHuman, isFalse);
+    expect(obs.snapshot.toJson()['regions'][0]['author'], 'ai');
+  });
+
+  test('用户与 AI 的笔迹混在一簇：标成「用户 + 你上一轮画的」', () {
+    final doc = docWith([
+      [const ui.Offset(10, 10), const ui.Offset(60, 10)],
+    ]);
+    doc.beginStroke(const ui.Offset(12, 14), 0.5,
+        const StrokeStyle(color: ui.Color(0xFFFFFFFF), size: 3),
+        simulatedPressure: false, author: StrokeAuthor.ai);
+    doc.extendStroke(const ui.Offset(58, 16), 0.5);
+    doc.endStroke();
+    final obs = BoardObservation.build(doc: doc, area: area);
+    expect(obs.snapshot.regions, hasLength(1));
+    expect(obs.summary.contains('用户 + 你上一轮画的'), isTrue);
+    expect(obs.snapshot.toJson()['regions'][0]['author'], 'mixed');
   });
 
   test('擦除轨迹单列为「已擦除区域」，并提醒不要复原', () {

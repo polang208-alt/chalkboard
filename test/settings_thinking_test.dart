@@ -41,6 +41,9 @@ void main() {
         scrollable: find.byType(Scrollable).first);
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
+    expect(find.text('配置已保存'), findsOneWidget); // 保存有明确反馈
+    await tester.pump(const Duration(seconds: 3)); // 等提示气泡自己消失
+    await tester.pumpAndSettle();
 
     expect(AiConfig.load()?.thinking, ThinkingMode.off);
     expect(AiConfig.load()?.endpoint, 'https://x/v1');

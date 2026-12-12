@@ -284,6 +284,7 @@ Map<String, dynamic> buildIntentBody(
           zoom: request.zoom,
           enhance: request.enhance,
           emptyDirective: request.emptyDirective,
+          hasOwnInk: request.board?.regions.any((r) => r.hasAi) ?? false,
           palette: request.palette,
         ),
       },

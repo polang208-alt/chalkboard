@@ -13,7 +13,8 @@ import 'board_capture.dart';
 ///    再被本地静默挪回来。
 /// 2. **附结构摘要**：把笔画聚类成簇（包围盒 + 笔数 + 出现顺序）。
 ///    模型不必只靠视觉猜「这段」是哪几笔。
-///    内容簇与截图口径一致：**都只含用户笔迹**（排除橡皮与 AI 自己的笔迹）；
+///    内容簇与截图口径一致：都含用户笔迹与 AI 自己上一轮的笔迹（排除橡皮），
+///    摘要里标出哪些簇是「你上一轮画的」；
 ///    擦除轨迹另列为「已擦除区域」，防止 AI 把用户擦掉的内容又复原。
 ///
 /// 已知限制：擦除轨迹只保留**本次会话最近 32 次**，不写入项目文件；
@@ -77,6 +78,7 @@ class BoardObservation {
             strokeIds: c.strokeIds.toList()..sort(),
             strokeCount: c.count,
             hasAi: c.authors.contains(StrokeAuthor.ai),
+            hasHuman: c.authors.contains(StrokeAuthor.human),
             order: c.order,
           ),
       ];
@@ -140,9 +142,6 @@ class BoardObservation {
     final clusters = <_Cluster>[];
     for (final s in doc.strokesIn(area)) {
       if (s.style.eraser) continue;
-      // 与截图保持一致：截图排除 AI 笔迹（防自指），摘要也必须排除。
-      // 否则模型会看到「这里有 AI 写的簇」但图里没有，只能开始猜。
-      if (s.author == StrokeAuthor.ai) continue;
       if (s.points.length < 2) continue;
       final b = BoardDocument.strokeBounds(s);
       final padded = b.inflate(clusterPad);
@@ -234,7 +233,9 @@ class BoardObservation {
             '[x,y,宽,高]；按书写先后排序）：');
       var i = 1;
       for (final c in shown) {
-        final who = c.hasAi ? 'AI' : '用户';
+        final who = c.hasAi
+            ? (c.hasHuman ? '用户 + 你上一轮画的' : '你上一轮画的')
+            : '用户';
         b.writeln(
             '- 内容簇 $i（${c.id}）：${fmt(c.rect)}，${c.strokeCount} 笔（$who）');
         i++;
@@ -263,6 +264,9 @@ class BoardRegion {
   final List<String> strokeIds;
   final int strokeCount;
   final bool hasAi;
+
+  /// 簇里是否也有用户笔迹（hasAi 且 hasHuman = 用户与 AI 的笔迹混在一起）。
+  final bool hasHuman;
   final int order;
 
   const BoardRegion({
@@ -271,6 +275,7 @@ class BoardRegion {
     required this.strokeIds,
     required this.strokeCount,
     required this.hasAi,
+    this.hasHuman = true,
     required this.order,
   });
 }
@@ -335,7 +340,7 @@ class BoardSnapshot {
               'id': r.id,
               'rect': [r.rect.left, r.rect.top, r.rect.width, r.rect.height],
               'strokes': r.strokeIds,
-              'author': r.hasAi ? 'ai' : 'human',
+              'author': r.hasAi ? (r.hasHuman ? 'mixed' : 'ai') : 'human',
               if (annotations[r.id] != null)
                 'annotation': annotations[r.id]!.latex ??
                     annotations[r.id]!.text,

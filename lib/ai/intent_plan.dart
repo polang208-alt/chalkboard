@@ -588,6 +588,7 @@ String intentSystemPrompt({
   bool zoom = false,
   bool enhance = false,
   String? emptyDirective,
+  bool hasOwnInk = false,
   ChalkPalette palette = ChalkPalette.builtin,
 }) {
   final coord = img != null
@@ -619,6 +620,9 @@ String intentSystemPrompt({
           '· 流程/结构不完整 → 补全缺失步骤与连接\n'
           '· 结构已完整 → 优化布局与可读性\n'
           '· 草图粗糙 → 补充细节\n'
+          '${hasOwnInk ? '· 摘要里标为「你上一轮画的」的簇是你自己之前画的内容：'
+              '可以在它上面继续补充、美化，但不要把它当成用户写的观点去纠正或大幅改写；'
+              '已经很完整就少动或不动\n' : ''}'
           '· 已经很完善 → 可以不给动作（actions 为空），在 note 里说明原因\n'
           '${emptyDirective != null ? '· 板面是空的：$emptyDirective\n' : ''}'
           '只要板面不是空的，就必须先在 readback 里原文转写你读到的内容；'

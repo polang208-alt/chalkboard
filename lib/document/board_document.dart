@@ -137,6 +137,9 @@ class BoardDocument extends ChangeNotifier {
   Map<Stroke, List<StrokePoint>>? _batchOld;
   Map<Stroke, List<StrokePoint>>? _batchNew;
 
+  /// 批量落笔期间结算出的板擦撤销单元：先挂在这里，[endBatch] 时排在批量单元之后。
+  List<_UndoOp>? _batchEraseOps;
+
   /// 正在进行的板擦手势（实时擦除会话）；null = 没有板擦在走。
   _EraseSession? _erase;
 
@@ -258,17 +261,27 @@ class BoardDocument extends ChangeNotifier {
     _batchStrokes = <Stroke>[];
     _batchOld = null;
     _batchNew = null;
+    _batchEraseOps = null;
   }
 
   void endBatch() {
     final b = _batchStrokes;
     final bo = _batchOld;
     final bn = _batchNew;
+    final erases = _batchEraseOps ?? const <_UndoOp>[];
     _batchStrokes = null;
     _batchOld = null;
     _batchNew = null;
+    _batchEraseOps = null;
     final strokes = b ?? const <Stroke>[];
-    if (strokes.isEmpty && bo == null) return;
+    if (strokes.isEmpty && bo == null) {
+      // 批量里什么都没落下：期间的擦除照常入栈。
+      for (final op in erases) {
+        _ops.add(op);
+      }
+      if (erases.isNotEmpty) _redoOps.clear();
+      return;
+    }
     _redoOps.clear(); // 新编辑使重做失效
     if (bo != null && bn != null) {
       // 移动 + 落笔合成一个撤销单元：撤销一次撤掉整轮 AI 编辑。
@@ -277,6 +290,12 @@ class BoardDocument extends ChangeNotifier {
       _ops.add(_UndoOp.commit(strokes.first));
     } else {
       _ops.add(_UndoOp.batch(strokes));
+    }
+    // 批量期间的擦除排在批量之后：撤销时先还原被擦的笔画，再撤整批；
+    // 重做时先整批回来，再重新擦。顺序反过来（「批量 → 擦除 → 批量」交错）
+    // 会让擦除单元指向已经不在文档里的笔画，撤销到底再重做就越界。
+    for (final op in erases) {
+      _ops.add(op);
     }
   }
 
@@ -297,9 +316,11 @@ class BoardDocument extends ChangeNotifier {
         for (final s in batch) {
           strokes.add(s);
           _register(s);
-          onStrokeCommitted?.call(s); // 逐笔增量烘焙：追加在末尾，z 序正确
           restored.add(s);
         }
+        // 整批一次通知引擎全量重放。逐笔增量烘焙会为每一笔分配一张全视口
+        // 位图（390×844@3x ≈ 12MB），一轮 AI 几百笔同帧分配会撑爆显存。
+        if (restored.isNotEmpty) onStrokesRestored?.call(restored);
       }
       if (moved.isEmpty && restored.isEmpty) return;
       _ops.add(op);
@@ -316,8 +337,9 @@ class BoardDocument extends ChangeNotifier {
       for (final s in batch) {
         strokes.add(s);
         _register(s);
-        onStrokeCommitted?.call(s); // 逐笔增量烘焙：追加在末尾，z 序正确
       }
+      // 整批一次全量重放（见上）：不逐笔烘焙。
+      onStrokesRestored?.call(batch);
       _ops.add(op);
       for (final s in batch) {
         revision++;
@@ -338,12 +360,15 @@ class BoardDocument extends ChangeNotifier {
       return;
     }
     if (op.units.isNotEmpty) {
-      // 重做局部擦除：按当初的顺序把 orig 换回保留段。
+      // 重做局部擦除：把每个单元的原笔换回保留段，位置取原笔当前所在处
+      // （正常情况下就是结算时的下标；结构被扰动时也不会越界）。
       final removedOrig = <Stroke>[];
       final restoredParts = <Stroke>[];
       for (final u in op.units) {
         final oi = strokes.indexOf(u.orig);
-        if (oi >= 0) strokes.removeAt(oi);
+        // 原笔已不在文档里（被更早的撤销带走）：这次擦除无从重做，跳过。
+        if (oi < 0) continue;
+        strokes.removeAt(oi);
         for (final p in u.parts) {
           final i = strokes.indexOf(p);
           if (i >= 0) strokes.removeAt(i);
@@ -351,11 +376,12 @@ class BoardDocument extends ChangeNotifier {
         _unregister(u.orig);
         removedOrig.add(u.orig);
         for (final p in u.parts) {
-          strokes.insert(u.index, p);
+          strokes.insert(oi, p);
           _register(p);
           restoredParts.add(p);
         }
       }
+      if (removedOrig.isEmpty) return; // 没有可重做的内容
       onStrokesRemoved?.call(removedOrig);
       onStrokesRestored?.call(restoredParts);
       if (op.trail != null) {
@@ -457,8 +483,9 @@ class BoardDocument extends ChangeNotifier {
       final restored = <Stroke>[];
       for (final u in op.units.reversed) {
         final end = u.index + u.parts.length;
-        final structuralOk =
-            u.parts.isEmpty || identical(strokes[u.index], u.parts.first);
+        final structuralOk = u.index >= 0 &&
+            end <= strokes.length &&
+            (u.parts.isEmpty || identical(strokes[u.index], u.parts.first));
         if (structuralOk) {
           strokes.removeRange(u.index, end);
         } else {
@@ -472,7 +499,7 @@ class BoardDocument extends ChangeNotifier {
           _unregister(p);
           removedParts.add(p);
         }
-        strokes.insert(u.index, u.orig);
+        strokes.insert(u.index.clamp(0, strokes.length), u.orig);
         _register(u.orig);
         restored.add(u.orig);
       }
@@ -507,6 +534,7 @@ class BoardDocument extends ChangeNotifier {
     _batchStrokes = null;
     _batchOld = null;
     _batchNew = null;
+    _batchEraseOps = null;
     onCleared?.call();
     revision++;
     _pendingEvents.add(BoardCleared(revision));
@@ -536,6 +564,7 @@ class BoardDocument extends ChangeNotifier {
     _batchStrokes = null;
     _batchOld = null;
     _batchNew = null;
+    _batchEraseOps = null;
     for (final s in list) {
       strokes.add(s);
       _register(s);
@@ -902,9 +931,15 @@ class BoardDocument extends ChangeNotifier {
       u.index = u.orderIndex - i + leavesBefore;
       leavesBefore += u.parts.length;
     }
-    _ops.add(_UndoOp.erase2(
+    final op = _UndoOp.erase2(
         [for (final u in units) _EraseUnit(u.orig, u.index, List.of(u.parts))],
-        s.eraser));
+        s.eraser);
+    if (_batchStrokes != null) {
+      // AI 批量落笔期间的擦除：先挂起，endBatch 时排在批量单元之后。
+      (_batchEraseOps ??= []).add(op);
+    } else {
+      _ops.add(op);
+    }
     _redoOps.clear(); // 擦除是新编辑：重做栈失效
     eraseTrails.add(s.eraser);
     if (eraseTrails.length > maxEraseTrails) {

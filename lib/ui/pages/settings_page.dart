@@ -10,6 +10,7 @@ import 'stroke_preview.dart';
 import '../../ai/http_ai_transport.dart';
 import '../brush_settings.dart';
 import '../chalk_theme.dart';
+import '../toast.dart';
 import 'guide_page.dart';
 
 /// 设置页：Cupertino 导航栏 + inset grouped 列表 + 标准表单控件。
@@ -87,6 +88,10 @@ class _SettingsPageState extends State<SettingsPage> {
       _saved = cfg;
       _testResult = null;
     });
+    // 保存要有明确反馈：配置没改动时，分组底部的状态文字看不出任何变化。
+    HapticFeedback.selectionClick();
+    showChalkToast(
+        context, cfg.isUsable ? '配置已保存' : '已保存（端点/模型未填完整）');
   }
 
   Future<void> _test() async {
