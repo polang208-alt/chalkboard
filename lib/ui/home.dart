@@ -1915,6 +1915,18 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     }
     var obs = BoardObservation.build(
         doc: doc, area: area, image: image, annotations: _annotations);
+    // 状态条带上「AI 实际看到了什么」：截图尺寸、簇数、其中多少含上一轮的 AI 笔迹。
+    // 模型说「板面是空的」时，这行能直接区分是没截到图、没聚到簇，还是模型自己的判断。
+    final shot = image == null ? '没有截图' : '截图 ${image.pxW}×${image.pxH}';
+    final aiClusters = obs.snapshot.regions.where((r) => r.hasAi).length;
+    void showShot() => _setTrace(
+        'AI 正在看板面…（$shot，${obs.snapshot.regions.length} 个簇，'
+        '其中 $aiClusters 个含你上一轮画的）',
+        holdSeconds: 60);
+    showShot();
+    debugPrint('[intent] $shot regions=${obs.snapshot.regions.length} '
+        'aiClusters=$aiClusters boardEmpty=$boardEmpty '
+        'strokes=${doc.strokes.length}');
     // 本地 OCR 只补「区域标注」提示，不改变主流程：未加载/超时/没文字都继续。
     if (image != null && LocalOcr.instance.isLoadedFor(loadOcrLanguage())) {
       _setTrace('AI 正在读板面文字…', holdSeconds: 30);
@@ -1928,7 +1940,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         obs = BoardObservation.build(
             doc: doc, area: area, image: image, annotations: _annotations);
       }
-      _setTrace('AI 正在看板面…', holdSeconds: 60);
+      showShot();
     }
 
     final transport = _aiIntent.transport = HttpIntentTransport(cfg);

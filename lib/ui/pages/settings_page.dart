@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 
@@ -10,7 +12,6 @@ import 'stroke_preview.dart';
 import '../../ai/http_ai_transport.dart';
 import '../brush_settings.dart';
 import '../chalk_theme.dart';
-import '../toast.dart';
 import 'guide_page.dart';
 
 /// 设置页：Cupertino 导航栏 + inset grouped 列表 + 标准表单控件。
@@ -51,6 +52,7 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _obscure = true;
   bool _testing = false;
   String? _testResult;
+  Timer? _saveTimer;
 
   @override
   void initState() {
@@ -68,6 +70,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   void dispose() {
+    _persist(); // 返回时补写还没到防抖时间的改动
     _endpoint.dispose();
     _apiKey.dispose();
     _model.dispose();
@@ -81,17 +84,26 @@ class _SettingsPageState extends State<SettingsPage> {
         thinking: _thinking,
       );
 
-  void _save() {
+  /// 改动后稍等一下自动保存（连续输入只写一次）；离开页面时由 [_persist] 补写。
+  void _scheduleSave() {
+    _saveTimer?.cancel();
+    if (_testResult != null) setState(() => _testResult = null);
+    _saveTimer = Timer(const Duration(milliseconds: 500), _flushSave);
+  }
+
+  /// 落盘当前草稿（不改 UI）。
+  void _persist() {
+    _saveTimer?.cancel();
+    _saveTimer = null;
+    AiConfig.save(_draft());
+  }
+
+  void _flushSave() {
     final cfg = _draft();
+    _saveTimer?.cancel();
+    _saveTimer = null;
     AiConfig.save(cfg);
-    setState(() {
-      _saved = cfg;
-      _testResult = null;
-    });
-    // 保存要有明确反馈：配置没改动时，分组底部的状态文字看不出任何变化。
-    HapticFeedback.selectionClick();
-    showChalkToast(
-        context, cfg.isUsable ? '配置已保存' : '已保存（端点/模型未填完整）');
+    if (mounted) setState(() => _saved = cfg);
   }
 
   Future<void> _test() async {
@@ -279,6 +291,7 @@ class _SettingsPageState extends State<SettingsPage> {
               CupertinoTextFormFieldRow(
                 prefix: const Text('端点', style: _titleStyle),
                 controller: _endpoint,
+                onChanged: (_) => _scheduleSave(),
                 placeholder: 'https://openrouter.ai/api/v1',
                 style: _inputStyle,
                 placeholderStyle: _placeholderStyle,
@@ -288,6 +301,7 @@ class _SettingsPageState extends State<SettingsPage> {
               CupertinoTextFormFieldRow(
                 prefix: const Text('API Key', style: _titleStyle),
                 controller: _apiKey,
+                onChanged: (_) => _scheduleSave(),
                 placeholder: 'sk-…（本地模型可留空）',
                 obscureText: _obscure,
                 style: _inputStyle,
@@ -305,6 +319,7 @@ class _SettingsPageState extends State<SettingsPage> {
               CupertinoTextFormFieldRow(
                 prefix: const Text('模型', style: _titleStyle),
                 controller: _model,
+                onChanged: (_) => _scheduleSave(),
                 placeholder: 'google/gemini-2.5-flash',
                 style: _inputStyle,
                 placeholderStyle: _placeholderStyle,
@@ -325,6 +340,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         if (m == null) return;
                         HapticFeedback.selectionClick();
                         setState(() => _thinking = m);
+                        _scheduleSave();
                       },
                       children: {
                         for (final m in ThinkingMode.values) m: Text(m.label),
@@ -337,15 +353,6 @@ class _SettingsPageState extends State<SettingsPage> {
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                 child: Row(
                   children: [
-                    CupertinoButton.filled(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 24, vertical: 10),
-                      minimumSize: const Size(0, 40),
-                      borderRadius: BorderRadius.circular(11),
-                      onPressed: _save,
-                      child: const Text('保存', style: TextStyle(fontSize: 13.5)),
-                    ),
-                    const SizedBox(width: 10),
                     CupertinoButton.tinted(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 24, vertical: 10),
