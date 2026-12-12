@@ -51,3 +51,6 @@ test/data/
 .box-agent/
 .box-agent-scratch/
 devtools_options.yaml
+.commandcode/
+docs/CODE_REVIEW_2026-12-12.md
+test/_ui_snapshot_test.dart
