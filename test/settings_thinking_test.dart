@@ -27,10 +27,10 @@ void main() {
     await open(tester);
 
     // 滚到思考区块（列表很长）。
-    await tester.scrollUntilVisible(find.text('思考（reasoning）'), 300,
+    await tester.scrollUntilVisible(find.text('思考'), 300,
         scrollable: find.byType(Scrollable).first);
     await tester.pumpAndSettle();
-    expect(find.text('思考（reasoning）'), findsOneWidget);
+    expect(find.text('思考'), findsOneWidget);
     expect(find.text('自动'), findsOneWidget);
     expect(find.text('关闭'), findsOneWidget);
     expect(find.text('开启'), findsOneWidget);
@@ -50,10 +50,10 @@ void main() {
     AiConfig.save(
         const AiConfig(endpoint: 'https://y/v1', apiKey: '', model: 'm'));
     await open(tester);
-    await tester.scrollUntilVisible(find.text('思考（reasoning）'), 300,
+    await tester.scrollUntilVisible(find.text('思考'), 300,
         scrollable: find.byType(Scrollable).first);
     await tester.pumpAndSettle();
-    // 「自动」选中态由 _modeButton 渲染，这里只验证三档都在、不崩。
+    // 「自动」选中态由分段控件渲染，这里只验证三档都在、不崩。
     expect(find.text('自动'), findsOneWidget);
   });
 }

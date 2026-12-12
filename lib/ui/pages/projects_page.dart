@@ -9,7 +9,18 @@ import '../../storage/project_record.dart';
 import '../chalk_theme.dart';
 import '../toast.dart';
 
-/// 项目柜（A · 器物感）：两列黑板缩略图 + 底部完整文字「新建黑板」。
+/// 我的黑板：导航栏 + 分组列表（黑板 / 新建 / 最近删除），全页 Cupertino 标准组件。
+/// 列表配色：沿用黑板主题的卡片色与分隔线，不用系统灰。
+const _card = Color(0xFF2C3E33);
+const _cardPressed = Color(0xFF3A4F41);
+const _separator = Color(0x1FF6F1E4);
+const _titleStyle = TextStyle(color: ChalkColors.cream, fontSize: 16);
+const _subStyle = TextStyle(color: ChalkColors.secondary, fontSize: 13);
+const _footerStyle =
+    TextStyle(color: Color(0xFFA4B09D), fontSize: 12, height: 1.5);
+final _cardDeco =
+    BoxDecoration(color: _card, borderRadius: BorderRadius.circular(12));
+
 ///
 /// 全部数据操作经回调注入（home 实现），本页只做 UI 与对话框——
 /// 便于 widget 测试，也保持「页面不知道引擎/会话存在」的解耦。
@@ -262,177 +273,93 @@ class _ProjectsPageState extends State<ProjectsPage> {
   Widget build(BuildContext context) {
     final hasMenu = widget.multiProject || widget.onSettings != null;
     final empty = !_loading && _projects.isEmpty;
-    return CupertinoTheme(
-      data: CupertinoTheme.of(context).copyWith(
-        primaryColor: ChalkColors.cream,
-        barBackgroundColor: ChalkColors.cabinet,
+    return CupertinoPageScaffold(
+      backgroundColor: ChalkColors.cabinet,
+      navigationBar: CupertinoNavigationBar(
+        middle: const Text('我的黑板'),
+        leading: CupertinoNavigationBarBackButton(
+          previousPageTitle: '画布',
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+        trailing: hasMenu
+            ? CupertinoButton(
+                key: const Key('cabinet-menu'),
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(44, 44),
+                onPressed: _cabinetMenu,
+                child: const Icon(CupertinoIcons.ellipsis,
+                    size: 22, color: ChalkColors.cream),
+              )
+            : null,
       ),
-      child: CupertinoPageScaffold(
-        backgroundColor: ChalkColors.cabinet,
-        child: Stack(
-          children: [
-            SafeArea(
-              bottom: false,
-              child: Column(
-                children: [
-                  _header(hasMenu),
-                  Expanded(
-                    child: _loading
-                        ? const Center(
-                            child: CupertinoActivityIndicator(radius: 14))
-                        : empty
-                            ? _emptyScroll()
-                            : CustomScrollView(
-                                slivers: [
-                                  SliverPadding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                        24, 10, 24, 0),
-                                    sliver: SliverGrid(
-                                      gridDelegate:
-                                          const SliverGridDelegateWithFixedCrossAxisCount(
-                                        crossAxisCount: 2,
-                                        mainAxisSpacing: 18,
-                                        crossAxisSpacing: 16,
-                                        mainAxisExtent: 158,
-                                      ),
-                                      delegate: SliverChildBuilderDelegate(
-                                        (_, i) => _card(_projects[i]),
-                                        childCount: _projects.length,
-                                      ),
-                                    ),
-                                  ),
-                                  const SliverToBoxAdapter(
-                                      child: SizedBox(height: 210)),
-                                ],
-                              ),
-                  ),
-                ],
-              ),
-            ),
+      child: Stack(
+        children: [
+          _loading
+              ? const Center(child: CupertinoActivityIndicator(radius: 14))
+              : ListView(
+                  // padding 留空：ListView 自己消费导航栏与底部安全区，
+                  // 内容滚动时从半透明导航栏下方穿过（iOS 标准行为）。
+                  children: [
+                    _subtitle(),
+                    if (empty)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(24, 10, 24, 8),
+                        child: _emptyState(),
+                      )
+                    else
+                      _projectSection(),
+                    _actionSection(empty: empty),
+                    _footerCaption(),
+                    const SizedBox(height: 32),
+                  ],
+                ),
+          if (_notice != null)
             Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: _bottomBar(empty: empty),
-            ),
-            if (_notice != null)
-              Positioned(
-                left: 24,
-                right: 24,
-                bottom: 176,
-                child: IgnorePointer(
-                  child: Center(
-                    child: Container(
-                      key: const Key('project-notice'),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: const Color(0xF226362B),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0x33F6F1E4)),
-                        boxShadow: const [
-                          BoxShadow(
-                              color: Color(0x40000000),
-                              blurRadius: 14,
-                              offset: Offset(0, 5)),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(CupertinoIcons.check_mark_circled,
-                              size: 15, color: ChalkColors.cyan),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(_notice!,
-                                style: const TextStyle(
-                                    color: ChalkColors.cream, fontSize: 13)),
-                          ),
-                        ],
-                      ),
+              left: 24,
+              right: 24,
+              bottom: 96,
+              child: IgnorePointer(
+                child: Center(
+                  child: Container(
+                    key: const Key('project-notice'),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xF226362B),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0x33F6F1E4)),
+                      boxShadow: const [
+                        BoxShadow(
+                            color: Color(0x40000000),
+                            blurRadius: 14,
+                            offset: Offset(0, 5)),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(CupertinoIcons.check_mark_circled,
+                            size: 15, color: ChalkColors.cyan),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(_notice!,
+                              style: const TextStyle(
+                                  color: ChalkColors.cream, fontSize: 13)),
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _header(bool hasMenu) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SizedBox(
-          height: 44,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Row(
-              children: [
-                _headerButton(
-                  icon: CupertinoIcons.chevron_back,
-                  label: '返回画布',
-                  onTap: () => Navigator.of(context).maybePop(),
-                ),
-                const Expanded(
-                  child: Text(
-                    '我的黑板',
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: ChalkColors.cream,
-                      fontSize: 17,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                if (hasMenu)
-                  _headerButton(
-                    key: const Key('cabinet-menu'),
-                    icon: CupertinoIcons.ellipsis,
-                    label: '黑板柜选项',
-                    onTap: _cabinetMenu,
-                  )
-                else
-                  const SizedBox(width: 44),
-              ],
             ),
-          ),
-        ),
-        const SizedBox(height: 4),
-        _subtitle(),
-        const SizedBox(height: 2),
-      ],
-    );
-  }
-
-  Widget _headerButton({
-    Key? key,
-    required IconData icon,
-    required String label,
-    required VoidCallback onTap,
-  }) {
-    return Semantics(
-      button: true,
-      label: label,
-      child: GestureDetector(
-        key: key,
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: SizedBox(
-          width: 44,
-          height: 44,
-          child: Icon(icon, size: 20, color: ChalkColors.cream),
-        ),
+        ],
       ),
     );
   }
 
   Widget _subtitle() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 0, 24, 0),
+      padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
       child: Text(
         '${_projects.length} 块黑板 · 此设备',
         style: const TextStyle(
@@ -441,140 +368,64 @@ class _ProjectsPageState extends State<ProjectsPage> {
     );
   }
 
-  Widget _bottomBar({required bool empty}) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0x0026382F), ChalkColors.cabinet, ChalkColors.cabinet],
-          stops: [0, 0.2, 1],
+  /// 操作分组：新建黑板 + 最近删除（多项目）；web 单项目只给一行说明。
+  Widget _actionSection({required bool empty}) {
+    if (!widget.multiProject) {
+      return const Padding(
+        padding: EdgeInsets.fromLTRB(24, 8, 24, 0),
+        child: Text('web 预览为单项目模式：内容自动保存在本浏览器。',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Color(0x61FFFFFF), fontSize: 12)),
+      );
+    }
+    return CupertinoListSection.insetGrouped(
+      backgroundColor: ChalkColors.cabinet,
+      decoration: _cardDeco,
+      separatorColor: _separator,
+      footer: empty ? const Text('画几笔，写两行。没有标准答案。', style: _footerStyle) : null,
+      children: [
+        CupertinoListTile(
+          key: const Key('new-board'),
+          leading: const Icon(CupertinoIcons.add, color: ChalkColors.yellow),
+          title: Text(empty ? '新建第一块黑板' : '新建黑板', style: _titleStyle),
+          onTap: _newProjectDialog,
+          backgroundColor: _card,
+          backgroundColorActivated: _cardPressed,
         ),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 8, 24, 10),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (widget.multiProject) ...[
-                if (!empty) ...[
-                  _trashRow(),
-                  const SizedBox(height: 8),
-                ] else ...[
-                  const Text('画几笔，写两行。没有标准答案。',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                          color: Color(0xFF8FA08A), fontSize: 12.5)),
-                  const SizedBox(height: 10),
-                ],
-                _newButton(empty: empty),
-                const SizedBox(height: 10),
-              ] else ...[
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 10),
-                  child: Text('web 预览为单项目模式：内容自动保存在本浏览器。',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: Color(0x61FFFFFF), fontSize: 12)),
-                ),
-              ],
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(CupertinoIcons.lock,
-                      size: 13, color: Color(0xFFA0B098)),
-                  const SizedBox(width: 5),
-                  Text(
-                    widget.multiProject ? '无需账户 · 内容只在这台设备' : '内容只在这个浏览器',
-                    style:
-                        const TextStyle(color: Color(0xFFA0B098), fontSize: 12),
-                  ),
-                ],
-              ),
-            ],
+        if (!empty)
+          CupertinoListTile(
+            key: const Key('trash-row'),
+            leading: const Icon(CupertinoIcons.trash, color: Color(0xFFADB9A5)),
+            title: const Text('最近删除', style: _titleStyle),
+            additionalInfo: Text(
+              _trashCount < 0
+                  ? ''
+                  : (_trashCount == 0 ? '空' : '$_trashCount 项'),
+              style: _subStyle,
+            ),
+            trailing: const CupertinoListTileChevron(),
+            onTap: _openTrash,
+            backgroundColor: _card,
+            backgroundColorActivated: _cardPressed,
           ),
-        ),
-      ),
+      ],
     );
   }
 
-  Widget _trashRow() {
-    return Semantics(
-      button: true,
-      label: '最近删除，${_trashCount < 0 ? '' : '$_trashCount 项'}',
-      child: GestureDetector(
-        key: const Key('trash-row'),
-        behavior: HitTestBehavior.opaque,
-        onTap: _openTrash,
-        child: Container(
-          height: 44,
-          decoration: const BoxDecoration(
-            border: Border(top: BorderSide(color: Color(0x1FF6F1E4))),
+  Widget _footerCaption() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 18, 24, 0),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(CupertinoIcons.lock, size: 13, color: Color(0xFFA0B098)),
+          const SizedBox(width: 5),
+          Text(
+            widget.multiProject ? '无需账户 · 内容只在这台设备' : '内容只在这个浏览器',
+            style: const TextStyle(color: Color(0xFFA0B098), fontSize: 12),
           ),
-          child: Row(
-            children: [
-              const Icon(CupertinoIcons.trash,
-                  size: 17, color: Color(0xFFADB9A5)),
-              const SizedBox(width: 8),
-              const Text('最近删除',
-                  style: TextStyle(color: Color(0xFFADB9A5), fontSize: 12)),
-              const Spacer(),
-              Text(
-                _trashCount < 0
-                    ? ''
-                    : (_trashCount == 0 ? '空' : '$_trashCount 项'),
-                style: const TextStyle(color: Color(0xFF9CAD97), fontSize: 12),
-              ),
-              const SizedBox(width: 4),
-              const Icon(CupertinoIcons.chevron_right,
-                  size: 12, color: Color(0xFF9CAD97)),
-            ],
-          ),
-        ),
+        ],
       ),
-    );
-  }
-
-  Widget _newButton({required bool empty}) {
-    final label = empty ? '新建第一块黑板' : '新建黑板';
-    return Semantics(
-      button: true,
-      label: label,
-      child: GestureDetector(
-        key: const Key('new-board'),
-        behavior: HitTestBehavior.opaque,
-        onTap: _newProjectDialog,
-        child: Container(
-          height: 52,
-          decoration: BoxDecoration(
-            color: ChalkColors.yellow,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          alignment: Alignment.center,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(CupertinoIcons.add,
-                  size: 20, color: Color(0xFF2A3D2F)),
-              const SizedBox(width: 8),
-              Text(label,
-                  style: const TextStyle(
-                      color: Color(0xFF2A3D2F),
-                      fontSize: 17,
-                      fontWeight: FontWeight.w600)),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _emptyScroll() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(24, 10, 24, 220),
-      child: _emptyState(),
     );
   }
 
@@ -615,94 +466,47 @@ class _ProjectsPageState extends State<ProjectsPage> {
     await _reload();
   }
 
-  Widget _card(ProjectMeta m) {
-    final isCurrent = m.id == widget.currentId;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+  /// 黑板列表：inset grouped + CupertinoListTile（缩略图 / 名称 / 计数 / 当前标记）。
+  Widget _projectSection() {
+    return CupertinoListSection.insetGrouped(
+      backgroundColor: ChalkColors.cabinet,
+      decoration: _cardDeco,
+      separatorColor: _separator,
       children: [
-        Expanded(
-          child: GestureDetector(
-            key: ValueKey('project-${m.id}'),
-            behavior: HitTestBehavior.opaque,
-            onTap: () => _open(m),
+        for (final m in _projects)
+          GestureDetector(
             onLongPress: widget.multiProject ? () => _actionSheet(m) : null,
-            child: Container(
-              decoration: BoxDecoration(
-                color: const Color(0xFF1B2620),
-                borderRadius: BorderRadius.circular(9),
-                border: Border.all(
-                  color: isCurrent
-                      ? const Color(0x80F6F1E4)
-                      : const Color(0x20C0CBB5),
-                  width: isCurrent ? 1.2 : 1,
+            child: CupertinoListTile(
+              key: ValueKey('project-${m.id}'),
+              leading: SizedBox(
+                width: 56,
+                height: 56,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: _thumb(m.id),
                 ),
-                boxShadow: const [
-                  BoxShadow(
-                      color: Color(0x10142419),
-                      blurRadius: 4,
-                      offset: Offset(0, 2)),
-                ],
               ),
-              clipBehavior: Clip.antiAlias,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  _thumb(m.id),
-                ],
-              ),
+              leadingSize: 56,
+              title: Text(m.name, style: _titleStyle),
+              subtitle: Text('${m.boardCount} 块板 · ${_relTime(m.updatedAt)}',
+                  style: _subStyle),
+              additionalInfo: m.id == widget.currentId
+                  ? const Text('当前', style: _subStyle)
+                  : null,
+              trailing: widget.multiProject
+                  ? CupertinoButton(
+                      padding: EdgeInsets.zero,
+                      minimumSize: const Size(44, 44),
+                      onPressed: () => _actionSheet(m),
+                      child: const Icon(CupertinoIcons.ellipsis,
+                          size: 18, color: Color(0xFFA9B69E)),
+                    )
+                  : null,
+              onTap: () => _open(m),
+              backgroundColor: _card,
+              backgroundColorActivated: _cardPressed,
             ),
           ),
-        ),
-        const SizedBox(height: 2),
-        SizedBox(
-          height: 44,
-          child: Row(
-            children: [
-              Expanded(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => _open(m),
-                  onLongPress:
-                      widget.multiProject ? () => _actionSheet(m) : null,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(m.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              color: ChalkColors.cream,
-                              fontSize: 15,
-                              fontWeight: FontWeight.w500)),
-                      const SizedBox(height: 2),
-                      Text('${m.boardCount} 块板 · ${_relTime(m.updatedAt)}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              color: Color(0xFF9CAD97), fontSize: 12)),
-                    ],
-                  ),
-                ),
-              ),
-              if (widget.multiProject)
-                Semantics(
-                  button: true,
-                  label: '${m.name} 的更多操作',
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => _actionSheet(m),
-                    child: const SizedBox(
-                      width: 44,
-                      height: 44,
-                      child: Icon(CupertinoIcons.ellipsis,
-                          size: 17, color: Color(0xFFA9B69E)),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
       ],
     );
   }
@@ -1296,127 +1100,61 @@ class _TrashPageState extends State<TrashPage> {
 
   @override
   Widget build(BuildContext context) {
-    return CupertinoTheme(
-      data: CupertinoTheme.of(context).copyWith(
-        primaryColor: ChalkColors.cream,
-        barBackgroundColor: ChalkColors.cabinet,
-      ),
-      child: CupertinoPageScaffold(
-        backgroundColor: ChalkColors.cabinet,
-        child: SafeArea(
-          bottom: false,
-          child: Column(
-            children: [
-              _header(),
-              Expanded(
-                child: _loading
-                    ? const Center(child: CupertinoActivityIndicator(radius: 14))
-                    : _items.isEmpty
-                        ? const Center(
-                            child: Text('回收站是空的',
-                                style: TextStyle(
-                                    color: Color(0x61FFFFFF), fontSize: 15)))
-                        : ListView(
-                            padding: const EdgeInsets.fromLTRB(24, 10, 24, 24),
-                            children: [
-                              for (final t in _items) _tile(t),
-                            ],
-                          ),
-              ),
-            ],
-          ),
+    return CupertinoPageScaffold(
+      backgroundColor: ChalkColors.cabinet,
+      navigationBar: CupertinoNavigationBar(
+        middle: const Text('最近删除'),
+        leading: CupertinoNavigationBarBackButton(
+          key: const Key('trash-back'),
+          previousPageTitle: '我的黑板',
+          onPressed: () => Navigator.of(context).maybePop(),
         ),
       ),
-    );
-  }
-
-  Widget _header() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SizedBox(
-          height: 44,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Row(
-              children: [
-                Semantics(
-                  button: true,
-                  label: '返回黑板柜',
-                  child: GestureDetector(
-                    key: const Key('trash-back'),
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => Navigator.of(context).maybePop(),
-                    child: const SizedBox(
-                      width: 44,
-                      height: 44,
-                      child: Icon(CupertinoIcons.chevron_back,
-                          size: 19, color: ChalkColors.cream),
+      child: _loading
+          ? const Center(child: CupertinoActivityIndicator(radius: 14))
+          : _items.isEmpty
+              ? Padding(
+                  // 居中区域不含导航栏（半透明导航栏下由子组件消费顶部安全区）。
+                  padding:
+                      EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
+                  child: const Center(
+                      child: Text('回收站是空的',
+                          style:
+                              TextStyle(color: Color(0x61FFFFFF), fontSize: 15))),
+                )
+              : ListView(
+                  // padding 留空：自动消费导航栏与底部安全区。
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(24, 12, 24, 0),
+                      child: Text('30 天后自动移除 · 可在此恢复',
+                          style: TextStyle(
+                              color: Color(0xFFA4B09D), fontSize: 12)),
                     ),
-                  ),
-                ),
-                const Expanded(
-                  child: Text(
-                    '最近删除',
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: ChalkColors.cream,
-                      fontSize: 17,
-                      fontWeight: FontWeight.w600,
+                    CupertinoListSection.insetGrouped(
+                      backgroundColor: ChalkColors.cabinet,
+                      decoration: _cardDeco,
+                      separatorColor: _separator,
+                      hasLeading: false,
+                      children: [for (final t in _items) _tile(t)],
                     ),
-                  ),
+                    const SizedBox(height: 32),
+                  ],
                 ),
-                const SizedBox(width: 44),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 4),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 24),
-          child: Text('30 天后自动移除 · 可在此恢复',
-              style: TextStyle(color: Color(0xFFA4B09D), fontSize: 12)),
-        ),
-        const SizedBox(height: 2),
-      ],
     );
   }
 
   Widget _tile(TrashedProject t) {
     final daysLeft =
         (30 - DateTime.now().difference(t.trashedAt).inDays).clamp(0, 30);
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
-      decoration: BoxDecoration(
-        color: const Color(0xFF26362B),
-        borderRadius: BorderRadius.circular(13),
-        border: Border.all(color: const Color(0x24F6F1E4)),
-      ),
-      child: Row(
+    return CupertinoListTile(
+      title: Text(t.meta.name, style: _titleStyle),
+      subtitle: Text('$daysLeft 天后自动移除', style: _subStyle),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(t.meta.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        color: Color(0xB3F6F1E4),
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600)),
-                const SizedBox(height: 4),
-                Text('$daysLeft 天后自动移除',
-                    style: const TextStyle(
-                        color: Color(0x61FFFFFF), fontSize: 12)),
-              ],
-            ),
-          ),
           CupertinoButton(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
             minimumSize: const Size(0, 36),
             onPressed: () async {
               if (await widget.onRestore(t.meta.id)) {
@@ -1427,7 +1165,7 @@ class _TrashPageState extends State<TrashPage> {
             child: const Text('恢复', style: TextStyle(fontSize: 14)),
           ),
           CupertinoButton(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
             minimumSize: const Size(0, 36),
             onPressed: () => _destroyConfirm(t),
             child: const Text('彻底删除',
@@ -1435,6 +1173,8 @@ class _TrashPageState extends State<TrashPage> {
           ),
         ],
       ),
+      backgroundColor: _card,
+      backgroundColorActivated: _cardPressed,
     );
   }
 }
