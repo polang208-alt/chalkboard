@@ -1,0 +1,419 @@
+// chrome 抽象层的 veneer 实现（只在有 dart:io 的平台编译；web 不能引用 veneer）。
+//
+// iOS / Android 用 veneer：iOS 26+ 是真 UIKit（Liquid Glass、UINavigationBar、
+// UIMenu、UIAlertController），Android 与 iOS 15–25 是同布局的 Flutter 复刻。
+// 桌面端也会编译到这份文件，但运行时退回 cupertino 实现。
+import 'dart:io' show Platform;
+
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
+import 'package:flutter/material.dart'
+    show Material, MaterialType, Theme, ThemeData;
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalCupertinoLocalizations;
+import 'package:flutter/widgets.dart';
+import 'package:veneer/veneer.dart';
+
+import '../chalk_theme.dart';
+import '../toast.dart';
+import 'chrome_cupertino.dart' as cup;
+import 'chrome_types.dart';
+
+const _card = Color(0xFF2C3E33);
+const _cardPressed = Color(0xFF3A4F41);
+const _separator = Color(0x1FF6F1E4);
+
+bool get chromeUsesVeneer {
+  final override = ChromeDebug.backendOverride;
+  if (override != null) return override == ChromeBackend.veneer;
+  return Platform.isIOS || Platform.isAndroid;
+}
+
+ChromeBackend get chromeBackend =>
+    chromeUsesVeneer ? ChromeBackend.veneer : ChromeBackend.cupertino;
+
+/// 让原生 chrome 给 Flutter 的对话框与面板让位。
+List<NavigatorObserver> chromeNavigatorObservers() =>
+    chromeUsesVeneer ? [VeneerNavigatorObserver()] : const [];
+
+/// 需要额外挂到 `CupertinoApp.localizationsDelegates` 上的委托。
+///
+/// veneer 复刻里的 `CupertinoAlertDialog` 等来自 SDK 的 `flutter/cupertino.dart`，
+/// 要 SDK 那份 `CupertinoLocalizations`——和 cupertino_ui 的不是同一个类型，
+/// 应用自己的委托里没有它。
+List<LocalizationsDelegate<dynamic>> chromeExtraLocalizationsDelegates() =>
+    const [GlobalCupertinoLocalizations.delegate];
+
+/// 复刻（Android / iOS 15–25）用的黑板配色；原生层用系统材质，不读这个。
+final _fallbackStyle = VeneerFallbackStyle.iosDark.copyWith(
+  surface: _card,
+  innerSurface: _cardPressed,
+  selection: const Color(0x2EF6F1E4),
+  border: _separator,
+  label: ChalkColors.cream,
+  secondaryLabel: ChalkColors.secondary,
+  accent: ChalkColors.yellow,
+  badge: ChalkColors.danger,
+);
+
+/// 应用根包装：veneer 后端提供复刻的主题与 Material 祖先
+/// （复刻的搜索框等是 Material 组件，CupertinoApp 里没有）。
+class ChromeRoot extends StatelessWidget {
+  const ChromeRoot({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!chromeUsesVeneer) return child;
+    return Theme(
+      data: ThemeData.dark().copyWith(extensions: [_fallbackStyle]),
+      child: Material(type: MaterialType.transparency, child: child),
+    );
+  }
+}
+
+List<NativeMenuItem>? _nativeMenu(List<ChromeMenuItem>? items) => items == null
+    ? null
+    : [
+        for (final i in items)
+          if (i.isDivider)
+            const NativeMenuItem.divider()
+          else
+            NativeMenuItem(
+              title: i.title,
+              icon: i.icon == null ? null : NativeIcon.icon(i.icon!),
+              onSelected: i.onSelected,
+              destructive: i.destructive,
+            ),
+      ];
+
+/// 带导航栏的页面。veneer 后端是真 `UINavigationBar`（玻璃圆钮 + 标题），
+/// 内容从半透明导航栏下方穿过。
+class ChromePage extends StatelessWidget {
+  const ChromePage({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.backLabel,
+    this.onBack,
+    this.backKey,
+    this.actions = const [],
+    this.backgroundColor,
+    required this.child,
+  });
+
+  final String title;
+  final String? subtitle;
+  final String? backLabel;
+  final VoidCallback? onBack;
+  final Key? backKey;
+  final List<ChromeBarAction> actions;
+  final Color? backgroundColor;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!chromeUsesVeneer) {
+      return cup.ChromePage(
+        title: title,
+        subtitle: subtitle,
+        backLabel: backLabel,
+        onBack: onBack,
+        backKey: backKey,
+        actions: actions,
+        backgroundColor: backgroundColor,
+        child: child,
+      );
+    }
+    return ColoredBox(
+      color: backgroundColor ?? ChalkColors.cabinet,
+      child: NativeNavigationBar(
+        leading: backLabel == null
+            ? null
+            : NativeBarButton(
+                icon: const NativeIcon.symbol('chevron.left',
+                    fallback: CupertinoIcons.chevron_back),
+                title: backLabel,
+                onPressed: onBack,
+              ),
+        title: NativeBarTitle(title: title, subtitle: subtitle),
+        trailing: [
+          for (final a in actions)
+            NativeBarButton(
+              icon: NativeIcon.icon(a.icon),
+              title: a.label,
+              onPressed: a.menu == null ? a.onPressed : null,
+              menu: _nativeMenu(a.menu),
+              prominent: a.tint != null,
+              tint: a.tint,
+            ),
+        ],
+        child: child,
+      ),
+    );
+  }
+}
+
+/// 底部面板。veneer 后端不给 entrypoint：同一引擎里的 Flutter 面板
+/// （iOS 26 的观感与档位），状态与主 app 共享。真 UIKit 面板另起引擎，留给以后。
+Future<T?> showChromeSheet<T>(
+  BuildContext context, {
+  required WidgetBuilder builder,
+  List<double> detents = const [1.0],
+  bool dismissible = true,
+}) {
+  if (!chromeUsesVeneer) {
+    return cup.showChromeSheet<T>(context,
+        builder: builder, detents: detents, dismissible: dismissible);
+  }
+  return showNativeSheet<T>(
+    context: context,
+    builder: builder,
+    detents: [for (final d in detents) NativeSheetDetent.fraction(d)],
+    isDismissible: dismissible,
+  );
+}
+
+/// 没有锚点的动作表：veneer 后端暂时也用动作表。
+/// 导航栏按钮的菜单走 [ChromeBarAction.menu]（原生 UIMenu），
+/// 列表里的触发点用 [ChromeMenuAnchor] / [ChromeContextMenu]。
+Future<void> showChromeMenu(
+  BuildContext context, {
+  String? title,
+  required List<ChromeMenuItem> items,
+  String cancelLabel = '取消',
+}) =>
+    cup.showChromeMenu(context,
+        title: title, items: items, cancelLabel: cancelLabel);
+
+/// 点按子组件打开菜单。veneer 上是原生 UIMenu：子组件只负责绘制触发点，
+/// 触摸由原生按钮接管（子组件自己的 onTap 不会触发）。
+class ChromeMenuAnchor extends StatelessWidget {
+  const ChromeMenuAnchor({
+    super.key,
+    required this.child,
+    required this.items,
+    this.title,
+  });
+
+  final Widget child;
+  final List<ChromeMenuItem> items;
+  final String? title;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!chromeUsesVeneer) {
+      return cup.ChromeMenuAnchor(items: items, title: title, child: child);
+    }
+    return NativeMenuAnchor(
+      items: _nativeMenu(items) ?? const [],
+      title: title,
+      child: child,
+    );
+  }
+}
+
+/// 长按子组件打开菜单。veneer 上是 UIKit 的上下文菜单。
+class ChromeContextMenu extends StatelessWidget {
+  const ChromeContextMenu({
+    super.key,
+    required this.child,
+    required this.items,
+    this.title,
+  });
+
+  final Widget child;
+  final List<ChromeMenuItem> items;
+  final String? title;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!chromeUsesVeneer) {
+      return cup.ChromeContextMenu(items: items, title: title, child: child);
+    }
+    return NativeContextMenu(
+      borderRadius: BorderRadius.circular(18),
+      items: _nativeMenu(items) ?? const [],
+      child: child,
+    );
+  }
+}
+
+/// 警告框：veneer 上是 `UIAlertController`。
+Future<int?> showChromeAlert(
+  BuildContext context, {
+  required String title,
+  String? message,
+  required List<ChromeAlertAction> actions,
+}) {
+  if (!chromeUsesVeneer) {
+    return cup.showChromeAlert(context,
+        title: title, message: message, actions: actions);
+  }
+  return showNativeAlert(
+    context: context,
+    title: title,
+    message: message,
+    tint: ChalkColors.yellow,
+    actions: [
+      for (final a in actions)
+        NativeAlertAction(
+          title: a.title,
+          style: switch (a.style) {
+            ChromeAlertActionStyle.normal => NativeAlertActionStyle.normal,
+            ChromeAlertActionStyle.cancel => NativeAlertActionStyle.cancel,
+            ChromeAlertActionStyle.destructive =>
+              NativeAlertActionStyle.destructive,
+          },
+        ),
+    ],
+  );
+}
+
+class ChromeSwitch extends StatelessWidget {
+  const ChromeSwitch({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.activeColor,
+  });
+
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+  final Color? activeColor;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!chromeUsesVeneer) {
+      return cup.ChromeSwitch(
+          value: value, onChanged: onChanged, activeColor: activeColor);
+    }
+    return NativeSwitch(
+      value: value,
+      onChanged: onChanged,
+      activeColor: activeColor ?? ChalkColors.yellow,
+    );
+  }
+}
+
+class ChromeSlider extends StatelessWidget {
+  const ChromeSlider({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.min = 0,
+    this.max = 1,
+    this.activeColor,
+  });
+
+  final double value;
+  final ValueChanged<double>? onChanged;
+  final double min;
+  final double max;
+  final Color? activeColor;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!chromeUsesVeneer) {
+      return cup.ChromeSlider(
+        value: value,
+        onChanged: onChanged,
+        min: min,
+        max: max,
+        activeColor: activeColor,
+      );
+    }
+    return NativeSlider(
+      value: value,
+      min: min,
+      max: max,
+      onChanged: onChanged,
+      activeColor: activeColor ?? ChalkColors.yellow,
+    );
+  }
+}
+
+class ChromeSegmented<T extends Object> extends StatelessWidget {
+  const ChromeSegmented({
+    super.key,
+    required this.value,
+    required this.items,
+    required this.onChanged,
+    this.itemKeys,
+  });
+
+  final T value;
+  final Map<T, String> items;
+  final ValueChanged<T> onChanged;
+  final Map<T, Key>? itemKeys;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!chromeUsesVeneer) {
+      return cup.ChromeSegmented<T>(
+        value: value,
+        items: items,
+        onChanged: onChanged,
+        itemKeys: itemKeys,
+      );
+    }
+    final keys = items.keys.toList();
+    final index = keys.indexOf(value);
+    return NativeSegmentedControl(
+      labels: items.values.toList(),
+      selectedIndex: index < 0 ? 0 : index,
+      onValueChanged: (i) => onChanged(keys[i]),
+      selectedColor: _cardPressed,
+      textColor: ChalkColors.secondary,
+      selectedTextColor: ChalkColors.cream,
+    );
+  }
+}
+
+/// 浮在内容上的容器：veneer 上是 Liquid Glass（平台视图，内容仍是 Flutter）。
+class ChromeGlass extends StatelessWidget {
+  const ChromeGlass({
+    super.key,
+    required this.child,
+    this.borderRadius = 28,
+    this.color,
+  });
+
+  final Widget child;
+  final double borderRadius;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!chromeUsesVeneer) {
+      return cup.ChromeGlass(
+          borderRadius: borderRadius, color: color, child: child);
+    }
+    return GlassBackground(
+      cornerRadius: borderRadius,
+      tint: color,
+      child: child,
+    );
+  }
+}
+
+/// 轻量提示：veneer 的原生横幅只在 iOS 26 有；其余情况退回气泡。
+Future<void> showChromeToast(
+  BuildContext context,
+  String message, {
+  bool error = false,
+}) async {
+  if (chromeUsesVeneer) {
+    final shown = await showNativeBanner(
+      title: message,
+      style: NativeBannerStyle(
+        dark: true,
+        titleStyle: TextStyle(
+            color: error ? const Color(0xFFFFB3AD) : ChalkColors.cream),
+      ),
+    );
+    if (shown) return;
+  }
+  if (!context.mounted) return;
+  showChalkToast(context, message, error: error);
+}

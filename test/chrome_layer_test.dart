@@ -1,0 +1,258 @@
+// chrome 抽象层：同一套 API 在两套实现下都能渲染并交互。
+// veneer 后端在宿主 VM 上走 Flutter 复刻（Android / iOS 15–25 的样子）；
+// iOS 26 的原生层要靠真机验证。
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalMaterialLocalizations, GlobalWidgetsLocalizations;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:veneer/veneer.dart';
+import 'package:chalkboard_mvp/ui/chrome/chrome.dart';
+
+void main() {
+  tearDown(() => ChromeDebug.backendOverride = null);
+
+  Future<void> pumpApp(WidgetTester tester, Widget home) async {
+    await tester.pumpWidget(ChromeRoot(
+      child: CupertinoApp(
+        localizationsDelegates: [
+          GlobalCupertinoLocalizations.delegate,
+          ...chromeExtraLocalizationsDelegates(),
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+        ],
+        home: home,
+      ),
+    ));
+    await tester.pump();
+  }
+
+  Widget controls(void Function(String) log) => Column(
+        children: [
+          ChromeSwitch(value: true, onChanged: (v) => log('switch:$v')),
+          ChromeSlider(value: 0.5, onChanged: (v) => log('slider:$v')),
+          ChromeSegmented<int>(
+            value: 0,
+            items: const {0: '临摹', 1: '誊写'},
+            onChanged: (v) => log('seg:$v'),
+          ),
+          const ChromeGlass(
+            child: SizedBox(width: 120, height: 40, child: Text('工具坞')),
+          ),
+        ],
+      );
+
+  const alertActions = [
+    ChromeAlertAction(title: '取消', style: ChromeAlertActionStyle.cancel),
+    ChromeAlertAction(title: '删除', style: ChromeAlertActionStyle.destructive),
+  ];
+
+  group('cupertino 后端', () {
+    testWidgets('导航页：标题、返回、动作菜单', (tester) async {
+      var back = 0;
+      var picked = '';
+      await pumpApp(
+        tester,
+        ChromePage(
+          title: '设置',
+          backLabel: '画布',
+          backKey: const Key('back'),
+          onBack: () => back++,
+          actions: [
+            ChromeBarAction(
+              key: const Key('more'),
+              icon: CupertinoIcons.ellipsis,
+              label: '更多',
+              menu: [
+                ChromeMenuItem(title: '重命名', onSelected: () => picked = '重命名'),
+                const ChromeMenuItem.divider(),
+                ChromeMenuItem(
+                    title: '移入最近删除',
+                    destructive: true,
+                    onSelected: () => picked = '删除'),
+              ],
+            ),
+          ],
+          child: const Center(child: Text('内容')),
+        ),
+      );
+      expect(chromeBackend, ChromeBackend.cupertino);
+      expect(find.byType(CupertinoNavigationBar), findsOneWidget);
+      expect(find.text('设置'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('back')));
+      await tester.pump();
+      expect(back, 1);
+
+      await tester.tap(find.byKey(const Key('more')));
+      await tester.pumpAndSettle();
+      expect(find.byType(CupertinoActionSheet), findsOneWidget);
+      await tester.tap(find.text('重命名'));
+      await tester.pumpAndSettle();
+      expect(picked, '重命名');
+    });
+
+    testWidgets('控件、警告框、面板、提示', (tester) async {
+      final log = <String>[];
+      late BuildContext ctx;
+      await pumpApp(
+        tester,
+        Builder(builder: (c) {
+          ctx = c;
+          return controls(log.add);
+        }),
+      );
+      expect(find.byType(CupertinoSwitch), findsOneWidget);
+      expect(find.byType(CupertinoSlider), findsOneWidget);
+      expect(
+          find.byType(CupertinoSlidingSegmentedControl<int>), findsOneWidget);
+      expect(find.byType(GlassBackground), findsNothing);
+
+      await tester.tap(find.text('誊写'));
+      await tester.pumpAndSettle();
+      expect(log, contains('seg:1'));
+
+      var alert = -1;
+      final alertDone = showChromeAlert(ctx,
+              title: '彻底删除？', message: '无法恢复', actions: alertActions)
+          .then((v) => alert = v ?? -1);
+      await tester.pumpAndSettle();
+      expect(find.byType(CupertinoAlertDialog), findsOneWidget);
+      await tester.tap(find.text('删除'));
+      await alertDone;
+      expect(alert, 1);
+
+      final sheet = showChromeSheet<void>(ctx,
+          builder: (_) => const Center(child: Text('面板内容')));
+      await tester.pumpAndSettle();
+      expect(find.text('面板内容'), findsOneWidget);
+      await tester.tapAt(const Offset(10, 10)); // 点遮罩关闭
+      await tester.pumpAndSettle();
+      await sheet;
+
+      await showChromeToast(ctx, '已保存');
+      await tester.pump();
+      expect(find.text('已保存'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+    });
+  });
+
+  group('veneer 后端（复刻）', () {
+    setUp(() => ChromeDebug.backendOverride = ChromeBackend.veneer);
+
+    testWidgets('导航页：veneer 导航栏，返回与动作可点', (tester) async {
+      var back = 0;
+      var more = 0;
+      await pumpApp(
+        tester,
+        ChromePage(
+          title: '设置',
+          backLabel: '画布',
+          onBack: () => back++,
+          actions: [
+            ChromeBarAction(
+                icon: CupertinoIcons.ellipsis,
+                label: '更多',
+                onPressed: () => more++),
+          ],
+          child: const Center(child: Text('内容')),
+        ),
+      );
+      expect(chromeBackend, ChromeBackend.veneer);
+      expect(find.byType(NativeNavigationBar), findsOneWidget);
+      expect(find.byType(CupertinoNavigationBar), findsNothing);
+      expect(find.text('设置'), findsOneWidget);
+
+      await tester.tap(find.byIcon(CupertinoIcons.chevron_back));
+      await tester.pump();
+      expect(back, 1);
+      await tester.tap(find.byIcon(CupertinoIcons.ellipsis));
+      await tester.pump();
+      expect(more, 1);
+    });
+
+    testWidgets('动作菜单：能选中菜单项', (tester) async {
+      var picked = '';
+      await pumpApp(
+        tester,
+        ChromePage(
+          title: '我的黑板',
+          actions: [
+            ChromeBarAction(
+              icon: CupertinoIcons.ellipsis,
+              label: '更多',
+              menu: [
+                ChromeMenuItem(title: '设置', onSelected: () => picked = '设置'),
+              ],
+            ),
+          ],
+          child: const SizedBox(),
+        ),
+      );
+      await tester.tap(find.byIcon(CupertinoIcons.ellipsis));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('设置').last);
+      await tester.pumpAndSettle();
+      expect(picked, '设置');
+    });
+
+    testWidgets('控件与玻璃容器是 veneer 组件', (tester) async {
+      final log = <String>[];
+      late BuildContext ctx;
+      await pumpApp(
+        tester,
+        Builder(builder: (c) {
+          ctx = c;
+          return controls(log.add);
+        }),
+      );
+      expect(find.byType(NativeSwitch), findsOneWidget);
+      expect(find.byType(NativeSlider), findsOneWidget);
+      expect(find.byType(NativeSegmentedControl), findsOneWidget);
+      expect(find.byType(GlassBackground), findsOneWidget);
+      expect(find.byType(CupertinoSwitch), findsNothing);
+
+      await tester.tap(find.text('誊写'));
+      await tester.pumpAndSettle();
+      expect(log, contains('seg:1'));
+      expect(ctx.mounted, isTrue);
+    });
+
+    testWidgets('警告框、面板、提示', (tester) async {
+      late BuildContext ctx;
+      await pumpApp(tester, Builder(builder: (c) {
+        ctx = c;
+        return const SizedBox();
+      }));
+
+      var alert = -1;
+      final alertDone = showChromeAlert(ctx,
+              title: '彻底删除？', message: '无法恢复', actions: alertActions)
+          .then((v) => alert = v ?? -1);
+      await tester.pumpAndSettle();
+      expect(find.text('彻底删除？'), findsOneWidget);
+      await tester.tap(find.text('删除'));
+      await alertDone;
+      expect(alert, 1);
+
+      final sheet = showChromeSheet<void>(
+        ctx,
+        builder: (_) => const Center(child: Text('面板内容')),
+        detents: const [0.5, 1.0],
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('面板内容'), findsOneWidget);
+      await tester.tapAt(const Offset(10, 10)); // 点变暗的区域关闭
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      await sheet;
+
+      await showChromeToast(ctx, '已保存');
+      await tester.pump();
+      expect(find.text('已保存'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+    });
+  });
+}

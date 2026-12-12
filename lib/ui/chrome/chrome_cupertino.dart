@@ -1,0 +1,318 @@
+// chrome 抽象层的 cupertino_ui 实现。
+//
+// web 与桌面端用它；iOS / Android 上由 `chrome_veneer.dart` 决定是否改用 veneer。
+// 行为与页面里原来的写法一致（导航栏 + inset grouped 列表 + 动作表 + 对话框）。
+import 'package:cupertino_ui/cupertino_ui.dart';
+
+import '../chalk_theme.dart';
+import '../toast.dart';
+import 'chrome_types.dart';
+
+const _card = Color(0xFF2C3E33);
+const _cardPressed = Color(0xFF3A4F41);
+const _track = Color(0xFF18281F);
+const _separator = Color(0x1FF6F1E4);
+
+bool get chromeUsesVeneer => false;
+
+ChromeBackend get chromeBackend => ChromeBackend.cupertino;
+
+/// 原生 chrome 给 Flutter 的对话框与面板让位（cupertino 后端没有原生层）。
+List<NavigatorObserver> chromeNavigatorObservers() => const [];
+
+/// 需要额外挂到 `CupertinoApp.localizationsDelegates` 上的委托（cupertino 后端没有）。
+List<LocalizationsDelegate<dynamic>> chromeExtraLocalizationsDelegates() =>
+    const [];
+
+/// 应用根包装。cupertino 后端什么都不加。
+class ChromeRoot extends StatelessWidget {
+  const ChromeRoot({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => child;
+}
+
+/// 带导航栏的页面：返回按钮 + 标题 + 右侧动作。
+class ChromePage extends StatelessWidget {
+  const ChromePage({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.backLabel,
+    this.onBack,
+    this.backKey,
+    this.actions = const [],
+    this.backgroundColor,
+    required this.child,
+  });
+
+  final String title;
+
+  /// 副标题：只在 veneer 后端显示。
+  final String? subtitle;
+
+  /// 上一级页面名；null = 没有返回按钮。
+  final String? backLabel;
+  final VoidCallback? onBack;
+  final Key? backKey;
+  final List<ChromeBarAction> actions;
+  final Color? backgroundColor;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return CupertinoPageScaffold(
+      backgroundColor: backgroundColor ?? ChalkColors.cabinet,
+      navigationBar: CupertinoNavigationBar(
+        middle: Text(title),
+        leading: backLabel == null
+            ? null
+            : CupertinoNavigationBarBackButton(
+                key: backKey,
+                previousPageTitle: backLabel,
+                onPressed: onBack,
+              ),
+        trailing: actions.isEmpty
+            ? null
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [for (final a in actions) _action(context, a)],
+              ),
+      ),
+      child: child,
+    );
+  }
+
+  Widget _action(BuildContext context, ChromeBarAction a) => CupertinoButton(
+        key: a.key,
+        padding: EdgeInsets.zero,
+        minimumSize: const Size(44, 44),
+        onPressed: a.menu != null
+            ? () => showChromeMenu(context, items: a.menu!)
+            : a.onPressed,
+        child: Icon(a.icon, size: 22, color: a.tint ?? ChalkColors.cream),
+      );
+}
+
+/// 底部面板。cupertino 后端就是原来的 modal popup（[detents] 不适用）。
+Future<T?> showChromeSheet<T>(
+  BuildContext context, {
+  required WidgetBuilder builder,
+  List<double> detents = const [1.0],
+  bool dismissible = true,
+}) =>
+    showCupertinoModalPopup<T>(context: context, builder: builder);
+
+/// 动作表菜单（带「取消」）。
+Future<void> showChromeMenu(
+  BuildContext context, {
+  String? title,
+  required List<ChromeMenuItem> items,
+  String cancelLabel = '取消',
+}) =>
+    showCupertinoModalPopup<void>(
+      context: context,
+      builder: (ctx) => CupertinoTheme(
+        // 动作表统一奶油白：粉笔黄只留给「新建」与当前选择。
+        data: CupertinoTheme.of(ctx).copyWith(primaryColor: ChalkColors.cream),
+        child: CupertinoActionSheet(
+          title: title == null ? null : Text(title),
+          actions: [
+            for (final i in items.where((i) => !i.isDivider))
+              CupertinoActionSheetAction(
+                isDestructiveAction: i.destructive,
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  i.onSelected?.call();
+                },
+                child: Text(i.title),
+              ),
+          ],
+          cancelButton: CupertinoActionSheetAction(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(cancelLabel),
+          ),
+        ),
+      ),
+    );
+
+/// 点按子组件打开菜单。子组件自己有 onTap 时以子组件为准。
+class ChromeMenuAnchor extends StatelessWidget {
+  const ChromeMenuAnchor({
+    super.key,
+    required this.child,
+    required this.items,
+    this.title,
+  });
+
+  final Widget child;
+  final List<ChromeMenuItem> items;
+  final String? title;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        behavior: HitTestBehavior.deferToChild,
+        onTap: items.isEmpty
+            ? null
+            : () => showChromeMenu(context, title: title, items: items),
+        child: child,
+      );
+}
+
+/// 长按子组件打开菜单。
+class ChromeContextMenu extends StatelessWidget {
+  const ChromeContextMenu({
+    super.key,
+    required this.child,
+    required this.items,
+    this.title,
+  });
+
+  final Widget child;
+  final List<ChromeMenuItem> items;
+  final String? title;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        onLongPress: items.isEmpty
+            ? null
+            : () => showChromeMenu(context, title: title, items: items),
+        child: child,
+      );
+}
+
+/// 警告框：返回被点的动作下标；点其它地方关闭返回 null。
+Future<int?> showChromeAlert(
+  BuildContext context, {
+  required String title,
+  String? message,
+  required List<ChromeAlertAction> actions,
+}) =>
+    showCupertinoDialog<int>(
+      context: context,
+      builder: (ctx) => CupertinoAlertDialog(
+        title: Text(title),
+        content: message == null ? null : Text(message),
+        actions: [
+          for (final (i, a) in actions.indexed)
+            CupertinoDialogAction(
+              isDestructiveAction:
+                  a.style == ChromeAlertActionStyle.destructive,
+              isDefaultAction: a.style == ChromeAlertActionStyle.cancel,
+              onPressed: () => Navigator.pop(ctx, i),
+              child: Text(a.title),
+            ),
+        ],
+      ),
+    );
+
+class ChromeSwitch extends StatelessWidget {
+  const ChromeSwitch({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.activeColor,
+  });
+
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+  final Color? activeColor;
+
+  @override
+  Widget build(BuildContext context) => CupertinoSwitch(
+        value: value,
+        onChanged: onChanged,
+        activeTrackColor: activeColor ?? ChalkColors.yellow,
+      );
+}
+
+class ChromeSlider extends StatelessWidget {
+  const ChromeSlider({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.min = 0,
+    this.max = 1,
+    this.activeColor,
+  });
+
+  final double value;
+  final ValueChanged<double>? onChanged;
+  final double min;
+  final double max;
+  final Color? activeColor;
+
+  @override
+  Widget build(BuildContext context) => CupertinoSlider(
+        value: value,
+        min: min,
+        max: max,
+        onChanged: onChanged,
+        activeColor: activeColor ?? ChalkColors.yellow,
+      );
+}
+
+/// 滑动分段控件。[itemKeys] 给各段挂 key（测试与滚动定位用）。
+class ChromeSegmented<T extends Object> extends StatelessWidget {
+  const ChromeSegmented({
+    super.key,
+    required this.value,
+    required this.items,
+    required this.onChanged,
+    this.itemKeys,
+  });
+
+  final T value;
+  final Map<T, String> items;
+  final ValueChanged<T> onChanged;
+  final Map<T, Key>? itemKeys;
+
+  @override
+  Widget build(BuildContext context) => CupertinoSlidingSegmentedControl<T>(
+        groupValue: value,
+        thumbColor: _cardPressed,
+        backgroundColor: _track,
+        onValueChanged: (v) {
+          if (v == null) return;
+          onChanged(v);
+        },
+        children: {
+          for (final e in items.entries)
+            e.key: Text(e.value, key: itemKeys?[e.key]),
+        },
+      );
+}
+
+/// 浮在内容上的容器（工具坞、粉笔盒）：卡片色 + 细边。
+class ChromeGlass extends StatelessWidget {
+  const ChromeGlass({
+    super.key,
+    required this.child,
+    this.borderRadius = 28,
+    this.color,
+  });
+
+  final Widget child;
+  final double borderRadius;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        decoration: BoxDecoration(
+          color: color ?? _card,
+          borderRadius: BorderRadius.circular(borderRadius),
+          border: Border.all(color: _separator),
+        ),
+        child: child,
+      );
+}
+
+Future<void> showChromeToast(
+  BuildContext context,
+  String message, {
+  bool error = false,
+}) async {
+  showChalkToast(context, message, error: error);
+}

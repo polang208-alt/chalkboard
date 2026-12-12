@@ -13,6 +13,7 @@ import 'dart:ui' show Brightness, Color, Locale;
 
 import 'ai/ai_storage.dart';
 import 'perf/perf_trace.dart';
+import 'ui/chrome/chrome.dart';
 import 'ui/veneer_spike/spike_entry.dart';
 
 Future<void> main() async {
@@ -68,7 +69,7 @@ class ChalkboardApp extends StatelessWidget {
     return CupertinoApp(
       title: '粉笔黑板',
       debugShowCheckedModeBanner: false,
-      navigatorObservers: spikeObservers(),
+      navigatorObservers: chromeNavigatorObservers(),
       theme: CupertinoThemeData(
         brightness: Brightness.dark,
         // 粉笔黄：按钮 / 开关 / 滑条等交互强调色
@@ -82,6 +83,7 @@ class ChalkboardApp extends StatelessWidget {
       // （如文本选择菜单）在完全 Cupertino 化完成前仍可能查询它。
       localizationsDelegates: [
         GlobalCupertinoLocalizations.delegate,
+        ...chromeExtraLocalizationsDelegates(),
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
       ],
@@ -89,7 +91,7 @@ class ChalkboardApp extends StatelessWidget {
         Locale('zh', 'CN'),
         Locale('en', 'US'),
       ],
-      home: spikeHome(),
+      home: ChromeRoot(child: spikeHome()),
     );
   }
 }
