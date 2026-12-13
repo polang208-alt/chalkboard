@@ -1,0 +1,191 @@
+// 原生面板自己的 app：payload 里的 `sheet` 决定画哪个面板，面板的动作按约定的
+// 请求名发回主 app。宿主 VM 上没有独立的面板引擎，[buildChromeSheetPanel] 直接
+// 在测试里搭出来，请求由测试装的主 app 处理函数接住。
+import 'dart:convert';
+import 'dart:ui' as ui;
+
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalMaterialLocalizations, GlobalWidgetsLocalizations;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:veneer/veneer.dart';
+import 'package:chalkboard_mvp/ai/stroke_library.dart';
+import 'package:chalkboard_mvp/document/board_document.dart';
+import 'package:chalkboard_mvp/engine/stroke.dart';
+import 'package:chalkboard_mvp/storage/board_codec.dart';
+import 'package:chalkboard_mvp/ui/chalk_presets.dart';
+import 'package:chalkboard_mvp/ui/chalk_theme.dart';
+import 'package:chalkboard_mvp/ui/chrome/chrome.dart';
+import 'package:chalkboard_mvp/ui/pages/board_sheet.dart';
+import 'package:chalkboard_mvp/ui/sheets/sheet_app.dart';
+
+final _png1x1 = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=');
+
+const _style = StrokeStyle(color: ui.Color(0xFFF6F1E4), size: 7);
+
+void main() {
+  late List<(String, Object?)> requests;
+  Object? reply;
+
+  setUp(() {
+    requests = [];
+    reply = null;
+    ChromeDebug.backendOverride = ChromeBackend.veneer;
+    NativeSheet.setRequestHandler((name, args) async {
+      requests.add((name, args));
+      return reply;
+    });
+  });
+
+  tearDown(() {
+    ChromeDebug.backendOverride = null;
+    NativeSheet.setRequestHandler(null);
+  });
+
+  Future<void> pumpPanel(
+      WidgetTester tester, Map<String, Object?> payload) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(CupertinoApp(
+      localizationsDelegates: [
+        GlobalCupertinoLocalizations.delegate,
+        ...chromeExtraLocalizationsDelegates(),
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+      ],
+      home: Builder(builder: (ctx) => buildChromeSheetPanel(ctx, payload)),
+    ));
+    await tester.pump();
+  }
+
+  testWidgets('让 AI 接过画笔：提交发回主 app', (tester) async {
+    await pumpPanel(tester, {
+      'sheet': 'intent',
+      'modelReady': true,
+      'modelHost': 'example.com',
+      'initialText': '',
+    });
+    await tester.enterText(find.byKey(const Key('intent-input')), '房子');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('intent-primary-交给 AI')));
+    await tester.pump();
+
+    expect(requests.single.$1, 'intent.submit');
+    expect((requests.single.$2! as Map)['text'], '房子');
+  });
+
+  testWidgets('画一张：落笔与「让 AI 排场景」都发回主 app', (tester) async {
+    await pumpPanel(tester, {'sheet': 'doodle', 'aiAvailable': true});
+    expect(find.text('画一张'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('doodle-draw')));
+    await tester.pump();
+    final draw = requests.single;
+    expect(draw.$1, 'doodle.draw');
+    expect((draw.$2! as Map)['text'], '猫');
+    expect((draw.$2! as Map)['replace'], false);
+
+    await tester.tap(find.byKey(const Key('doodle-ask-ai')));
+    await tester.pump();
+    expect(requests.last.$1, 'doodle.askAi');
+  });
+
+  testWidgets('粉笔编辑：保存发回改过的预设', (tester) async {
+    await pumpPanel(tester, {
+      'sheet': 'chalkEdit',
+      'preset': const ChalkPreset(color: ChalkColors.cream, grade: 50).toJson(),
+      'isNew': false,
+      'canDelete': true,
+      'canReset': true,
+    });
+    expect(find.text('编辑粉笔'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('chalk-swatch-5')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('chalk-save')));
+    await tester.pump();
+
+    expect(requests.single.$1, 'chalkEdit.save');
+    final saved = ChalkPreset.fromJson((requests.single.$2! as Map)['preset']);
+    expect(saved!.color, kChalkSwatches[5]);
+    expect(saved.grade, 50);
+  });
+
+  testWidgets('黑板与模式：板面从 payload 还原，切模式发回主 app', (tester) async {
+    final doc = BoardDocument()
+      ..restoreStrokes([
+        Stroke(_style, const [
+          StrokePoint(Offset(0, 0), 0.5),
+          StrokePoint(Offset(40, 40), 0.5),
+        ], true),
+      ]);
+    await pumpPanel(tester, {
+      'sheet': 'board',
+      'mode': 'paged',
+      'page': 0,
+      'boardCount': 1,
+      'zoomPercent': 100,
+      'boards': [encodeBoardForSheet(doc)],
+    });
+    expect(find.text('黑板与模式'), findsOneWidget);
+    final sheet = tester.widget<BoardSheet>(find.byType(BoardSheet));
+    expect(sheet.docs.single.strokes.single.points.length, 2);
+
+    await tester.tap(find.text('无限画布').first);
+    await tester.pump();
+    expect(requests.single.$1, 'board.mode');
+    expect((requests.single.$2! as Map)['mode'], 'infinite');
+  });
+
+  testWidgets('照片描摹：识别请求换回预览，放置凭 token 发回主 app', (tester) async {
+    reply = {
+      'ok': true,
+      'token': 7,
+      'strokes': encodeTraceStrokes(const [
+        AiStrokeSpec(color: ui.Color(0xFFF6F1E4), size: 5, points: [
+          Offset(0, 0),
+          Offset(10, 10),
+          Offset(20, 0),
+        ]),
+      ]),
+      'modeLabel': '临摹',
+      'emptyHint': null,
+    };
+    await pumpPanel(tester, {
+      'sheet': 'trace',
+      'image': _png1x1,
+      'mode': 'lineArt',
+    });
+    await tester.pump();
+
+    expect(requests.single.$1, 'trace.process');
+    expect((requests.single.$2! as Map)['mode'], 'lineArt');
+    expect(find.text('临摹 · 1 笔'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('trace-place')));
+    await tester.pump();
+    expect(requests.last.$1, 'trace.place');
+    expect((requests.last.$2! as Map)['token'], 7);
+  });
+
+  test('板面缩略数据：笔画数与每笔点数有上限，首尾点保留', () {
+    final doc = BoardDocument()
+      ..restoreStrokes([
+        for (var i = 0; i < 5; i++)
+          Stroke(_style, [
+            for (var j = 0; j < 20; j++)
+              StrokePoint(Offset(j.toDouble(), i.toDouble()), 0.5),
+          ], true),
+      ]);
+    final strokes = BoardCodec.docFromJson(
+        encodeBoardForSheet(doc, maxStrokes: 3, maxPoints: 4));
+
+    expect(strokes.length, 3);
+    expect(strokes.first.points.map((p) => p.pos),
+        const [Offset(0, 0), Offset(6, 0), Offset(13, 0), Offset(19, 0)]);
+    // 板面本身的笔画没有被改写。
+    expect(doc.strokes.first.points.length, 20);
+  });
+}

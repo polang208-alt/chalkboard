@@ -46,9 +46,11 @@ class _DoodleSheetState extends State<DoodleSheet> {
     final q = _ctrl.text.trim();
     if (q.isEmpty || _busy) return;
     setState(() => _busy = true);
+    // 先把落笔交出去再关面板：原生面板里请求要趁面板还开着发出去。
+    final drawn = widget.onDraw(q, _roll, replace: false);
     if (close) widget.onClose();
     try {
-      await widget.onDraw(q, _roll, replace: false);
+      await drawn;
     } finally {
       if (mounted) setState(() => _busy = false);
     }

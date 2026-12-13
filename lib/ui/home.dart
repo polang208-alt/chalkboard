@@ -72,7 +72,7 @@ import 'pages/intent_sheet.dart';
 import 'pages/projects_page.dart';
 import 'pages/settings_page.dart';
 import 'pages/trace_sheet.dart';
-import 'sheets/intent_sheet_app.dart';
+import 'sheets/sheet_app.dart';
 import 'studio_mode.dart';
 
 /// 壳层：安静的顶栏 + 常驻粉笔槽 + 两种画布 surface。
@@ -335,13 +335,36 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final initial = isNew
         ? _presets[_chalk.clamp(0, _presets.length - 1)]
         : _presets[index];
-    showChromeSheet<void>(
+    final canDelete = !isNew && _presets.length > kChalkPresetMin;
+    showChromeNativeSheet<void>(
       context,
+      entrypoint: chromeSheetEntrypoint,
+      payload: {
+        'sheet': 'chalkEdit',
+        'preset': initial.toJson(),
+        'isNew': isNew,
+        'canDelete': canDelete,
+        'canReset': true,
+      },
+      onRequest: (name, args) async {
+        switch (name) {
+          case 'chalkEdit.save':
+            final p = ChalkPreset.fromJson((args as Map)['preset']);
+            if (p != null) _applyPreset(p, index);
+          case 'chalkEdit.delete':
+            if (index != null) _deletePreset(index);
+          case 'chalkEdit.reset':
+            _resetPresets();
+        }
+        return null;
+      },
       detents: const [0.6, 1.0],
+      // 原生面板停在内容高度（浮在板面上的玻璃卡）；上拉到全高时 iOS 26 会把玻璃变不透明。
+      sizeToContent: true,
       builder: (ctx) => ChalkEditSheet(
         initial: initial,
         isNew: isNew,
-        canDelete: !isNew && _presets.length > kChalkPresetMin,
+        canDelete: canDelete,
         onSave: (p) => _applyPreset(p, index),
         onDelete: isNew ? null : () => _deletePreset(index),
         onResetDefaults: _resetPresets,
@@ -441,9 +464,35 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   /// 标题 / 板信息：模式与板的唯一入口。
   Future<void> _openBoardSheet() async {
     _dismissFloating();
-    await showChromeSheet<void>(
+    await showChromeNativeSheet<void>(
       context,
+      entrypoint: chromeSheetEntrypoint,
+      payload: {
+        'sheet': 'board',
+        'mode': _mode.name,
+        'page': _page,
+        'boardCount': _engines.length,
+        'zoomPercent': _infinite.zoomPercent,
+        'boards': [for (final e in _engines) encodeBoardForSheet(e.doc)],
+      },
+      onRequest: (name, args) async {
+        final a = args is Map ? args : const <String, Object?>{};
+        switch (name) {
+          case 'board.mode':
+            _switchMode(StudioMode.values.firstWhere((m) => m.name == a['mode'],
+                orElse: () => _mode));
+          case 'board.jump':
+            _jumpBoard(a['index'] as int? ?? _page);
+          case 'board.add':
+            _addBoard();
+          case 'board.zoomFit':
+            _infinite.zoomToFit();
+        }
+        return null;
+      },
       detents: const [0.5, 1.0],
+      // 原生面板停在内容高度（浮在板面上的玻璃卡）；上拉到全高时 iOS 26 会把玻璃变不透明。
+      sizeToContent: true,
       builder: (ctx) => BoardSheet(
         mode: _mode,
         page: _page,
@@ -560,13 +609,30 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   Future<void> _openDoodleSheet() async {
     _dismissFloating();
     _doodleReplaceable = false;
-    await showChromeSheet<void>(
+    final aiReady = AiConfig.load()?.isUsable ?? false;
+    var askAi = false;
+    await showChromeNativeSheet<void>(
       context,
+      entrypoint: chromeSheetEntrypoint,
+      payload: {'sheet': 'doodle', 'aiAvailable': aiReady},
+      onRequest: (name, args) async {
+        final a = args is Map ? args : const <String, Object?>{};
+        switch (name) {
+          case 'doodle.draw':
+            unawaited(_drawDoodle(a['text'] as String, a['roll'] as int,
+                replace: a['replace'] == true));
+          case 'doodle.askAi':
+            askAi = true;
+        }
+        return null;
+      },
       detents: const [1.0],
+      // 原生面板停在内容高度（浮在板面上的玻璃卡）；上拉到全高时 iOS 26 会把玻璃变不透明。
+      sizeToContent: true,
       builder: (ctx) => DoodleSheet(
         onDraw: _drawDoodle,
         onClose: () => Navigator.of(ctx).pop(),
-        onAskAi: (AiConfig.load()?.isUsable ?? false)
+        onAskAi: aiReady
             ? () {
                 final q = '$_doodleLastQuery';
                 Navigator.of(ctx).pop();
@@ -575,6 +641,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
             : null,
       ),
     );
+    // 「让 AI 排场景」：等这张面板退场再开下一张（UIKit 不在退场动画里叠新面板）。
+    if (askAi && mounted) await _openIntentSheet(initialText: _doodleLastQuery);
   }
 
   /// 语义路由 → 抽样 → 生成笔画 → 复用描摹写入管线。
@@ -1334,9 +1402,55 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       final img = await _decodeScaled(bytes, 1600);
       debugPrint('[trace] 解码 ${img.$2}x${img.$3}');
       if (!mounted) return;
-      await showChromeSheet<void>(
+      // 原生面板只拿到预览数据；放置时凭 token 换回原结果（压感等字段一个不丢）。
+      final results = <int, SvgTraceResult>{};
+      var seq = 0;
+      await showChromeNativeSheet<void>(
         context,
+        entrypoint: chromeSheetEntrypoint,
+        payload: {
+          'sheet': 'trace',
+          'image': bytes,
+          'mode': loadTraceMode().name,
+        },
+        onRequest: (name, args) async {
+          final a = args is Map ? args : const <String, Object?>{};
+          switch (name) {
+            case 'trace.process':
+              final mode = TraceMode.values.firstWhere(
+                  (m) => m.name == a['mode'],
+                  orElse: loadTraceMode);
+              try {
+                final r = await _traceDispatch(img.$1, img.$2, img.$3,
+                    originalBytes: bytes, modeOverride: mode);
+                final token = ++seq;
+                results[token] = r;
+                return {
+                  'ok': true,
+                  'token': token,
+                  'strokes': encodeTraceStrokes(r.strokes),
+                  'modeLabel': r.modeLabel,
+                  'emptyHint': r.emptyHint,
+                };
+              } catch (e) {
+                return {'ok': false, 'error': '$e'};
+              }
+            case 'trace.place':
+              final r = results[a['token'] as int? ?? -1];
+              if (r == null) return null;
+              placed = true;
+              if (!apply) return null;
+              unawaited(_applyTraceResult(r)
+                  .catchError((Object e) => _setTrace('写入失败：$e', holdSeconds: 8))
+                  .whenComplete(() {
+                _tracing = false;
+              }));
+          }
+          return null;
+        },
         detents: const [0.7, 1.0],
+        // 原生面板停在内容高度（浮在板面上的玻璃卡）；上拉到全高时 iOS 26 会把玻璃变不透明。
+        sizeToContent: true,
         builder: (ctx) => TraceSheet(
           imageBytes: bytes,
           initialMode: loadTraceMode(),
@@ -1880,17 +1994,18 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final host = ready ? Uri.tryParse(cfg.endpoint)?.host : null;
     await showChromeNativeSheet<void>(
       context,
-      entrypoint: intentSheetEntrypoint,
+      entrypoint: chromeSheetEntrypoint,
       payload: {
+        'sheet': 'intent',
         'modelReady': ready,
         'modelHost': host,
         'initialText': initialText,
       },
       onRequest: (name, args) async {
         switch (name) {
-          case 'submit':
+          case 'intent.submit':
             unawaited(_runIntent((args! as Map)['text'] as String));
-          case 'openSettings':
+          case 'intent.openSettings':
             _openSettings();
         }
         return null;

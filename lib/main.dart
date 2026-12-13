@@ -26,7 +26,7 @@ import 'perf/perf_trace.dart';
 import 'ui/appearance.dart';
 import 'ui/chalk_theme.dart';
 import 'ui/chrome/chrome.dart';
-import 'ui/sheets/intent_sheet_app.dart';
+import 'ui/sheets/sheet_app.dart';
 import 'ui/veneer_spike/spike_entry.dart';
 
 Future<void> main() async {
@@ -72,12 +72,12 @@ Future<void> main() async {
   loadAppearance();
   runApp(const ChalkboardApp());
   // 预热原生面板的引擎，让第一次打开不用等它启动。
-  unawaited(chromePrewarmSheet(intentSheetEntrypoint));
+  unawaited(chromePrewarmSheet(chromeSheetEntrypoint));
 }
 
-/// 原生「让 AI 接过画笔」面板的入口（veneer 的 UIKit sheet，跑在面板自己的引擎里）。
+/// 原生底部面板的入口（veneer 的 UIKit sheet，跑在面板自己的引擎里）。
 @pragma('vm:entry-point')
-void intentSheet(List<String> args) => runChromeSheetApp(const IntentSheetApp());
+void chromeSheet(List<String> args) => runChromeSheetApp(const ChromeSheetApp());
 
 /// iOS 风格壳：CupertinoApp + 粉笔调色板主题（深浅由 [AppearanceMode] 决定）。
 /// （M3 起全面 Cupertino 化：大标题导航、右滑返回、系统动作表/对话框。）
