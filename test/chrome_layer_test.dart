@@ -360,5 +360,37 @@ void main() {
       expect(size.width, lessThan(400));
       expect(size.height, 32);
     });
+
+    testWidgets('原生面板：拿不到原生面板时用 builder，请求转给 onRequest（复刻）',
+        (tester) async {
+      final requests = <String>[];
+      await pumpApp(
+        tester,
+        Builder(
+          builder: (ctx) => CupertinoButton(
+            onPressed: () => showChromeNativeSheet<void>(
+              ctx,
+              entrypoint: 'demoSheet',
+              payload: const {'a': 1},
+              onRequest: (name, args) async {
+                requests.add(name);
+                return 'ok:$name';
+              },
+              builder: (_) => const Text('原生面板内容'),
+              detents: const [0.5, 1.0],
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.text('原生面板内容'), findsOneWidget);
+
+      // 面板发回的请求走主 app 的处理函数。
+      expect(await chromeSheetRequest('ping'), 'ok:ping');
+      expect(requests, ['ping']);
+    });
   });
 }

@@ -157,6 +157,37 @@ Future<T?> showChromeSheet<T>(
 }) =>
     showCupertinoModalPopup<T>(context: context, builder: builder);
 
+/// 启动原生面板自己的 Flutter app（面板入口函数里调用）。
+/// cupertino 后端没有独立引擎，这个函数不会被调用。
+void runChromeSheetApp(Widget app) {}
+
+/// 原生面板里取主 app 打开面板时传进来的数据。
+Future<Object?> chromeSheetPayload() async => null;
+
+/// 原生面板里向主 app 发请求并等结果。
+Future<Object?> chromeSheetRequest(String name, [Object? arguments]) async =>
+    null;
+
+/// 原生面板里关闭自己。
+Future<void> chromeSheetClose(BuildContext context) =>
+    Navigator.of(context).maybePop();
+
+/// 预热 [entrypoint] 的面板引擎。cupertino 后端没有独立引擎，什么都不做。
+Future<void> chromePrewarmSheet(String entrypoint) async {}
+
+/// 原生面板。cupertino 后端没有独立引擎，直接用 [builder] 画 Flutter 面板。
+Future<T?> showChromeNativeSheet<T>(
+  BuildContext context, {
+  required String entrypoint,
+  required Object? payload,
+  required ChromeSheetRequestHandler onRequest,
+  required WidgetBuilder builder,
+  List<double> detents = const [1.0],
+  bool dismissible = true,
+}) =>
+    showChromeSheet<T>(context,
+        builder: builder, detents: detents, dismissible: dismissible);
+
 /// 面板的表面：cupertino 后端就是面板原来的容器（底色 + 圆角顶 + 投影）。
 class ChromeSheetSurface extends StatelessWidget {
   const ChromeSheetSurface({

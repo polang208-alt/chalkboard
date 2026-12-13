@@ -84,6 +84,10 @@ class ChromeSheetScope extends InheritedWidget {
 
 enum ChromeAlertActionStyle { normal, cancel, destructive }
 
+/// 原生面板发回主 app 的请求处理：按 [name] 分发，返回值回到面板。
+typedef ChromeSheetRequestHandler = Future<Object?> Function(
+    String name, Object? arguments);
+
 class ChromeAlertAction {
   const ChromeAlertAction({
     required this.title,

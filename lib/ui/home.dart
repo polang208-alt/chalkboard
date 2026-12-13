@@ -72,6 +72,7 @@ import 'pages/intent_sheet.dart';
 import 'pages/projects_page.dart';
 import 'pages/settings_page.dart';
 import 'pages/trace_sheet.dart';
+import 'sheets/intent_sheet_app.dart';
 import 'studio_mode.dart';
 
 /// 壳层：安静的顶栏 + 常驻粉笔槽 + 两种画布 surface。
@@ -1876,12 +1877,28 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         });
       });
     }
-    await showChromeSheet<void>(
+    final host = ready ? Uri.tryParse(cfg.endpoint)?.host : null;
+    await showChromeNativeSheet<void>(
       context,
+      entrypoint: intentSheetEntrypoint,
+      payload: {
+        'modelReady': ready,
+        'modelHost': host,
+        'initialText': initialText,
+      },
+      onRequest: (name, args) async {
+        switch (name) {
+          case 'submit':
+            unawaited(_runIntent((args! as Map)['text'] as String));
+          case 'openSettings':
+            _openSettings();
+        }
+        return null;
+      },
       detents: const [0.5, 1.0],
       builder: (ctx) => IntentSheet(
         modelReady: ready,
-        modelHost: ready ? Uri.tryParse(cfg.endpoint)?.host : null,
+        modelHost: host,
         initialText: initialText,
         onSubmit: (q) => unawaited(_runIntent(q)),
         onClose: () => Navigator.of(ctx).pop(),

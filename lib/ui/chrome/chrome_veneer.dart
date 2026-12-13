@@ -197,6 +197,73 @@ Future<T?> showChromeSheet<T>(
   );
 }
 
+/// 当前打开的原生面板的请求处理。原生面板同一时刻只开一个。
+ChromeSheetRequestHandler? _nativeSheetOnRequest;
+
+/// 启动原生面板自己的 Flutter app（面板入口函数里调用）。
+void runChromeSheetApp(Widget app) => runNativeSheet(app);
+
+/// 原生面板里取主 app 打开面板时传进来的数据。
+Future<Object?> chromeSheetPayload() => NativeSheet.payload();
+
+/// 原生面板里向主 app 发请求并等结果。
+Future<Object?> chromeSheetRequest(String name, [Object? arguments]) =>
+    NativeSheet.request(name, arguments);
+
+/// 原生面板里关闭自己。
+Future<void> chromeSheetClose(BuildContext context) =>
+    NativeSheet.close(context);
+
+/// 预热 [entrypoint] 的面板引擎，让下一次打开不用等引擎启动。
+Future<void> chromePrewarmSheet(String entrypoint) =>
+    NativeSheet.prewarm(entrypoint);
+
+/// 原生面板：veneer 的 UIKit sheet（液态玻璃，UIKit 的档位、抓手与拖拽）。
+/// 面板跑在自己的引擎里，不共享主 app 的状态：数据走 [payload]，面板发回的动作走
+/// [onRequest]。[builder] 是拿不到原生面板时（Android、iOS 15–25）画的 Flutter 面板。
+Future<T?> showChromeNativeSheet<T>(
+  BuildContext context, {
+  required String entrypoint,
+  required Object? payload,
+  required ChromeSheetRequestHandler onRequest,
+  required WidgetBuilder builder,
+  List<double> detents = const [1.0],
+  bool dismissible = true,
+}) async {
+  if (!chromeUsesVeneer) {
+    return cup.showChromeNativeSheet<T>(context,
+        entrypoint: entrypoint,
+        payload: payload,
+        onRequest: onRequest,
+        builder: builder,
+        detents: detents,
+        dismissible: dismissible);
+  }
+  _nativeSheetOnRequest = onRequest;
+  NativeSheet.setRequestHandler(_handleNativeSheetRequest);
+  try {
+    return await showNativeSheet<T>(
+      context: context,
+      // 原生面板里用不到 builder（内容在面板自己的引擎里）；拿不到原生面板时
+      // （Android、iOS 15–25、宿主 VM）它就是面板的内容。
+      builder: (ctx) => ChromeSheetScope(child: Builder(builder: builder)),
+      entrypoint: entrypoint,
+      payload: payload,
+      detents: [for (final d in detents) NativeSheetDetent.fraction(d)],
+      isDismissible: dismissible,
+      // 只影响 Flutter 回落面板的表面；原生面板的材质是 UIKit 自己的。
+      backgroundColor: ChalkColors.sheet.withValues(alpha: 0.74),
+    );
+  } finally {
+    if (identical(_nativeSheetOnRequest, onRequest)) {
+      _nativeSheetOnRequest = null;
+    }
+  }
+}
+
+Future<Object?> _handleNativeSheetRequest(String name, Object? arguments) =>
+    _nativeSheetOnRequest?.call(name, arguments) ?? Future.value();
+
 /// 面板的表面。veneer 的面板自带表面（圆角、抓手、模糊材质）并把内容铺满当前档位：
 /// 这里只避开面板给的顶部留白（抓手位），不铺底色，让面板自己的材质露出来。
 class ChromeSheetSurface extends StatelessWidget {
@@ -213,6 +280,15 @@ class ChromeSheetSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (NativeSheet.isNativeSheet) {
+      // 原生面板：UIKit 自带圆角、抓手和液态玻璃，内容不铺底色，只避开抓手位。
+      final top = math.max(MediaQuery.paddingOf(context).top, 14.0);
+      return Padding(
+        padding: EdgeInsets.fromLTRB(padding.left, math.max(padding.top, top),
+            padding.right, padding.bottom),
+        child: child,
+      );
+    }
     if (!ChromeSheetScope.of(context)) {
       return cup.ChromeSheetSurface(
           color: color, padding: padding, child: child);
@@ -231,9 +307,10 @@ class ChromeSheetGrabber extends StatelessWidget {
   const ChromeSheetGrabber({super.key});
 
   @override
-  Widget build(BuildContext context) => ChromeSheetScope.of(context)
-      ? const SizedBox.shrink()
-      : const cup.ChromeSheetGrabber();
+  Widget build(BuildContext context) =>
+      ChromeSheetScope.of(context) || NativeSheet.isNativeSheet
+          ? const SizedBox.shrink()
+          : const cup.ChromeSheetGrabber();
 }
 
 /// 没有锚点的动作表：veneer 后端暂时也用动作表。
