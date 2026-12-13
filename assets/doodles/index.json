@@ -62,7 +62,7 @@
       "aliases": [
         "红苹果"
       ],
-      "samples": 80
+      "samples": 71
     },
     {
       "name": "arm",
@@ -74,13 +74,13 @@
       "name": "asparagus",
       "zh": "芦笋",
       "aliases": [],
-      "samples": 80
+      "samples": 79
     },
     {
       "name": "axe",
       "zh": "斧头",
       "aliases": [],
-      "samples": 80
+      "samples": 79
     },
     {
       "name": "backpack",
@@ -123,7 +123,7 @@
       "aliases": [
         "球棒"
       ],
-      "samples": 80
+      "samples": 79
     },
     {
       "name": "basket",
@@ -503,7 +503,7 @@
       "name": "circle",
       "zh": "圆",
       "aliases": [],
-      "samples": 80
+      "samples": 48
     },
     {
       "name": "clarinet",
@@ -678,7 +678,7 @@
       "aliases": [
         "大门"
       ],
-      "samples": 80
+      "samples": 71
     },
     {
       "name": "dragon",
@@ -698,7 +698,7 @@
       "name": "drill",
       "zh": "电钻",
       "aliases": [],
-      "samples": 80
+      "samples": 79
     },
     {
       "name": "drums",
@@ -727,7 +727,7 @@
       "aliases": [
         "耳朵"
       ],
-      "samples": 80
+      "samples": 64
     },
     {
       "name": "elbow",
@@ -805,7 +805,7 @@
       "name": "finger",
       "zh": "手指",
       "aliases": [],
-      "samples": 80
+      "samples": 78
     },
     {
       "name": "fire hydrant",
@@ -901,7 +901,7 @@
       "aliases": [
         "餐叉"
       ],
-      "samples": 80
+      "samples": 79
     },
     {
       "name": "frog",
@@ -1053,7 +1053,7 @@
       "name": "hockey puck",
       "zh": "冰球",
       "aliases": [],
-      "samples": 80
+      "samples": 79
     },
     {
       "name": "hockey stick",
@@ -1218,7 +1218,7 @@
       "name": "leg",
       "zh": "腿",
       "aliases": [],
-      "samples": 80
+      "samples": 79
     },
     {
       "name": "light bulb",
@@ -1266,7 +1266,7 @@
       "name": "lipstick",
       "zh": "口红",
       "aliases": [],
-      "samples": 80
+      "samples": 76
     },
     {
       "name": "lobster",
@@ -1278,7 +1278,7 @@
       "name": "lollipop",
       "zh": "棒棒糖",
       "aliases": [],
-      "samples": 80
+      "samples": 78
     },
     {
       "name": "mailbox",
@@ -1300,7 +1300,7 @@
       "aliases": [
         "记号笔"
       ],
-      "samples": 80
+      "samples": 79
     },
     {
       "name": "matches",
@@ -1421,7 +1421,7 @@
       "aliases": [
         "铁钉"
       ],
-      "samples": 80
+      "samples": 79
     },
     {
       "name": "necklace",
@@ -1449,7 +1449,7 @@
       "name": "octagon",
       "zh": "八边形",
       "aliases": [],
-      "samples": 80
+      "samples": 79
     },
     {
       "name": "octopus",
@@ -1555,7 +1555,7 @@
       "aliases": [
         "梨子"
       ],
-      "samples": 80
+      "samples": 67
     },
     {
       "name": "peas",
@@ -1567,7 +1567,7 @@
       "name": "pencil",
       "zh": "铅笔",
       "aliases": [],
-      "samples": 80
+      "samples": 79
     },
     {
       "name": "penguin",
@@ -1677,7 +1677,7 @@
       "aliases": [
         "马铃薯"
       ],
-      "samples": 80
+      "samples": 79
     },
     {
       "name": "power outlet",
@@ -1761,7 +1761,7 @@
       "name": "rifle",
       "zh": "步枪",
       "aliases": [],
-      "samples": 80
+      "samples": 77
     },
     {
       "name": "river",
@@ -1904,7 +1904,7 @@
       "name": "skateboard",
       "zh": "滑板",
       "aliases": [],
-      "samples": 80
+      "samples": 79
     },
     {
       "name": "skull",
@@ -2020,7 +2020,7 @@
       "aliases": [
         "方块"
       ],
-      "samples": 80
+      "samples": 53
     },
     {
       "name": "squiggle",
@@ -2336,7 +2336,7 @@
       "name": "triangle",
       "zh": "三角形",
       "aliases": [],
-      "samples": 80
+      "samples": 58
     },
     {
       "name": "trombone",
@@ -2356,7 +2356,7 @@
       "name": "trumpet",
       "zh": "小号",
       "aliases": [],
-      "samples": 80
+      "samples": 78
     },
     {
       "name": "t-shirt",
@@ -2457,7 +2457,7 @@
       "aliases": [
         "红酒瓶"
       ],
-      "samples": 80
+      "samples": 78
     },
     {
       "name": "wine glass",

@@ -6,9 +6,16 @@ License: Creative Commons Attribution 4.0 (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Modifications in this app:
-- sampled at most 80 examples per category (27,486 total) from the raw
+- sampled at most 80 examples per category (27,444 total) from the raw
   simplified drawings, filtered by stroke/point count and aspect ratio,
   deduplicated and ranked by a legibility heuristic;
+- 2026-12: removed 114 samples that had been backfilled to reach 80 per
+  category, restoring the curated counts (apple 72, circle 50, door 72,
+  ear 69, lipstick 77, pear 67, square 55, triangle 64); then removed 42
+  manually reviewed samples with stray long lines, double objects, or
+  incomplete fragments across 25 categories. Final counts for the eight
+  originally-short categories: apple 71, circle 48, door 71, ear 64,
+  lipstick 76, pear 67, square 53, triangle 58;
 - coordinates normalized to a 1024-unit grid with 48px padding and packed
   into the compact DQD1 binary format (scripts in the separate quickdraw_lab
   experiment, not bundled);
