@@ -21,7 +21,7 @@ class DoodleStats {
 
 /// DQD1 紧凑库读取（小端序）。
 ///
-/// 只解析索引与「按需单样本」：整包 5.26MB / 1,230,421 点，
+/// 只解析索引与「按需单样本」：整包 5.22MB / 1,223,291 点，
 /// 全量常驻内存没有必要。纯 Dart，无原生依赖、无网络。
 class DoodleLibrary {
   DoodleLibrary._(this._data);

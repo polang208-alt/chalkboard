@@ -1,0 +1,1189 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>Quick Draw 其余 151 张 delete 复核</title>
+<style>
+:root{color-scheme:light dark;--background:light-dark(#fff,#202221);--foreground:light-dark(#222,#eee);--muted:light-dark(#eee,#333);--muted-foreground:light-dark(#666,#aaa);--border:light-dark(#ddd,#555);--primary:light-dark(#315e49,#99c9ab);--primary-foreground:light-dark(#fff,#152b1e)}
+body{margin:0 auto;padding:20px;max-width:1024px;background:var(--background);color:var(--foreground);font:14px/1.5 system-ui;overflow-wrap:anywhere}*{box-sizing:border-box}
+#raccoon-export-controls{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:20px}#raccoon-export-controls:empty{display:none}
+#raccoon-export-controls label{display:grid;gap:6px}input,select,button{font:inherit;max-width:100%}button,select{cursor:pointer}
+</style><script>/* Local export adapter: memory-only state and DOM controls, with no application bridge. */
+(() => {
+  const handlers = new Set();
+  window.RaccoonHost = {
+    language: document.documentElement.lang,
+    snapshot: { data: null, design: {} },
+    subscribe(fn) {
+      handlers.add(fn);
+      return () => handlers.delete(fn);
+    },
+    send(message) {
+      if (message.type !== 'design-register') return;
+      const panel = document.getElementById('raccoon-export-controls');
+      if (!panel) return;
+      panel.replaceChildren();
+      for (const field of message.fields) {
+        const label = document.createElement('label');
+        const caption = document.createElement('span');
+        caption.textContent = field.label;
+        const control = document.createElement(field.kind === 'select' ? 'select' : 'input');
+        if (field.kind === 'select') {
+          field.options.forEach(value => {
+            const option = document.createElement('option');
+            option.textContent = option.value = value;
+            control.append(option);
+          });
+        } else {
+          control.type = { range: 'range', color: 'color', toggle: 'checkbox' }[field.kind];
+          if (field.kind === 'range') {
+            control.min = field.min;
+            control.max = field.max;
+            control.step = field.step;
+          }
+          if (field.kind === 'toggle') control.checked = field.value;
+        }
+        control.value = String(field.value);
+        control.onchange = () =>
+          handlers.forEach(fn =>
+            fn({
+              type: 'design-change',
+              id: field.id,
+              value:
+                field.kind === 'toggle'
+                  ? control.checked
+                  : field.kind === 'range'
+                    ? Number(control.value)
+                    : control.value,
+            }),
+          );
+        label.append(caption, control);
+        panel.append(label);
+      }
+    },
+  };
+})();
+</script></head><body><div id="raccoon-export-controls"></div><style>/* Raccoon conversation primitives. Published with each immutable fragment. */
+[hidden] {
+  display: none !important;
+}
+.rv-variants {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px 0;
+  flex-wrap: wrap;
+}
+.rv-variants :is(button, select) {
+  font: inherit;
+  color: var(--foreground);
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 12px;
+  max-width: 100%;
+  cursor: pointer;
+}
+.rv-variants button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.rv-schedule {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rv-schedule li {
+  display: grid;
+  grid-template-columns: minmax(85px, auto) 1fr;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+.rv-schedule time {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+.viz {
+  color: var(--foreground);
+  font:
+    400 14px/1.5 system-ui,
+    sans-serif;
+  padding: 8px 0;
+}
+.viz :is(h1, h2, h3, p) {
+  margin: 0;
+}
+.viz :is(h1, h2, h3, strong) {
+  font-size: inherit;
+  font-weight: 500;
+}
+.viz-stack {
+  display: grid;
+  gap: 20px;
+}
+.viz-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.viz-controls,
+.viz-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 24px;
+}
+.viz-field {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.viz-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+}
+.viz-muted {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.viz-number {
+  font-variant-numeric: tabular-nums;
+}
+.viz-metric {
+  display: grid;
+  gap: 6px;
+  padding: 16px 0;
+  border-top: 1px solid var(--border);
+}
+.viz-value {
+  font-size: 28px;
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+}
+.viz-button {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--foreground);
+  padding: 7px 12px;
+  border-radius: 8px;
+  font: inherit;
+  cursor: pointer;
+}
+.viz-button:is(:hover, [aria-pressed='true']) {
+  background: var(--muted);
+}
+.viz-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.viz-input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--foreground);
+  background: var(--background);
+  font: inherit;
+}
+.viz-range {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--foreground);
+}
+/* Optional motion composition. Existing calculators and dashboards keep their layout. */
+.viz.viz-motion {
+  display: grid;
+  gap: 14px;
+  padding: 0;
+}
+.viz-motion .viz-title {
+  font-size: 20px;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+}
+.viz-motion .viz-scene {
+  min-width: 0;
+  max-width: 100%;
+}
+.viz-motion .viz-caption {
+  font-size: 13px;
+  line-height: 1.7;
+}
+.viz-motion .viz-readout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  min-width: 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.viz-motion .viz-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.viz-motion .viz-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.viz-motion .viz-controls > .viz-field {
+  flex: 0 1 280px;
+  gap: 6px;
+}
+.viz-motion .viz-note {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.viz :focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+.viz-table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: left;
+}
+.viz-table :is(th, td) {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 400;
+}
+.viz-table th {
+  color: var(--muted-foreground);
+}
+.viz-table .viz-number {
+  text-align: right;
+}
+@media (prefers-reduced-motion: reduce) {
+  .viz * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+</style><script>/* Raccoon Work visualization helpers. No network, native access, or model invocation. */
+(() => {
+  const host = window.RaccoonHost;
+  const groups = new Map();
+  const listeners = new Set();
+  const languageListeners = new Set();
+  const snapshot = host?.snapshot || { data: null, design: {} };
+  let language = host?.language || document.documentElement.lang || 'zh';
+  const clone = value => JSON.parse(JSON.stringify(value));
+  const labels = {
+    zh: { previous: '上一个方案', next: '下一个方案', variant: '设计方案' },
+    en: { previous: 'Previous design', next: 'Next design', variant: 'Design option' },
+    ja: { previous: '前のデザイン', next: '次のデザイン', variant: 'デザイン案' },
+  };
+  const text = () => labels[language.split('-')[0]] || labels.en;
+  const publish = () => {
+    const serialized = JSON.stringify(snapshot);
+    if (new TextEncoder().encode(serialized).length > 16384)
+      throw new RangeError('Visualization state exceeds 16 KiB');
+    host?.send({ type: 'snapshot', snapshot: JSON.parse(serialized) });
+  };
+  const valid = (field, value) => {
+    if (field.kind === 'range')
+      return (
+        typeof value === 'number' &&
+        Number.isFinite(value) &&
+        value >= field.min &&
+        value <= field.max
+      );
+    if (field.kind === 'toggle') return typeof value === 'boolean';
+    if (field.kind === 'color') return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+    return field.kind === 'select' && field.options.includes(value);
+  };
+  const descriptors = () =>
+    [...groups.values()].flatMap(group =>
+      group.fields.map(field => ({
+        ...field,
+        id: `${group.id}/${field.key}`,
+        label: `${group.label} · ${field.label}`,
+        value: group.values[field.key],
+        initial: group.initial[field.key],
+      })),
+    );
+  const register = () => host?.send({ type: 'design-register', fields: descriptors() });
+  host?.subscribe(message => {
+    if (message.language) {
+      language = message.language;
+      languageListeners.forEach(fn => fn(language));
+    }
+    if (message.type !== 'design-change') return;
+    for (const group of groups.values()) {
+      const field = group.fields.find(item => `${group.id}/${item.key}` === message.id);
+      if (!field || !valid(field, message.value)) continue;
+      group.values[field.key] = message.value;
+      snapshot.design[message.id] = message.value;
+      group.onChange({ ...group.values });
+      publish();
+      register();
+      break;
+    }
+  });
+  window.RaccoonViz = {
+    get language() {
+      return language;
+    },
+    get state() {
+      return clone(snapshot.data);
+    },
+    saveState(data) {
+      const next = clone(data);
+      if (new TextEncoder().encode(JSON.stringify({ ...snapshot, data: next })).length > 16384)
+        throw new RangeError('Visualization state exceeds 16 KiB');
+      snapshot.data = next;
+      publish();
+      listeners.forEach(fn => fn(clone(next)));
+    },
+    onState(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    onLanguage(fn) {
+      languageListeners.add(fn);
+      return () => languageListeners.delete(fn);
+    },
+    linearCosts(a, b, quantity) {
+      if (![a.fixed, a.rate, b.fixed, b.rate, quantity].every(Number.isFinite))
+        throw new TypeError('Linear costs require finite fixed costs, rates and quantity');
+      const costA = a.fixed + a.rate * quantity,
+        costB = b.fixed + b.rate * quantity;
+      const difference = costA - costB;
+      const equal =
+        Math.abs(difference) <= Number.EPSILON * Math.max(1, Math.abs(costA), Math.abs(costB)) * 4;
+      const crossing = a.rate === b.rate ? null : (b.fixed - a.fixed) / (a.rate - b.rate);
+      const atCrossing =
+        crossing !== null &&
+        Math.abs(crossing - quantity) <=
+          Number.EPSILON * Math.max(1, Math.abs(crossing), Math.abs(quantity)) * 4;
+      return {
+        costA,
+        costB,
+        difference: equal ? 0 : difference,
+        savings: equal ? 0 : Math.abs(difference),
+        winner: equal ? 'tie' : difference < 0 ? 'A' : 'B',
+        crossing,
+        side:
+          crossing === null ? null : atCrossing ? 'at' : quantity < crossing ? 'before' : 'after',
+        distance: crossing === null ? null : atCrossing ? 0 : Math.abs(crossing - quantity),
+      };
+    },
+    polyline(points, { closed = false } = {}) {
+      if (
+        !Array.isArray(points) ||
+        points.length < 2 ||
+        !Array.from(points).every(
+          point =>
+            Array.isArray(point) &&
+            point.length === 2 &&
+            Number.isFinite(point[0]) &&
+            Number.isFinite(point[1]),
+        )
+      )
+        throw new TypeError('Polyline requires at least two finite [x, y] points');
+      const path = points.map(point => [...point]);
+      const first = path[0],
+        last = path[path.length - 1];
+      if (closed && (first[0] !== last[0] || first[1] !== last[1])) path.push([...first]);
+      const distances = [0];
+      for (let index = 1; index < path.length; index++) {
+        const previous = path[index - 1],
+          current = path[index];
+        distances.push(
+          distances[index - 1] + Math.hypot(current[0] - previous[0], current[1] - previous[1]),
+        );
+      }
+      const length = distances[distances.length - 1];
+      if (!Number.isFinite(length)) throw new RangeError('Polyline length must be finite');
+      path.forEach(Object.freeze);
+      Object.freeze(path);
+      return {
+        points: path,
+        length,
+        distanceAt(index) {
+          if (!Number.isInteger(index) || index < 0 || index >= path.length)
+            throw new RangeError('Polyline vertex index is out of range');
+          return distances[index];
+        },
+        pointAt(distance) {
+          if (!Number.isFinite(distance)) throw new TypeError('Polyline distance must be finite');
+          if (!length) return { x: first[0], y: first[1], angle: 0 };
+          const offset = closed ? distance % length : Math.max(0, Math.min(length, distance));
+          const position = offset < 0 ? offset + length : offset;
+          for (let index = 1; index < path.length; index++) {
+            const segment = distances[index] - distances[index - 1];
+            if (!segment || position > distances[index]) continue;
+            const a = path[index - 1],
+              b = path[index];
+            const fraction = (position - distances[index - 1]) / segment;
+            return {
+              x: a[0] + (b[0] - a[0]) * fraction,
+              y: a[1] + (b[1] - a[1]) * fraction,
+              angle: Math.atan2(b[1] - a[1], b[0] - a[0]),
+            };
+          }
+        },
+      };
+    },
+    fitBounds(width, height, bounds, padding = 16) {
+      const { minX, minY, maxX, maxY } = bounds;
+      if (
+        ![width, height, minX, minY, maxX, maxY, padding].every(Number.isFinite) ||
+        width <= 0 ||
+        height <= 0 ||
+        padding < 0 ||
+        maxX < minX ||
+        maxY < minY
+      )
+        throw new RangeError(
+          'Fit bounds require finite, ordered bounds and positive viewport dimensions',
+        );
+      const inset = Math.min(padding, width * 0.45, height * 0.45);
+      const spanX = maxX - minX,
+        spanY = maxY - minY;
+      const fit = Math.min(
+        spanX ? (width - 2 * inset) / spanX : Infinity,
+        spanY ? (height - 2 * inset) / spanY : Infinity,
+      );
+      const scale = Number.isFinite(fit) ? fit : 1;
+      const x = width / 2 - (minX + spanX / 2) * scale;
+      const y = height / 2 - (minY + spanY / 2) * scale;
+      return { scale, x, y, project: (px, py) => ({ x: x + px * scale, y: y + py * scale }) };
+    },
+    bind(root, update) {
+      const controls = [...root.querySelectorAll('input[name], select[name], textarea[name]')];
+      const initial = controls.map(control => ({
+        control,
+        value: control.value,
+        checked: control.checked,
+      }));
+      const render = event => {
+        const source = event?.target;
+        const numeric = control => ['number', 'range'].includes(control.type);
+        const sourceIsNumeric = controls.includes(source) && numeric(source);
+        if (sourceIsNumeric) {
+          if (!source.validity.valid || !Number.isFinite(source.valueAsNumber)) return;
+          controls.forEach(control => {
+            if (control !== source && control.name === source.name && numeric(control))
+              control.value = source.value;
+          });
+        }
+        const values = Object.create(null);
+        for (const control of controls) {
+          if (control.type === 'radio' && !control.checked) continue;
+          if (sourceIsNumeric && numeric(control) && control.name === source.name) continue;
+          if (!control.validity.valid) return;
+          const value =
+            control.type === 'checkbox'
+              ? control.checked
+              : ['number', 'range'].includes(control.type)
+                ? control.valueAsNumber
+                : control.value;
+          if (typeof value === 'number' && !Number.isFinite(value)) return;
+          values[control.name] = value;
+        }
+        // A range may round to a coarser step; retain the actively edited number.
+        if (sourceIsNumeric) values[source.name] = source.valueAsNumber;
+        update(values);
+      };
+      root.addEventListener('input', render);
+      render();
+      return {
+        render,
+        reset() {
+          initial.forEach(({ control, value, checked }) => {
+            control.value = value;
+            control.checked = checked;
+          });
+          render();
+        },
+        dispose() {
+          root.removeEventListener('input', render);
+        },
+      };
+    },
+    canvas(root, { label, height = 280, aspectRatio, draw }) {
+      if (
+        typeof label !== 'string' ||
+        !label.trim() ||
+        typeof draw !== 'function' ||
+        !Number.isFinite(height) ||
+        height <= 0 ||
+        (aspectRatio !== undefined && (!Number.isFinite(aspectRatio) || aspectRatio <= 0))
+      )
+        throw new Error('Canvas needs a label, draw callback and positive height and aspect ratio');
+      const canvas = document.createElement('canvas');
+      canvas.setAttribute('role', 'img');
+      canvas.setAttribute('aria-label', label);
+      // Drawing-buffer pixels must never contribute to the element's CSS height.
+      canvas.style.cssText = `display:block;width:100%;height:${height}px`;
+      root.append(canvas);
+      const ctx = canvas.getContext('2d');
+      const probes = Object.fromEntries(
+        ['background', 'foreground', 'muted', 'muted-foreground', 'border', 'primary'].map(key => {
+          const probe = document.createElement('span');
+          probe.style.cssText = `position:absolute;visibility:hidden;pointer-events:none;color:var(--${key})`;
+          root.append(probe);
+          return [key, probe];
+        }),
+      );
+      let colors,
+        width = 0,
+        surfaceHeight = height,
+        ratio = 1,
+        elapsed = 0,
+        last,
+        frame,
+        playing = false,
+        disposed = false;
+      const readColors = () => {
+        colors = Object.fromEntries(
+          Object.entries(probes).map(([key, probe]) => [key, getComputedStyle(probe).color]),
+        );
+      };
+      const paint = (delta = 0) => {
+        if (disposed || !width) return;
+        ctx.save();
+        try {
+          ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+          ctx.clearRect(0, 0, width, surfaceHeight);
+          draw({ ctx, width, height: surfaceHeight, time: elapsed, delta, colors });
+        } finally {
+          ctx.restore();
+        }
+      };
+      const resize = () => {
+        const nextWidth = root.getBoundingClientRect().width;
+        if (!nextWidth) return;
+        const nextRatio = Math.min(window.devicePixelRatio || 1, 2);
+        const nextHeight =
+          aspectRatio === undefined ? height : Math.min(height, nextWidth / aspectRatio);
+        if (nextWidth !== width || nextRatio !== ratio || nextHeight !== surfaceHeight) {
+          width = nextWidth;
+          ratio = nextRatio;
+          surfaceHeight = nextHeight;
+          canvas.style.height = `${surfaceHeight}px`;
+          canvas.width = Math.round(width * ratio);
+          canvas.height = Math.round(surfaceHeight * ratio);
+        }
+        paint();
+      };
+      const tick = now => {
+        frame = undefined;
+        if (!playing || disposed) return;
+        const delta = last === undefined ? 0 : Math.max(0, Math.min((now - last) / 1000, 0.1));
+        last = last === undefined ? now : Math.max(last, now);
+        elapsed += delta;
+        paint(delta);
+        if (playing && !disposed) frame = requestAnimationFrame(tick);
+      };
+      const pause = () => {
+        playing = false;
+        cancelAnimationFrame(frame);
+        frame = undefined;
+        last = undefined;
+      };
+      const render = () => {
+        if (!disposed) {
+          readColors();
+          paint();
+        }
+      };
+      const visibility = () => {
+        last = undefined;
+      };
+      const observer = new ResizeObserver(resize);
+      const theme = new MutationObserver(render);
+      const scheme = matchMedia('(prefers-color-scheme: dark)');
+      const dispose = () => {
+        if (disposed) return;
+        pause();
+        disposed = true;
+        observer.disconnect();
+        theme.disconnect();
+        removeEventListener('resize', resize);
+        removeEventListener('pagehide', dispose);
+        document.removeEventListener('visibilitychange', visibility);
+        scheme.removeEventListener('change', render);
+        Object.values(probes).forEach(probe => probe.remove());
+        canvas.remove();
+      };
+      readColors();
+      resize();
+      observer.observe(root);
+      theme.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['style', 'class'],
+      });
+      addEventListener('resize', resize);
+      addEventListener('pagehide', dispose, { once: true });
+      document.addEventListener('visibilitychange', visibility);
+      scheme.addEventListener('change', render);
+      return {
+        element: canvas,
+        get time() {
+          return elapsed;
+        },
+        play() {
+          if (!playing && !disposed) {
+            playing = true;
+            last = performance.now();
+            frame = requestAnimationFrame(tick);
+          }
+        },
+        pause,
+        reset() {
+          pause();
+          elapsed = 0;
+          render();
+        },
+        render,
+        dispose,
+      };
+    },
+    design({ id, label, values, fields, onChange }) {
+      if (
+        !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}$/.test(id) ||
+        groups.has(id) ||
+        typeof label !== 'string' ||
+        !label.length ||
+        label.length > 40 ||
+        typeof onChange !== 'function' ||
+        !Array.isArray(fields) ||
+        descriptors().length + fields.length > 12
+      )
+        throw new Error('Invalid design group');
+      const initial = { ...values },
+        current = { ...values };
+      const keys = new Set();
+      for (const field of fields) {
+        if (
+          !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}$/.test(field.key) ||
+          keys.has(field.key) ||
+          typeof field.label !== 'string' ||
+          !field.label.length ||
+          field.label.length > 50
+        )
+          throw new Error('Invalid design field');
+        keys.add(field.key);
+        if (
+          field.kind === 'range' &&
+          (![field.min, field.max, field.step].every(Number.isFinite) ||
+            field.min >= field.max ||
+            field.step <= 0 ||
+            field.step > field.max - field.min)
+        )
+          throw new Error('Invalid range');
+        if (
+          field.kind === 'select' &&
+          (!Array.isArray(field.options) ||
+            !field.options.length ||
+            field.options.length > 12 ||
+            new Set(field.options).size !== field.options.length ||
+            field.options.some(
+              option => typeof option !== 'string' || !option || option.length > 100,
+            ))
+        )
+          throw new Error('Invalid choices');
+        if (!valid(field, initial[field.key])) throw new Error('Invalid initial design value');
+        const saved = snapshot.design[`${id}/${field.key}`];
+        if (valid(field, saved)) current[field.key] = saved;
+      }
+      const group = { id, label, fields, values: current, initial, onChange };
+      groups.set(id, group);
+      onChange({ ...current });
+      register();
+      return () => {
+        groups.delete(id);
+        register();
+      };
+    },
+    variants(root, { selected, onChange = () => {} } = {}) {
+      const views = [...root.children].filter(el => el.hasAttribute('data-raccoon-variant'));
+      if (!views.length) return () => {};
+      const names = views.map(el => el.getAttribute('data-raccoon-variant'));
+      if (names.some(name => !name) || new Set(names).size !== names.length)
+        throw new Error('Variant names must be non-empty and unique');
+      let index = Math.max(0, names.indexOf(selected));
+      const nav = document.createElement('nav');
+      nav.className = 'rv-variants';
+      const previous = document.createElement('button'),
+        next = document.createElement('button');
+      const picker = document.createElement('select');
+      previous.type = next.type = 'button';
+      previous.textContent = '‹';
+      next.textContent = '›';
+      names.forEach(name => {
+        const option = document.createElement('option');
+        option.textContent = option.value = name;
+        picker.append(option);
+      });
+      const render = () => {
+        views.forEach((el, i) => {
+          el.hidden = i !== index;
+        });
+        picker.value = names[index];
+        previous.disabled = index === 0;
+        next.disabled = index === names.length - 1;
+      };
+      const choose = i => {
+        index = i;
+        render();
+        onChange(names[index]);
+      };
+      previous.onclick = () => choose(Math.max(0, index - 1));
+      next.onclick = () => choose(Math.min(names.length - 1, index + 1));
+      picker.onchange = () => choose(names.indexOf(picker.value));
+      const translate = () => {
+        nav.setAttribute('aria-label', text().variant);
+        picker.setAttribute('aria-label', text().variant);
+        previous.setAttribute('aria-label', text().previous);
+        next.setAttribute('aria-label', text().next);
+      };
+      translate();
+      render();
+      languageListeners.add(translate);
+      nav.append(previous, picker, next);
+      root.append(nav);
+      return () => {
+        languageListeners.delete(translate);
+        nav.remove();
+      };
+    },
+    tabs(root) {
+      const tabs = [...root.querySelectorAll('[role="tab"]')];
+      const enabled = tab => !tab.disabled && tab.getAttribute('aria-disabled') !== 'true';
+      const group = tab =>
+        tabs.filter(item => item.closest('[role="tablist"]') === tab.closest('[role="tablist"]'));
+      const activate = tab => {
+        group(tab).forEach(item => {
+          const active = item === tab;
+          item.setAttribute('aria-selected', String(active));
+          item.tabIndex = active ? 0 : -1;
+          const panel = document.getElementById(item.getAttribute('aria-controls'));
+          if (panel && root.contains(panel)) panel.hidden = !active;
+        });
+      };
+      tabs.forEach(tab => {
+        tab.addEventListener('click', () => {
+          if (enabled(tab)) activate(tab);
+        });
+        tab.addEventListener('keydown', event => {
+          if (
+            event.defaultPrevented ||
+            event.altKey ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.shiftKey
+          )
+            return;
+          const choices = group(tab).filter(enabled);
+          const vertical =
+            tab.closest('[role="tablist"]')?.getAttribute('aria-orientation') === 'vertical';
+          const previous = vertical ? 'ArrowUp' : 'ArrowLeft';
+          const next = vertical ? 'ArrowDown' : 'ArrowRight';
+          const index = choices.indexOf(tab);
+          if (index < 0 || ![previous, next, 'Home', 'End'].includes(event.key)) return;
+          event.preventDefault();
+          const target =
+            event.key === 'Home'
+              ? choices[0]
+              : event.key === 'End'
+                ? choices.at(-1)
+                : choices[
+                    (index + (event.key === next ? 1 : -1) + choices.length) % choices.length
+                  ];
+          activate(target);
+          target.focus({ preventScroll: true });
+        });
+      });
+      const groups = [...new Set(tabs.map(tab => tab.closest('[role="tablist"]')))];
+      groups.forEach(list => {
+        const choices = tabs.filter(tab => tab.closest('[role="tablist"]') === list);
+        const selected =
+          choices.find(tab => enabled(tab) && tab.getAttribute('aria-selected') === 'true') ||
+          choices.find(enabled);
+        if (selected) activate(selected);
+        else
+          choices.forEach(tab => {
+            tab.tabIndex = -1;
+          });
+      });
+    },
+    icons(root) {
+      // Small geometric symbols authored for this runtime, not a third-party icon set.
+      const shapes = {
+        plus: [['path', { d: 'M12 5V19M5 12H19' }]],
+        close: [['path', { d: 'M6 6L18 18M18 6L6 18' }]],
+        check: [['path', { d: 'M5 12L10 17L19 7' }]],
+        menu: [['path', { d: 'M4 6H20M4 12H20M4 18H20' }]],
+        search: [
+          ['circle', { cx: 10, cy: 10, r: 6 }],
+          ['path', { d: 'M15 15L21 21' }],
+        ],
+        next: [['path', { d: 'M9 5L16 12L9 19' }]],
+        previous: [['path', { d: 'M15 5L8 12L15 19' }]],
+      };
+      root.querySelectorAll('[data-raccoon-icon]').forEach(element => {
+        const definition = shapes[element.getAttribute('data-raccoon-icon')];
+        if (!definition) return;
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        Object.entries({
+          viewBox: '0 0 24 24',
+          width: 18,
+          height: 18,
+          fill: 'none',
+          stroke: 'currentColor',
+          'stroke-width': 1.75,
+          'stroke-linecap': 'round',
+          'stroke-linejoin': 'round',
+          'aria-hidden': 'true',
+        }).forEach(([key, value]) => svg.setAttribute(key, String(value)));
+        definition.forEach(([tag, attributes]) => {
+          const shape = document.createElementNS('http://www.w3.org/2000/svg', tag);
+          Object.entries(attributes).forEach(([key, value]) =>
+            shape.setAttribute(key, String(value)),
+          );
+          svg.append(shape);
+        });
+        element.replaceChildren(svg);
+      });
+    },
+    schedule(root, events) {
+      const list = document.createElement('ol');
+      list.className = 'rv-schedule';
+      [...events]
+        .sort((a, b) => a.start.localeCompare(b.start))
+        .forEach(event => {
+          const row = document.createElement('li'),
+            time = document.createElement('time');
+          const title = document.createElement('span');
+          time.textContent = `${event.start}–${event.end}`;
+          title.textContent = event.title;
+          row.append(time, title);
+          list.append(row);
+        });
+      root.replaceChildren(list);
+    },
+  };
+})();
+</script><div id="jev-rest" lang="zh-CN">
+<style>
+
+  #jev-rest{
+    --paper:#f6f2e8;--card:#fffdf7;--ink:#182226;--muted:#65716f;--line:#d9d2c3;
+    --p1:#b42318;--p2:#b54708;--keep:#176b4d;--accent:#2f6f5e;--focus:#1d4ed8;
+    background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:18px;
+    padding:18px;font-family:ui-sans-serif,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    line-height:1.45;
+  }
+  #jev-rest *{box-sizing:border-box}
+  #jev-rest [hidden]{display:none!important}
+  #jev-rest .jr-shell{max-width:1180px;margin:0 auto}
+  #jev-rest .jr-head{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between;margin-bottom:14px}
+  #jev-rest .jr-kicker{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);font-weight:700}
+  #jev-rest h1{font-size:23px;line-height:1.2;margin:4px 0 5px;letter-spacing:-.01em}
+  #jev-rest .jr-sub{margin:0;color:var(--muted);font-size:12.5px;max-width:640px}
+  #jev-rest .jr-progress{min-width:220px;flex:0 1 300px}
+  #jev-rest .jr-progress-top{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:6px}
+  #jev-rest .jr-progress-top strong{color:var(--ink);font-variant-numeric:tabular-nums}
+  #jev-rest .jr-bar{height:9px;border-radius:999px;background:#e3ddcf;overflow:hidden}
+  #jev-rest .jr-bar span{display:block;height:100%;width:0;background:var(--accent);border-radius:999px;transition:width .2s ease}
+  #jev-rest .jr-counts{font-size:12px;color:var(--muted);margin-top:6px;font-variant-numeric:tabular-nums}
+  #jev-rest .jr-counts b{color:var(--ink)}
+  #jev-rest .jr-toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 0 14px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin-bottom:14px}
+  #jev-rest .jr-chips{display:flex;flex-wrap:wrap;gap:6px}
+  #jev-rest .jr-chip{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:6px 10px;font-size:12px;cursor:pointer;min-height:34px}
+  #jev-rest .jr-chip span{color:var(--muted);font-variant-numeric:tabular-nums;margin-left:3px}
+  #jev-rest .jr-chip:hover{border-color:#b9b09e}
+  #jev-rest .jr-chip[aria-pressed="true"]{background:var(--ink);color:#fff;border-color:var(--ink)}
+  #jev-rest .jr-chip[aria-pressed="true"] span{color:#d8ded9}
+  #jev-rest .jr-search{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+  #jev-rest .jr-search input{width:150px;min-height:34px;border:1px solid var(--line);border-radius:8px;background:var(--card);padding:5px 8px;color:var(--ink);font:inherit}
+  #jev-rest .jr-toggle{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);min-height:34px}
+  #jev-rest .jr-btn{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:6px 10px;font-size:12px;cursor:pointer;min-height:34px}
+  #jev-rest .jr-btn:hover{border-color:#b9b09e}
+  #jev-rest .jr-btn:focus-visible,#jev-rest .jr-chip:focus-visible,#jev-rest .jr-decision:focus-visible,#jev-rest input:focus-visible,#jev-rest textarea:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+  #jev-rest .jr-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(255px,1fr));gap:12px}
+  #jev-rest .jr-card{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 1px 0 rgba(24,34,38,.04)}
+  #jev-rest .jr-card[data-tier="P1"]{border-top:4px solid var(--p1)}
+  #jev-rest .jr-card[data-tier="P2"]{border-top:4px solid var(--p2)}
+  #jev-rest .jr-card.is-delete{box-shadow:0 0 0 2px var(--p1) inset}
+  #jev-rest .jr-card.is-keep{box-shadow:0 0 0 2px var(--keep) inset}
+  #jev-rest .jr-thumb{background:#fff;border-bottom:1px solid #eee8db;padding:7px;aspect-ratio:1/1}
+  #jev-rest .jr-thumb svg{width:100%;height:100%;display:block}
+  #jev-rest .jr-body{padding:10px 11px 11px;display:flex;flex-direction:column;gap:8px;flex:1}
+  #jev-rest .jr-card-head{display:flex;align-items:center;gap:7px;min-width:0}
+  #jev-rest .jr-card-head h2{font-size:13.5px;line-height:1.25;margin:0;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+  #jev-rest .jr-card-head h2 span{color:var(--muted);font-weight:500;font-variant-numeric:tabular-nums}
+  #jev-rest .jr-tier{flex:none;font-size:10px;font-weight:800;letter-spacing:.08em;border-radius:5px;padding:3px 5px;color:#fff}
+  #jev-rest .jr-tier.p1{background:var(--p1)}
+  #jev-rest .jr-tier.p2{background:var(--p2)}
+  #jev-rest .jr-top{flex:none;font-size:10px;border:1px solid #b9b09e;color:var(--muted);border-radius:5px;padding:2px 5px}
+  #jev-rest .jr-verdict{margin:0;font-size:11.5px;color:var(--muted)}
+  #jev-rest .jr-verdict b{color:var(--ink)}
+  #jev-rest .jr-meta{display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+  #jev-rest .jr-meta span{display:flex;justify-content:space-between;gap:6px;border-bottom:1px dotted #e8e1d3;padding-bottom:2px}
+  #jev-rest .jr-meta b{color:var(--ink);font-weight:600}
+  #jev-rest .jr-actions{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-top:auto;padding-top:3px}
+  #jev-rest .jr-decision{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:7px;padding:6px 4px;font-size:12px;cursor:pointer;min-height:34px}
+  #jev-rest .jr-decision:hover{border-color:#b9b09e}
+  #jev-rest .jr-decision[aria-pressed="true"][data-action="delete"]{background:var(--p1);border-color:var(--p1);color:#fff}
+  #jev-rest .jr-decision[aria-pressed="true"][data-action="keep"]{background:var(--keep);border-color:var(--keep);color:#fff}
+  #jev-rest .jr-decision[aria-pressed="true"][data-action="maybe"]{background:#4b5563;border-color:#4b5563;color:#fff}
+  #jev-rest .jr-empty{margin:18px 0;padding:18px;border:1px dashed var(--line);border-radius:12px;color:var(--muted);font-size:13px;text-align:center}
+  #jev-rest .jr-export{margin-top:18px;border-top:1px solid var(--line);padding-top:12px}
+  #jev-rest .jr-export-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  #jev-rest .jr-export h2{font-size:14px;margin:0 auto 0 0}
+  #jev-rest .jr-export textarea{width:100%;min-height:120px;margin-top:8px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);padding:9px;font:11.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;resize:vertical}
+  #jev-rest .jr-status{font-size:12px;color:var(--muted);min-height:18px;margin-top:4px}
+  #jev-rest .jr-foot{font-size:11px;color:var(--muted);margin-top:10px}
+  @media (max-width:520px){
+    #jev-rest{padding:12px;border-radius:14px}
+    #jev-rest .jr-grid{grid-template-columns:1fr}
+    #jev-rest .jr-search input{width:120px}
+  }
+
+  #jev-rest .jr-tier.r{background:#6b7280}
+  #jev-rest .jr-bulk.is-armed{background:var(--p1);border-color:var(--p1);color:#fff}
+
+</style>
+<div class="jr-shell">
+  <header class="jr-head">
+    <div>
+      <div class="jr-kicker">Quick Draw · JEV review · remainder</div>
+      <h1>其余 151 张 delete 候选</h1>
+      <p class="jr-sub">202 张 delete 中，除已确认的 51 张 P1/P2 外，剩下的 151 张低置信候选。多数是开口/简化误判；如果接受误伤，可以一键全部标删除。</p>
+    </div>
+    <div class="jr-progress">
+      <div class="jr-progress-top"><span>已确认</span><strong id="jr-done">0 / 151</strong></div>
+      <div class="jr-bar"><span id="jr-bar-fill"></span></div>
+      <div class="jr-counts" id="jr-counts" aria-live="polite">删除 <b>0</b> · 保留 <b>0</b> · 待定 <b>151</b></div>
+    </div>
+  </header>
+
+  <div class="jr-toolbar">
+    <div class="jr-chips" role="group" aria-label="筛选">
+      <button type="button" class="jr-chip" data-filter="all" aria-pressed="true">全部 <span data-count="all">151</span></button>
+      <button type="button" class="jr-chip" data-filter="top24" aria-pressed="false">前24 <span data-count="top24">57</span></button>
+      <button type="button" class="jr-chip" data-filter="tail" aria-pressed="false">尾部 <span data-count="tail">94</span></button>
+      <button type="button" class="jr-chip" data-filter="undecided" aria-pressed="false">未决定 <span data-count="undecided">151</span></button>
+      <button type="button" class="jr-chip" data-filter="delete" aria-pressed="false">已标删除 <span data-count="delete">0</span></button>
+      <button type="button" class="jr-chip" data-filter="keep" aria-pressed="false">已标保留 <span data-count="keep">0</span></button>
+    </div>
+    <label class="jr-search">搜索 <input id="jr-search" type="search" placeholder="类别或 #序号" autocomplete="off"></label>
+    <button type="button" class="jr-btn jr-bulk" id="jr-bulk">全部标为删除</button>
+    <button type="button" class="jr-btn" id="jr-reset">重置</button>
+  </div>
+
+  <div class="jr-empty" id="jr-empty" hidden>没有匹配的样本；清空搜索或切换筛选。</div>
+  <div class="jr-grid" id="jr-grid"></div>
+
+  <section class="jr-export">
+    <div class="jr-export-head">
+      <h2>导出确认结果</h2>
+      <button type="button" class="jr-btn" id="jr-make-csv">生成 CSV</button>
+      <button type="button" class="jr-btn" id="jr-copy">复制</button>
+    </div>
+    <textarea id="jr-csv" readonly placeholder="点“生成 CSV”后，这里是 151 行的确认结果，可直接复制到文件或表格。"></textarea>
+    <div class="jr-status" id="jr-status" aria-live="polite"></div>
+  </section>
+  <p class="jr-foot">这 151 张不含已确认的 51 张 P1/P2；页面状态只保存在当前会话，刷新会重置。</p>
+</div>
+<script>
+(() => {
+  const DATA = [{"key": "streetlight|3", "category": "streetlight", "index": 3, "top24": true, "confidence": 0.84, "bad_score": 0.76, "quality": 0.98, "kind": "incomplete", "p_incomplete": 0.84, "p_scribble": 0.07, "stray": 0.75, "box_area": 0.0054000000000000055, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"streetlight #3\"><path d=\"M796 55 L832 270 L832 467 L763 958 M880 52 L909 157 L916 230 L916 437 L865 794 L821 976 M690 99 L730 88 L807 95 L861 81 L672 55 L545 48 L301 55 M108 150 L348 110 L417 106 L305 132\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "sock|8", "category": "sock", "index": 8, "top24": true, "confidence": 0.97, "bad_score": 0.718, "quality": 1.37, "kind": "incomplete", "p_incomplete": 0.82, "p_scribble": 0.02, "stray": 0.97, "box_area": 0.7653999999999999, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"sock #8\"><path d=\"M721 73 L747 354 L747 823 M976 59 L969 135 L969 689 L940 852 L907 932 L805 961 L736 965 L583 910 L499 910 L325 965 L292 965 L48 852 M212 779 L212 776\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "The Eiffel Tower|23", "category": "The Eiffel Tower", "index": 23, "top24": true, "confidence": 0.87, "bad_score": 0.716, "quality": 1.3, "kind": "incomplete", "p_incomplete": 0.83, "p_scribble": 0.03, "stray": 0.87, "box_area": 0.32000000000000006, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"The Eiffel Tower #23\"><path d=\"M48 954 L121 889 L190 787 L441 532 L474 70 M659 514 L659 339 L619 128 M656 521 L696 619 L758 714 L976 907 M528 576 L543 689 L547 841\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "pliers|23", "category": "pliers", "index": 23, "top24": true, "confidence": 0.87, "bad_score": 0.71, "quality": 1.39, "kind": "incomplete", "p_incomplete": 0.82, "p_scribble": 0.01, "stray": 0.87, "box_area": 0.1539, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"pliers #23\"><path d=\"M154 889 L208 579 L215 175 L223 63 L234 70 M154 885 L48 874 L99 310 L99 95 L103 66 L114 59 M547 881 L587 881 M517 951 L528 739 L521 81 M492 972 L547 954 L674 954 L685 936 L667 834 L667 467 L696 52 L707 59 L907 70 L976 55\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "rake|16", "category": "rake", "index": 16, "top24": true, "confidence": 0.95, "bad_score": 0.704, "quality": 1.43, "kind": "incomplete", "p_incomplete": 0.75, "p_scribble": 0.06, "stray": 0.95, "box_area": 0.13319999999999999, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"rake #16\"><path d=\"M219 103 L237 194 M237 219 L234 379 L183 423 L48 503 M648 277 L761 285 L823 306 L849 328 L863 354 L867 416 L852 441 L787 470 L689 467 L605 401 L601 376 L616 346 L692 303 L707 299 L718 310 L718 368 M809 459 L812 667 L794 921 M976 579 L961 576\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "The Eiffel Tower|8", "category": "The Eiffel Tower", "index": 8, "top24": true, "confidence": 0.97, "bad_score": 0.701, "quality": 1.47, "kind": "incomplete", "p_incomplete": 0.82, "p_scribble": 0.02, "stray": 0.97, "box_area": 0.6478, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"The Eiffel Tower #8\"><path d=\"M48 943 L281 652 L376 507 L452 306 L488 157 L488 84 M976 896 L787 721 L674 572 L528 292 L528 164 L492 77 M175 921 L368 689 L467 517 L510 379 L503 263 M870 947 L856 940\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "stop sign|0", "category": "stop sign", "index": 0, "top24": true, "confidence": 0.83, "bad_score": 0.696, "quality": 1.43, "kind": "incomplete", "p_incomplete": 0.77, "p_scribble": 0.12, "stray": 0.83, "box_area": 0.39560000000000006, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"stop sign #0\"><path d=\"M537 124 L454 110 L148 95 L112 110 L75 157 L50 245 L61 292 L206 401 L450 470 L698 492 L901 496 L920 492 L963 445 L974 423 L974 295 L938 223 L734 92 L603 48 M490 514 L490 638 L505 718 L516 729 M483 550 L425 830 L417 961 L428 976 M217 343 L232 346 L246 314 L239 197 L195 143 L225 124 L305 132 L374 179 M341 379 L356 292 L359 157 M319 314 L479 325 M476 325 L457 445 L508 467 L596 397 L588 368 L552 343 L516 335 L494 350\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "stethoscope|15", "category": "stethoscope", "index": 15, "top24": true, "confidence": 0.96, "bad_score": 0.681, "quality": 1.54, "kind": "incomplete", "p_incomplete": 0.79, "p_scribble": 0.02, "stray": 0.96, "box_area": 0.26099999999999995, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"stethoscope #15\"><path d=\"M294 63 L163 66 L119 92 L112 132 L203 146 L235 164 L348 175 L359 95 L348 48 M184 179 L184 430 L217 492 L286 543 L483 645 L519 674 L541 714 L545 798 L534 845 L497 918 L454 972 L439 976 M749 234 L709 259 L701 281 L738 339 L840 368 L901 368 L912 328 L854 186 M803 408 L821 401\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "dolphin|12", "category": "dolphin", "index": 12, "top24": true, "confidence": 0.94, "bad_score": 0.674, "quality": 1.46, "kind": "incomplete", "p_incomplete": 0.74, "p_scribble": 0.02, "stray": 0.94, "box_area": 0.504, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"dolphin #12\"><path d=\"M574 386 L479 448 L410 517 L356 601 L330 696 L308 710 L243 714 L144 809 L337 823 L374 903 L385 965 L421 976 L443 929 L468 718 L487 659 L599 550 L712 499 M545 354 L537 314 L574 234 L636 161 L679 132 L763 95 L880 103 M592 146 L585 55 L679 48 L727 73\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "rhinoceros|8", "category": "rhinoceros", "index": 8, "top24": true, "confidence": 0.85, "bad_score": 0.672, "quality": 1.39, "kind": "incomplete", "p_incomplete": 0.73, "p_scribble": 0.05, "stray": 0.85, "box_area": 0.6480000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"rhinoceros #8\"><path d=\"M187 357 L231 64 L260 90 L282 138 L307 254 M607 309 L658 94 L691 119 L720 167 L746 298 L760 320 M344 214 L370 189 L446 163 L549 174 L589 211 M812 254 L881 287 L914 327 L947 408 L976 565 L961 707 L914 791 L823 872 L720 927 L625 949 L512 960 L439 949 L220 843 L161 795 L77 660 L48 558 L55 444 L77 393 L92 382 M377 605 L370 594\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "octopus|18", "category": "octopus", "index": 18, "top24": true, "confidence": 0.98, "bad_score": 0.669, "quality": 1.51, "kind": "incomplete", "p_incomplete": 0.74, "p_scribble": 0.01, "stray": 0.98, "box_area": 0.6642000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"octopus #18\"><path d=\"M514 557 L477 463 L474 310 L517 168 L587 88 L648 63 L714 48 L783 48 L820 59 L870 84 L910 124 L954 241 L958 350 L940 430 L903 496 L856 536 L787 576 L696 598 L645 590 L521 550 L510 539 M525 565 L452 572 L368 601 L230 681 L168 758 L128 943 L103 961 L66 958 L365 838 L463 772 L510 692 L525 630 L525 583 L510 550 L521 543 M667 594 L652 627 L656 699 L692 805 L754 892 L765 965 M892 976 L903 961\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "eraser|19", "category": "eraser", "index": 19, "top24": true, "confidence": 0.82, "bad_score": 0.66, "quality": 1.39, "kind": "incomplete", "p_incomplete": 0.75, "p_scribble": 0.01, "stray": 0.82, "box_area": 0.008000000000000002, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"eraser #19\"><path d=\"M412 48 L456 66 L499 106 L689 390 L827 528 L910 674 M412 92 L277 270 M328 150 L285 179 L164 295 L70 437 L106 488 L285 659 L499 932 L550 976 L612 976 L910 743 L954 729\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "traffic light|8", "category": "traffic light", "index": 8, "top24": true, "confidence": 0.94, "bad_score": 0.659, "quality": 1.57, "kind": "incomplete", "p_incomplete": 0.72, "p_scribble": 0.01, "stray": 0.94, "box_area": 0.296, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"traffic light #8\"><path d=\"M534 110 L541 242 L530 370 L541 479 L636 764 L702 870 L720 874 L749 863 L786 830 L859 753 L939 636 L976 552 L969 475 L936 399 L823 242 L782 128 L760 106 L709 88 L592 77 L494 85 M622 172 L596 216 L592 282 L611 333 L640 359 L665 362 L706 322 L746 216 L706 205 L636 223 M713 421 L698 465 L695 519 L713 563 L731 570 L768 534 L793 472 L797 428 L764 421 M793 603 L768 665 L782 731 L804 731 L863 669 L859 644 L826 614 M48 947 L59 837 L106 819 L110 541\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "jacket|15", "category": "jacket", "index": 15, "top24": true, "confidence": 0.95, "bad_score": 0.657, "quality": 1.61, "kind": "incomplete", "p_incomplete": 0.76, "p_scribble": 0.02, "stray": 0.95, "box_area": 0.22960000000000003, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"jacket #15\"><path d=\"M609 48 L621 366 L601 526 L601 630 L617 836 L636 941 L632 894 M380 87 L221 238 L135 366 L100 452 L69 615 L182 638 L194 630 L368 308 L376 312 L415 568 L396 727 L403 797 L450 941 L508 976 L535 968 M496 957 L663 949 M811 95 L861 262 L908 518 L943 941 M877 67 L955 67\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "diamond|14", "category": "diamond", "index": 14, "top24": true, "confidence": 0.92, "bad_score": 0.647, "quality": 1.77, "kind": "incomplete", "p_incomplete": 0.74, "p_scribble": 0.12, "stray": 0.92, "box_area": 0.15200000000000002, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"diamond #14\"><path d=\"M401 976 L241 565 L201 423 L194 328 L179 299 L157 179 M408 965 L696 536 L772 386 L812 328 L852 299 L885 241 L841 230 L743 241 L463 241 L383 204 L212 168 L139 168 M154 157 L223 99 L255 48 M885 201 L830 114\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "pliers|15", "category": "pliers", "index": 15, "top24": true, "confidence": 0.82, "bad_score": 0.637, "quality": 1.62, "kind": "incomplete", "p_incomplete": 0.77, "p_scribble": 0.04, "stray": 0.82, "box_area": 0.49410000000000004, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"pliers #15\"><path d=\"M103 557 L208 557 L896 230 L860 292 L714 459 L579 565 L412 645 L467 645 L550 583 L718 416 L870 179 L958 106 L976 204 L976 292 L932 401 L921 594 L896 689 L845 805 M48 557 L59 612 L110 689 L365 874 L419 892 L547 918 L812 918 L852 910 L903 867 L896 805 M295 608 L295 663 L339 689 L383 681 L401 630 L365 594\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "cello|3", "category": "cello", "index": 3, "top24": true, "confidence": 0.96, "bad_score": 0.633, "quality": 1.73, "kind": "incomplete", "p_incomplete": 0.72, "p_scribble": 0.0, "stray": 0.96, "box_area": 0.46980000000000005, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"cello #3\"><path d=\"M295 578 L328 647 L314 705 M314 705 L281 770 L270 825 L270 876 L314 938 L343 956 L459 974 L536 971 L576 949 L616 869 L630 796 L612 756 L550 712 L539 690 L525 567 L554 490 L554 450 L517 403 L496 388 L390 370 L343 345 L135 50 L73 61 L48 93 L52 112 M48 115 L157 221 L204 330 L270 425 L299 534 L266 570 M830 479 L841 530 L896 643 M798 465 L881 472 L925 523 L972 607 L976 621 L958 639 L885 658\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "bottlecap|4", "category": "bottlecap", "index": 4, "top24": true, "confidence": 0.78, "bad_score": 0.631, "quality": 1.68, "kind": "incomplete", "p_incomplete": 0.73, "p_scribble": 0.12, "stray": 0.78, "box_area": 0.2923, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"bottlecap #4\"><path d=\"M612 92 L510 92 L376 143 L204 179 L143 208 L92 252 L92 299 L128 361 L201 426 L285 481 L332 496 L852 496 L896 470 L940 372 L932 288 L867 157 L845 121 L801 92 L652 48 L598 48 M92 252 L84 659 L128 874 L135 969 M925 426 L910 547 L910 925 L841 910 L805 918 L794 961 L761 976 L714 940 L678 925 L656 969\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "bowtie|16", "category": "bowtie", "index": 16, "top24": true, "confidence": 0.82, "bad_score": 0.631, "quality": 1.7, "kind": "incomplete", "p_incomplete": 0.82, "p_scribble": 0.01, "stray": 0.82, "box_area": 0.022399999999999986, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"bowtie #16\"><path d=\"M787 195 L718 239 L619 363 L572 428 L539 501 L539 530 L656 574 L743 574 L834 603 L925 603 L965 563 L976 512 L969 483 L936 457 L827 326 L809 261 L809 115 M630 254 L448 195 L394 159 L230 119 L63 108 L48 144 L59 221 L179 559 L208 701 L226 738 L226 807 L194 916 L241 909 L354 818 L568 705 L612 628 L630 614\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "couch|3", "category": "couch", "index": 3, "top24": true, "confidence": 0.94, "bad_score": 0.615, "quality": 1.86, "kind": "incomplete", "p_incomplete": 0.79, "p_scribble": 0.0, "stray": 0.94, "box_area": 0.7055, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"couch #3\"><path d=\"M55 952 L59 672 L70 650 L132 621 L670 599 L918 614 L940 636 L961 676 L961 756 L976 810 L972 890 L947 905 L143 916 L48 934 M77 628 L77 356 L117 330 L179 330 L219 374 L219 414 L248 494 L248 632 M146 345 L146 217 L172 126 L230 112 L252 93 L292 90 L354 72 L718 72 L823 97 L885 134 L943 188 L961 228 L961 345 M801 592 L801 508\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "trumpet|22", "category": "trumpet", "index": 22, "top24": true, "confidence": 0.7, "bad_score": 0.614, "quality": 1.5, "kind": "incomplete", "p_incomplete": 0.7, "p_scribble": 0.04, "stray": 0.69, "box_area": 0.0638, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"trumpet #22\"><path d=\"M765 163 L765 297 L732 410 L718 527 L718 818 L743 898 L761 909 L841 909 L903 872 L943 814 L976 658 L976 399 L965 359 L961 246 L816 137 L761 115 L750 144 M710 432 L328 436 M692 596 L48 610 M379 432 L204 432 L106 446 M463 421 L452 315 M386 297 L547 312 M226 399 L230 341 L263 261 M204 243 L328 265\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "screwdriver|13", "category": "screwdriver", "index": 13, "top24": true, "confidence": 0.82, "bad_score": 0.613, "quality": 1.66, "kind": "incomplete", "p_incomplete": 0.73, "p_scribble": 0.01, "stray": 0.82, "box_area": 0.6970000000000002, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"screwdriver #13\"><path d=\"M359 601 L341 634 L159 805 L104 809 L57 830 L53 870 L64 892 L163 976 L254 860 L257 816 L490 638 M414 572 L439 594 L487 670 M388 572 L392 481 L410 459 L796 157 L971 48 M512 696 L567 638 L709 539\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "bottlecap|12", "category": "bottlecap", "index": 12, "top24": true, "confidence": 0.84, "bad_score": 0.61, "quality": 1.78, "kind": "incomplete", "p_incomplete": 0.72, "p_scribble": 0.07, "stray": 0.84, "box_area": 0.037500000000000006, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"bottlecap #12\"><path d=\"M290 146 L239 135 L192 146 L108 241 L86 288 L75 328 L75 521 L141 674 L421 772 L527 772 L850 707 L905 663 L949 598 L949 372 L938 317 L861 230 L789 103 L745 70 L530 48 L388 70 L345 92 L345 103 M86 576 L86 714 L130 801 L174 783 L217 805 L261 805 L290 845 L337 838 L377 856 L421 834 L454 878 L497 856 L552 976 L585 921 L709 816 L843 805\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "bottlecap|9", "category": "bottlecap", "index": 9, "top24": true, "confidence": 0.81, "bad_score": 0.609, "quality": 1.68, "kind": "incomplete", "p_incomplete": 0.71, "p_scribble": 0.04, "stray": 0.81, "box_area": 0.5865000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"bottlecap #9\"><path d=\"M277 261 L219 254 L157 265 L77 341 L66 443 L114 541 L190 628 L335 741 L423 767 L608 781 L783 781 L936 643 L954 610 L976 476 L947 414 L750 283 L579 203 L368 159 L245 119 L204 119 L135 148 L70 203 L48 232 L48 254 M976 599 L976 705 M976 723 L936 789 L841 840 L725 887 L507 905 L383 836 L208 759 L175 727 L117 636 L103 548 L103 399\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "castle|1", "category": "castle", "index": 1, "top24": true, "confidence": 0.9, "bad_score": 0.608, "quality": 1.8, "kind": "incomplete", "p_incomplete": 0.75, "p_scribble": 0.01, "stray": 0.9, "box_area": 0.6468, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"castle #1\"><path d=\"M86 972 L141 739 L195 259 L283 234 L294 317 L315 339 L359 339 L396 317 L436 234 L497 212 L519 230 L556 328 L603 335 L636 321 M654 310 L672 263 M665 310 L683 248 L730 204 L756 204 L774 223 L763 295 L781 314 L825 314 L887 219 L909 226 L923 245 L938 295 L938 397 L898 976 M734 186 L759 121 L767 48\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "underwear|3", "category": "underwear", "index": 3, "top24": true, "confidence": 0.79, "bad_score": 0.607, "quality": 1.71, "kind": "incomplete", "p_incomplete": 0.77, "p_scribble": 0.01, "stray": 0.79, "box_area": 0.6545000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"underwear #3\"><path d=\"M48 212 L607 117 L976 85 L958 136 L852 304 L834 359 L819 486 L830 563 M59 220 L114 278 L264 497 L318 603 L348 702 L556 735 L665 815 L698 826 M881 578 L786 640 L702 742 L633 866 L614 939\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "diving board|17", "category": "diving board", "index": 17, "top24": true, "confidence": 0.84, "bad_score": 0.605, "quality": 1.75, "kind": "incomplete", "p_incomplete": 0.74, "p_scribble": 0.01, "stray": 0.84, "box_area": 0.061599999999999995, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"diving board #17\"><path d=\"M81 376 L81 976 M350 390 L325 539 L325 972 M339 390 L485 390 L561 405 L816 405 L860 401 L892 376 M943 99 L925 121 L907 183 L892 270 L892 390 M929 66 L845 48 L390 52\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "jacket|2", "category": "jacket", "index": 2, "top24": true, "confidence": 0.9, "bad_score": 0.603, "quality": 1.75, "kind": "incomplete", "p_incomplete": 0.7, "p_scribble": 0.0, "stray": 0.9, "box_area": 0.34030000000000005, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"jacket #2\"><path d=\"M88 77 L179 194 L215 314 L219 470 L179 638 M117 48 L456 55 L503 175 L536 394 L554 969 L528 976 L467 969 L168 878 L146 841 L143 794 L175 579 M561 907 L634 907 M652 972 L663 605 L623 295 L612 70 L630 59 L918 66 L914 106 L874 168 L856 230 L841 401 L860 463 L918 550 L936 834 L918 856 L718 925\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "pliers|6", "category": "pliers", "index": 6, "top24": true, "confidence": 0.79, "bad_score": 0.603, "quality": 1.79, "kind": "incomplete", "p_incomplete": 0.72, "p_scribble": 0.0, "stray": 0.79, "box_area": 0.41000000000000003, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"pliers #6\"><path d=\"M84 135 L48 310 L92 372 L143 419 L197 423 L314 350 L332 321 L350 237 L343 204 L299 179 L285 226 L226 245 L183 245 L150 143 L92 106 L66 106 M652 426 L561 306 L648 77 L739 103 L696 405 M736 277 L739 226 L758 186 L849 106 L889 204 L896 285 L838 361 L769 397 L696 419 M652 412 L630 557 L419 794 L368 929 L423 947 L648 798 L681 914 L732 932 L820 907 L841 867 L794 721 L732 619 L725 510 L703 445\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "watermelon|23", "category": "watermelon", "index": 23, "top24": true, "confidence": 0.81, "bad_score": 0.603, "quality": 1.73, "kind": "incomplete", "p_incomplete": 0.81, "p_scribble": 0.01, "stray": 0.73, "box_area": 0.6300000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"watermelon #23\"><path d=\"M135 443 L168 352 L226 265 L314 188 L390 141 M463 115 L565 97 L667 104 M696 115 L896 246 L943 301 L972 392 L976 523 L936 632 L849 759 L779 807 L528 916 L350 927 L52 654 L48 527 L66 465 M743 181 L790 210 L830 275 L881 476 L885 618 L841 767 M681 137 L696 439 L732 672 L732 785 M587 119 L565 243 L557 792 M485 137 L419 261\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "smiley face|20", "category": "smiley face", "index": 20, "top24": true, "confidence": 0.89, "bad_score": 0.602, "quality": 1.86, "kind": "incomplete", "p_incomplete": 0.78, "p_scribble": 0.0, "stray": 0.89, "box_area": 0.34320000000000006, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"smiley face #20\"><path d=\"M404 279 L327 272 L290 283 L272 308 L242 393 L195 477 L48 708 L48 778 L202 873 L279 895 L481 892 L653 851 L723 822 L789 778 L837 727 L892 661 L925 606 L958 532 L972 462 L976 338 L965 283 L939 242 L870 180 L796 154 L635 132 M628 129 L481 140 L407 169 M873 404 L862 404 M316 415 L360 418 M341 591 L360 646 L400 686 L470 701 L573 701 L734 679 L837 650 L862 628 L903 532\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "The Eiffel Tower|0", "category": "The Eiffel Tower", "index": 0, "top24": true, "confidence": 0.7, "bad_score": 0.598, "quality": 1.55, "kind": "incomplete", "p_incomplete": 0.7, "p_scribble": 0.02, "stray": 0.7, "box_area": 0.6474000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"The Eiffel Tower #0\"><path d=\"M79 976 L108 903 L159 834 L195 809 L232 732 L385 507 L483 212 L497 143 L534 175 L679 470 L781 638 L821 761 L945 961 M312 612 L370 841 L385 907 L385 918 L374 918 M741 612 L741 692 L716 812 L672 892 L647 914 L632 907 M501 132 L490 48\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "door|8", "category": "door", "index": 8, "top24": true, "confidence": 0.82, "bad_score": 0.594, "quality": 1.79, "kind": "incomplete", "p_incomplete": 0.76, "p_scribble": 0.0, "stray": 0.82, "box_area": 0.4899000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"door #8\"><path d=\"M48 136 L52 373 L125 837 M154 114 L304 128 L874 128 L888 172 L921 629 L976 910 M782 552 L775 552 L771 574 L793 578 L801 563 L764 581\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "spreadsheet|5", "category": "spreadsheet", "index": 5, "top24": true, "confidence": 0.87, "bad_score": 0.588, "quality": 1.87, "kind": "incomplete", "p_incomplete": 0.74, "p_scribble": 0.01, "stray": 0.87, "box_area": 0.7743, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"spreadsheet #5\"><path d=\"M48 188 L48 210 M52 403 L55 472 L77 574 L66 774 L88 934 L77 967 L66 974 M48 115 L343 101 L761 134 L903 115 L932 126 M958 268 L951 297 M958 472 L958 501 M965 763 L965 912 M976 956 L929 927 L801 898 L492 890 L63 920 M59 275 L434 239 L943 239 M274 50 L281 326 L321 734 L310 850\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "light bulb|21", "category": "light bulb", "index": 21, "top24": true, "confidence": 0.89, "bad_score": 0.586, "quality": 1.83, "kind": "incomplete", "p_incomplete": 0.7, "p_scribble": 0.01, "stray": 0.89, "box_area": 0.2193, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"light bulb #21\"><path d=\"M361 665 L270 679 L128 679 L106 643 L103 603 L52 534 L48 425 L73 257 L84 221 L124 163 L161 141 L335 134 L441 166 L481 199 L521 392 L517 497 L467 647 L405 668 L339 672 M365 774 L437 890 M437 723 L547 727 L721 781 M652 559 L750 545 L918 545 L976 530\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "stethoscope|16", "category": "stethoscope", "index": 16, "top24": true, "confidence": 0.84, "bad_score": 0.586, "quality": 1.77, "kind": "incomplete", "p_incomplete": 0.7, "p_scribble": 0.01, "stray": 0.84, "box_area": 0.45539999999999997, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"stethoscope #16\"><path d=\"M456 73 L445 161 L456 230 L503 277 L576 292 L583 310 L587 492 L616 696 L645 732 L659 699 L689 525 L689 288 L823 277 L896 241 L892 172 L820 84 M801 59 L801 70 L820 52 L805 48 M405 73 L456 81 L481 59 L448 70 M627 736 L623 765 L568 856 L499 940 L386 976 L295 972 L241 943 L150 805 L128 725 L128 605\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "soccer ball|15", "category": "soccer ball", "index": 15, "top24": true, "confidence": 0.9, "bad_score": 0.585, "quality": 1.92, "kind": "incomplete", "p_incomplete": 0.75, "p_scribble": 0.0, "stray": 0.9, "box_area": 0.7221000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"soccer ball #15\"><path d=\"M190 909 L150 898 L106 861 L63 792 L52 723 L48 603 L66 490 L132 319 L201 210 L314 115 L390 79 L467 57 L619 53 L718 83 L823 152 L903 250 L951 337 L976 505 L961 625 L914 734 L830 836 L754 890 L594 960 L467 971 L379 956 L266 901 L204 854 M230 239 L383 305 L430 228 L507 83 M456 243 L634 308 L703 312 L747 115 L750 101 L739 123 M383 283 L354 512 L390 530 L496 537 L576 559 L587 516 L656 370 L663 308 L652 315 M390 527 L252 738 L314 770 L496 789 L554 512 M317 672 L252 676 L157 658 L73 625 L146 494 L197 254\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "marker|12", "category": "marker", "index": 12, "top24": true, "confidence": 0.87, "bad_score": 0.582, "quality": 1.83, "kind": "incomplete", "p_incomplete": 0.71, "p_scribble": 0.0, "stray": 0.87, "box_area": 0.01870000000000002, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"marker #12\"><path d=\"M290 587 L126 961 L148 976 L192 972 L239 947 L286 870 L559 543 L796 201 M275 587 L479 99 L516 48 L872 95 L898 121 M177 918 L228 918 L210 925\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "octagon|20", "category": "octagon", "index": 20, "top24": true, "confidence": 0.79, "bad_score": 0.58, "quality": 1.91, "kind": "incomplete", "p_incomplete": 0.78, "p_scribble": 0.01, "stray": 0.79, "box_area": 0.4087, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"octagon #20\"><path d=\"M248 110 L416 88 L667 84 L696 117 L805 285 L881 379 L718 703 M718 703 L219 714 L204 699 L103 488 L230 314 L335 88 M325 92 L245 135 L194 190 L114 332 L48 543 L48 583 L81 627 L212 732 M219 736 L474 874 M492 881 L652 932 L787 940 L874 892 L918 849 L961 776 L976 703\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "octagon|15", "category": "octagon", "index": 15, "top24": true, "confidence": 0.83, "bad_score": 0.572, "quality": 1.88, "kind": "incomplete", "p_incomplete": 0.73, "p_scribble": 0.0, "stray": 0.83, "box_area": 0.5780000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"octagon #15\"><path d=\"M721 88 L689 70 L514 77 L328 48 L143 303 L114 368 M721 88 L765 124 L787 157 L874 434 L910 601 L910 718 L896 732 M135 361 L150 430 L150 576 M128 587 L212 776 L306 921 M910 714 L889 747 L790 845 L703 976 M681 969 L648 961\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "wheel|18", "category": "wheel", "index": 18, "top24": true, "confidence": 0.91, "bad_score": 0.569, "quality": 1.96, "kind": "incomplete", "p_incomplete": 0.7, "p_scribble": 0.01, "stray": 0.91, "box_area": 0.6776, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"wheel #18\"><path d=\"M634 75 L459 53 L372 86 L277 152 L190 246 L114 359 L66 468 L48 563 L52 658 L92 752 L157 836 L241 901 L350 949 L470 971 L590 967 L699 952 L798 909 L881 840 L932 759 L965 643 L976 523 L969 417 L929 334 L863 257 L787 203 L699 163 L536 130 L379 123 L368 148 L405 181 M721 330 L645 279 L499 272 L419 297 L343 337 L277 388 L197 487 L186 588 L212 636 L263 683 L328 719 L485 741 L634 734 L754 668 L790 625 L812 574 L816 450 L674 312 L616 297 L496 290 L456 294 L426 312 M492 301 L474 392 L477 483 L488 632 L499 668 L514 672 M485 556 L590 479 L794 377 M452 548 L150 436\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "mosquito|20", "category": "mosquito", "index": 20, "top24": true, "confidence": 0.75, "bad_score": 0.568, "quality": 1.75, "kind": "incomplete", "p_incomplete": 0.75, "p_scribble": 0.04, "stray": 0.61, "box_area": 0.45360000000000006, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"mosquito #20\"><path d=\"M361 467 L335 474 L325 488 L325 521 L357 557 L423 568 L430 554 L423 481 L390 474 M416 539 L445 594 L503 645 L670 707 L779 729 L820 725 L852 699 L856 656 L801 619 L732 605 L521 525 L408 517 M565 557 L601 485 L634 346 L663 270 L736 164 L823 92 L896 157 L965 263 L976 346 L940 394 L823 474 L572 536 M528 616 L346 667 L248 714 L208 747 L154 830 L132 874 L132 900 L143 910 L241 932 L332 929 L397 907 L383 881 L434 849 L467 761 L492 627 L492 557 M299 492 L168 463 L103 481 L52 576 L48 667 L55 667 M303 485 L317 492\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "shorts|12", "category": "shorts", "index": 12, "top24": true, "confidence": 0.72, "bad_score": 0.568, "quality": 1.63, "kind": "incomplete", "p_incomplete": 0.72, "p_scribble": 0.0, "stray": 0.6, "box_area": 0.1176, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"shorts #12\"><path d=\"M130 496 L119 525 L119 707 L134 867 L148 943 L163 961 M174 568 L385 565 L377 587 L377 736 L428 936 L406 951 L323 951 L181 976 M428 587 L810 539 L901 867 L905 925 L880 936 L614 929 L537 914 L512 896 L512 772 L479 503 M181 568 L166 539 L163 456 L166 59 L199 48 L377 48 L425 77\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "pizza|14", "category": "pizza", "index": 14, "top24": true, "confidence": 0.82, "bad_score": 0.56, "quality": 2.0, "kind": "incomplete", "p_incomplete": 0.82, "p_scribble": 0.0, "stray": 0.74, "box_area": 0.6794, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"pizza #14\"><path d=\"M256 317 L234 313 L201 324 L136 382 L95 437 L48 598 L59 686 L139 791 L249 879 L315 905 L523 945 L629 941 L717 905 L903 788 L943 744 L976 664 L972 543 L899 379 L837 298 L760 236 L625 156 L446 79 L344 79 L278 108 L216 174 L205 233 M406 90 L454 539 L472 649 L519 795 L523 879 M242 189 L443 419 L837 934 M300 846 L380 729 L592 503 L651 419 L706 309 L775 229 M88 543 L497 550 L739 572 L914 558 M903 547 L929 536 M793 441 L797 485 L819 492 L830 488 L863 426 L855 415 L830 415\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "rhinoceros|19", "category": "rhinoceros", "index": 19, "top24": true, "confidence": 0.75, "bad_score": 0.555, "quality": 1.86, "kind": "incomplete", "p_incomplete": 0.75, "p_scribble": 0.0, "stray": 0.7, "box_area": 0.39480000000000004, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"rhinoceros #19\"><path d=\"M204 259 L223 241 L321 226 L405 230 L470 259 L510 295 L547 357 L550 492 L568 554 L648 572 L798 350 L925 135 L947 77 L947 208 L972 314 L976 434 L947 550 L900 638 M932 656 L954 729 L951 787 L936 834 L874 896 L805 936 L594 947 L281 940 L157 896 L135 874 L124 838 M445 507 L441 445 L463 441 L456 463 L419 474 L412 437 L441 434 L448 448 L437 459 L423 459 L423 430 L448 434 L452 474 L430 470 L434 448 M197 230 L168 161 L146 139 L95 135 L59 154 L48 168 L52 201 L88 288 L106 306\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "clock|21", "category": "clock", "index": 21, "top24": true, "confidence": 0.82, "bad_score": 0.55, "quality": 1.96, "kind": "incomplete", "p_incomplete": 0.71, "p_scribble": 0.0, "stray": 0.82, "box_area": 0.7052000000000002, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"clock #21\"><path d=\"M594 48 L499 63 L383 117 L299 164 L219 234 L150 335 L103 448 L88 532 L81 648 L114 779 L146 834 L234 918 L288 947 L354 969 L474 976 L539 965 L667 910 L827 772 L900 663 L932 543 L943 456 L932 386 L903 317 L838 223 L681 117 L612 99 L517 103 L452 150 M463 594 L474 579 L456 590 L437 568 L445 543 L488 525 L496 550 L477 587 L448 590 L437 572 L437 554 L477 532 L496 547 L485 583 L467 579 L470 557 L667 372 L703 325 L696 306 L638 303 L685 314 L718 350 L696 430 M437 608 L386 590 L285 499 L175 434 L190 507 L179 474\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "banana|4", "category": "banana", "index": 4, "top24": true, "confidence": 0.77, "bad_score": 0.547, "quality": 1.87, "kind": "incomplete", "p_incomplete": 0.77, "p_scribble": 0.0, "stray": 0.64, "box_area": 0.6966, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"banana #4\"><path d=\"M548 146 L567 146 L574 186 L563 434 L548 488 L490 601 L414 699 L370 739 L195 870 L64 940 L115 961 L195 976 L366 972 L454 947 L599 889 L832 707 M941 550 L960 401 L952 277 L931 219 L858 139 L818 106 L727 63 L596 48 L527 88 L468 146\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "cup|19", "category": "cup", "index": 19, "top24": true, "confidence": 0.77, "bad_score": 0.547, "quality": 1.92, "kind": "incomplete", "p_incomplete": 0.71, "p_scribble": 0.0, "stray": 0.77, "box_area": 0.6972000000000002, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"cup #19\"><path d=\"M59 154 L59 354 L88 496 L99 685 L114 750 L175 860 L230 903 L310 943 L750 976 L940 976 L965 947 L943 124 M932 124 L648 168 L230 157 L172 146 L143 132 L103 132 M103 124 L248 66 L441 48\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "chandelier|9", "category": "chandelier", "index": 9, "top24": true, "confidence": 0.7, "bad_score": 0.546, "quality": 1.82, "kind": "incomplete", "p_incomplete": 0.7, "p_scribble": 0.0, "stray": 0.7, "box_area": 0.6396000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"chandelier #9\"><path d=\"M450 70 L450 201 L472 372 M625 48 L621 343 L636 394 M472 365 L352 390 L134 394 L83 383 L75 390 L93 488 L134 590 L225 663 L334 710 M650 394 L890 397 L949 452 L941 499 L905 554 L803 645 L745 670 L730 689 M225 689 L243 892 L268 907 L363 907 L363 765 L326 663 M305 914 L312 965 L326 972 L330 900 M548 689 L483 703 L487 972 L585 976\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "vase|1", "category": "vase", "index": 1, "top24": true, "confidence": 0.76, "bad_score": 0.542, "quality": 1.92, "kind": "incomplete", "p_incomplete": 0.76, "p_scribble": 0.0, "stray": 0.67, "box_area": 0.6059, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"vase #1\"><path d=\"M168 75 L317 101 L492 144 L860 152 L932 141 M761 152 L721 192 L685 257 L681 348 L699 396 L729 432 L812 487 M343 112 L401 214 L401 356 L390 385 L350 446 L186 476 L81 523 L48 621 L55 767 L73 821 L157 894 L226 931 L281 941 L503 949 L787 916 L943 858 L976 825 L976 792 L867 679 L852 632\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "clock|20", "category": "clock", "index": 20, "top24": true, "confidence": 0.77, "bad_score": 0.535, "quality": 1.98, "kind": "incomplete", "p_incomplete": 0.77, "p_scribble": 0.0, "stray": 0.67, "box_area": 0.7128, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"clock #20\"><path d=\"M779 137 L772 112 L703 72 L623 53 L521 61 L412 108 L292 199 L230 261 L172 334 L81 505 L59 588 L48 741 L70 810 L106 869 L226 949 L295 967 L452 971 L612 920 L754 829 L812 770 L903 625 L958 501 L972 432 L976 330 L969 290 L918 235 L841 199 L590 141 M550 494 L510 534 L474 552 L459 548 L459 523 L467 487 L510 446 L525 446 L536 461 L536 490 L514 537 L496 548 L485 501 L510 472 L525 476 L525 541 L525 501 L543 465 L572 436 L572 468 L543 527 L528 534 L514 465 L521 345 L561 134 M517 505 L521 537 L554 592 L707 759 M499 530 L361 537 L263 563\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "light bulb|6", "category": "light bulb", "index": 6, "top24": true, "confidence": 0.75, "bad_score": 0.535, "quality": 1.89, "kind": "incomplete", "p_incomplete": 0.75, "p_scribble": 0.01, "stray": 0.61, "box_area": 0.40800000000000003, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"light bulb #6\"><path d=\"M505 252 L403 226 L279 234 L184 281 L152 306 L130 354 L141 525 L199 623 L275 681 L388 678 L406 699 L396 816 L370 936 L374 976 M705 448 L821 277 L869 150 M749 401 L712 445 L599 532 L599 710 M894 197 L858 135 L796 88 L676 55 L596 48 L323 92 L195 150 L177 164 L184 175\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "saw|22", "category": "saw", "index": 22, "top24": true, "confidence": 0.73, "bad_score": 0.523, "quality": 1.91, "kind": "incomplete", "p_incomplete": 0.73, "p_scribble": 0.01, "stray": 0.6, "box_area": 0.5135000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"saw #22\"><path d=\"M827 103 L816 172 L750 241 L587 368 L397 470 L201 601 L135 656 L48 758 L77 758 L172 721 L536 550 L641 467 L754 303 L809 248 L910 179 L900 175 M903 157 L932 157 L958 190 L972 237 L976 303 L940 339 L900 354 L849 339 L845 357 L889 470 L900 532 L892 550 L852 550 L750 514 L765 667 L714 732 L645 754 L579 750 L496 685 L499 841 L477 856 L401 856 L325 830 L317 852 L332 914 L310 921 L252 918 L164 881 L139 856 L132 787 L84 747\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "garden|20", "category": "garden", "index": 20, "top24": true, "confidence": 0.86, "bad_score": 0.425, "quality": 1.12, "kind": "scribble", "p_incomplete": 0.06, "p_scribble": 0.86, "stray": 0.74, "box_area": 0.19920000000000002, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"garden #20\"><path d=\"M84 352 L106 537 L95 341 L146 425 L186 410 L197 359 L295 534 L299 483 M317 319 L379 621 L346 446 L350 348 L397 359 L434 385 L496 497 L528 559 L514 552 M343 527 L539 443 M572 308 L648 519 L619 370 L627 334 L659 348 L656 366 L605 406 L612 410 L838 461 M863 272 L838 268 L801 305 L794 334 L943 399 L972 417 L976 436 L972 446 L845 446 M743 177 L783 228 L809 123 M48 778 L870 614 L958 578 L656 628 L543 661 L521 679 L525 694 L616 712 L816 727 L437 741 L274 767 L405 792 L896 796 L485 803 L870 807 L707 847 L841 880 L747 901\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "animal migration|2", "category": "animal migration", "index": 2, "top24": true, "confidence": 0.71, "bad_score": 0.398, "quality": 1.09, "kind": "scribble", "p_incomplete": 0.19, "p_scribble": 0.71, "stray": 0.61, "box_area": 0.273, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"animal migration #2\"><path d=\"M66 382 L66 346 L114 295 L147 287 L201 295 L344 240 L479 236 M676 214 L709 167 L760 148 L804 116 L976 90 M48 686 L48 616 L77 561 L128 539 L165 503 L373 397 M698 543 L687 448 L706 415 L753 419 L826 342 L969 291 M103 934 L110 817 L128 781 L187 766 L238 693 L340 623 M636 886 L640 751 L669 733\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "tornado|4", "category": "tornado", "index": 4, "top24": true, "confidence": 0.72, "bad_score": 0.349, "quality": 1.24, "kind": "scribble", "p_incomplete": 0.14, "p_scribble": 0.72, "stray": 0.44, "box_area": 0.629, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"tornado #4\"><path d=\"M377 124 L323 117 L246 124 L214 146 L155 230 L155 295 L174 350 L250 426 L385 445 L465 426 L512 386 L523 343 L487 248 L450 226 L381 241 L297 314 L272 412 L283 459 L301 492 L410 568 L468 583 L556 572 L563 528 L512 492 L399 477 L312 492 L235 532 L152 627 L119 681 L112 710 L123 765 L170 845 L243 881 L323 900 L406 896 L472 863 L516 798 L476 703 L381 714 L250 790 L177 892 L188 940 L286 976 L508 972 L596 961 L759 907 M785 645 L698 670 L581 765 L567 801 L581 834 L730 823 L832 769 L905 659 L912 543 L843 459 L749 441 L628 488 L585 543 L592 623 L650 699 L687 710 L741 710 L825 659 L872 601 L898 525 L890 452 L858 379 L778 310 L745 299 L690 317 L658 354 L658 383 L668 405 L679 401 L738 361 L763 263 L752 201 L723 146 L607 73 L588 88 L581 117 L599 183 L643 234 L687 226 L719 186 L712 88 L665 52 L618 48\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "ocean|3", "category": "ocean", "index": 3, "top24": true, "confidence": 0.72, "bad_score": 0.319, "quality": 1.16, "kind": "scribble", "p_incomplete": 0.15, "p_scribble": 0.72, "stray": 0.28, "box_area": 0.9119999999999999, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"ocean #3\"><path d=\"M219 317 L252 270 L295 248 L481 274 L503 241 L536 121 L572 81 L630 48 L645 55 L674 164 L696 321 L754 241 L816 186 L849 186 L896 321 M110 401 L135 401 L157 372 L201 354 L459 379 L525 339 L598 332 L790 376 L867 379 L903 357 L914 339 M507 390 L426 474 L325 554 L303 587 L485 641 L503 659 L510 696 L496 750 L376 896 L339 976\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "hexagon|72", "category": "hexagon", "index": 72, "top24": false, "confidence": 0.87, "bad_score": 0.876, "quality": 0.55, "kind": "incomplete", "p_incomplete": 0.78, "p_scribble": 0.2, "stray": 0.87, "box_area": 0.011000000000000005, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"hexagon #72\"><path d=\"M527 48 L505 106 L436 106 L399 59 L446 168 L319 281 M330 303 L330 354 L272 397 L319 354 L290 426 L319 507 L290 710 L359 761 L290 714 M348 750 L487 889 L545 976 M585 976 L643 947 L752 929\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "paper clip|38", "category": "paper clip", "index": 38, "top24": false, "confidence": 0.96, "bad_score": 0.782, "quality": 1.0, "kind": "incomplete", "p_incomplete": 0.74, "p_scribble": 0.05, "stray": 0.96, "box_area": 0.09310000000000002, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"paper clip #38\"><path d=\"M139 476 L146 581 L164 639 L186 650 L208 650 L237 625 L245 607 L204 399 L168 308 L124 279 L99 283 L81 301 L52 414 L48 501 L114 803 L135 850 L212 847 L226 843 L226 829 M583 618 L612 701 L652 741 L725 763 L820 752 L889 727 L932 687 L965 636 L976 534 M638 174 L645 225\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "octagon|45", "category": "octagon", "index": 45, "top24": false, "confidence": 0.75, "bad_score": 0.749, "quality": 0.89, "kind": "incomplete", "p_incomplete": 0.75, "p_scribble": 0.07, "stray": 0.64, "box_area": 0.04300000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"octagon #45\"><path d=\"M323 70 L628 92 L676 103 M297 972 L654 961 L792 816 L923 703 M101 703 L119 703 L312 976 M356 48 L272 81 L228 121\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "fork|64", "category": "fork", "index": 64, "top24": false, "confidence": 0.95, "bad_score": 0.732, "quality": 1.37, "kind": "incomplete", "p_incomplete": 0.84, "p_scribble": 0.03, "stray": 0.95, "box_area": 0.12980000000000003, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"fork #64\"><path d=\"M66 186 L48 259 L48 376 L59 408 L106 510 L175 547 L212 547 L263 528 L310 481 L335 394 L335 194 M183 550 L179 838 M841 634 L732 594 L638 590 L612 605 L587 663 L587 703 L616 736 L685 743 L714 732 L816 670 L830 623 M969 801 L976 769 L972 721 L943 678 L896 627\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "drill|31", "category": "drill", "index": 31, "top24": false, "confidence": 0.83, "bad_score": 0.712, "quality": 1.37, "kind": "incomplete", "p_incomplete": 0.83, "p_scribble": 0.09, "stray": 0.82, "box_area": 0.66, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"drill #31\"><path d=\"M130 48 L246 103 L450 48 L756 52 L850 88 L883 110 M883 139 L894 194 L894 419 L890 456 L858 525 L799 605 L712 805 L610 892 L563 914 L476 976 L417 867 L308 601 L257 401 L239 285\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "penguin|49", "category": "penguin", "index": 49, "top24": false, "confidence": 0.97, "bad_score": 0.712, "quality": 1.3, "kind": "incomplete", "p_incomplete": 0.7, "p_scribble": 0.08, "stray": 0.97, "box_area": 0.5780000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"penguin #49\"><path d=\"M441 212 L346 401 L332 456 L321 601 L332 907 L339 936 L386 947 L408 976 M685 219 L798 339 L834 434 L801 587 L758 707 L743 809 L590 947 L383 969 L241 929 L215 910 L234 892 M430 226 L456 237 L525 143 L521 121 L481 70 M670 223 L725 70 L707 52 M496 52 L627 48 L750 66 M907 492 L961 678 L947 761 M237 514 L212 532 L63 754\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "saxophone|45", "category": "saxophone", "index": 45, "top24": false, "confidence": 0.84, "bad_score": 0.711, "quality": 1.3, "kind": "incomplete", "p_incomplete": 0.84, "p_scribble": 0.04, "stray": 0.8, "box_area": 0.378, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"saxophone #45\"><path d=\"M619 279 L627 239 L645 210 L718 144 L976 134 M969 155 L761 228 L707 297 L667 414 L667 621 L652 683 L619 759 L547 840 L434 890 L317 890 L164 756 L110 738 L48 741 M608 254 L547 479 L485 552 L430 585 L372 599 L321 574 L288 545\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "hockey stick|48", "category": "hockey stick", "index": 48, "top24": false, "confidence": 0.91, "bad_score": 0.706, "quality": 1.39, "kind": "incomplete", "p_incomplete": 0.79, "p_scribble": 0.02, "stray": 0.91, "box_area": 0.13120000000000004, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"hockey stick #48\"><path d=\"M68 66 L72 186 L148 568 L210 947 L225 976 M134 81 L137 295 L148 405 L283 958 L225 969 M821 70 L803 95 L749 361 L705 805 L661 972 M894 48 L941 48 L956 73 L952 172\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "pliers|43", "category": "pliers", "index": 43, "top24": false, "confidence": 0.91, "bad_score": 0.693, "quality": 1.33, "kind": "incomplete", "p_incomplete": 0.73, "p_scribble": 0.04, "stray": 0.91, "box_area": 0.5832, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"pliers #43\"><path d=\"M84 164 L226 386 L401 590 L532 812 L561 881 L612 714 L656 645 L798 314 L914 84 M976 84 L976 154 L914 390 L838 612 L779 925 M48 161 L114 346 L150 579 L285 940 M448 204 L474 197 L568 204 M470 361 L536 383\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "feather|47", "category": "feather", "index": 47, "top24": false, "confidence": 0.74, "bad_score": 0.689, "quality": 1.31, "kind": "incomplete", "p_incomplete": 0.74, "p_scribble": 0.13, "stray": 0.73, "box_area": 0.7128000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"feather #47\"><path d=\"M61 976 L108 816 L112 718 M130 783 L130 747 L170 619 L225 499 L243 470 L290 434 M141 678 L148 634 L174 565 L279 405 L406 285 M334 426 L370 361 L461 259 L516 215 L618 164 M519 288 L599 212 L840 48 M858 84 L912 84 L941 114 L960 164 L963 241\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "trumpet|27", "category": "trumpet", "index": 27, "top24": false, "confidence": 0.89, "bad_score": 0.674, "quality": 1.51, "kind": "incomplete", "p_incomplete": 0.75, "p_scribble": 0.07, "stray": 0.89, "box_area": 0.5124000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"trumpet #27\"><path d=\"M172 221 L194 417 L186 683 L154 792 L132 829 L117 843 L99 840 L63 752 L48 399 L55 366 L157 206 L175 195 L197 199 M186 574 L416 578 L627 567 L703 581 L976 578 M161 334 L601 366 L678 359 M685 348 L685 181 M747 359 L743 323\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "pineapple|37", "category": "pineapple", "index": 37, "top24": false, "confidence": 0.91, "bad_score": 0.669, "quality": 1.57, "kind": "incomplete", "p_incomplete": 0.7, "p_scribble": 0.01, "stray": 0.91, "box_area": 0.26180000000000003, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"pineapple #37\"><path d=\"M208 932 L114 823 L84 765 L52 612 L48 496 L59 463 L84 441 L259 416 L376 452 L419 477 L441 507 L456 550 L452 634 L426 685 L383 750 L306 830 L172 921 L164 903 M168 419 L124 332 L114 277 L139 277 L172 230 L172 288 L172 208 L208 128 L241 103 L223 183 L252 150 L310 114 L321 92 L405 106 L426 121 L412 161 L317 259 L434 234 L405 288 L426 314 L365 426 L306 470 M958 430 L870 430 L798 470 L747 547 L725 652 L739 685 L779 699 L874 689 L976 652\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "stethoscope|74", "category": "stethoscope", "index": 74, "top24": false, "confidence": 0.74, "bad_score": 0.668, "quality": 1.26, "kind": "incomplete", "p_incomplete": 0.74, "p_scribble": 0.06, "stray": 0.69, "box_area": 0.012600000000000002, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"stethoscope #74\"><path d=\"M416 114 L379 157 L372 201 L394 204 L474 168 L485 139 L467 114 L430 114 L397 132 M401 128 L281 132 L190 161 L117 215 L84 266 L55 365 L48 463 L63 714 L81 783 M736 117 L714 157 L725 194 L790 204 L812 172 L805 110 L798 99 L772 99 L732 114 M805 150 L856 164 L910 215 L976 368 L972 456 L929 634 L874 732 L805 779 L732 812 L561 863 L485 860 M73 750 L157 834 L248 892 L310 914 L346 914 M492 838 L383 925\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "bowtie|54", "category": "bowtie", "index": 54, "top24": false, "confidence": 0.79, "bad_score": 0.664, "quality": 1.38, "kind": "incomplete", "p_incomplete": 0.79, "p_scribble": 0.09, "stray": 0.64, "box_area": 0.05000000000000002, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"bowtie #54\"><path d=\"M343 668 L343 683 L303 712 L299 774 L310 799 L445 829 L456 829 L463 810 L379 730 L346 679 M354 683 L441 694 L579 679 L758 730 L674 778 L583 865 L550 858 L485 799 M281 701 L194 647 L168 614 L146 614 L128 658 L52 712 L48 759 L92 821 L106 829 L343 829 L343 821 M681 789 L856 705 L943 621 L965 585 L976 494 L921 385 L856 319 L750 254 L616 188 L517 166 L456 159 L408 166 L274 243\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "hand|70", "category": "hand", "index": 70, "top24": false, "confidence": 0.99, "bad_score": 0.663, "quality": 1.56, "kind": "incomplete", "p_incomplete": 0.72, "p_scribble": 0.03, "stray": 0.99, "box_area": 0.5332, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"hand #70\"><path d=\"M328 976 L357 921 L357 823 L317 743 L183 525 L146 441 L135 317 L154 317 L215 386 L317 594 L339 623 L376 641 L386 605 L386 481 L339 310 L332 157 L361 99 L379 84 L405 88 L470 179 L485 219 L496 303 L496 499 L510 554 L539 576 L576 576 L594 547 L608 481 M608 212 L608 157 L627 103 L648 88 L681 92 L714 201 L714 274 M714 346 L714 430 M885 48 L889 48 M616 474 L612 215 L630 124 L656 95 L681 95 L696 106 L714 154 L714 277\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "fire hydrant|48", "category": "fire hydrant", "index": 48, "top24": false, "confidence": 0.97, "bad_score": 0.662, "quality": 1.55, "kind": "incomplete", "p_incomplete": 0.71, "p_scribble": 0.04, "stray": 0.97, "box_area": 0.20479999999999998, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"fire hydrant #48\"><path d=\"M79 838 L217 860 L268 856 L326 827 L381 769 L399 670 L410 361 L399 310 L374 263 L308 234 L232 237 L163 259 L144 394 L137 648 L68 830 M363 230 L479 197 L545 197 L636 226 L738 314 L763 430 M774 492 L774 561 L749 627 M701 801 L694 860 M683 947 L683 976 M359 179 L476 143 L567 132 L628 132 L730 179 L789 230 L832 317 L843 386 L840 536 M410 99 L465 59 L603 48 L636 59 L712 114 L810 281 L894 539 L956 616\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "shark|55", "category": "shark", "index": 55, "top24": false, "confidence": 0.74, "bad_score": 0.662, "quality": 1.38, "kind": "incomplete", "p_incomplete": 0.74, "p_scribble": 0.08, "stray": 0.73, "box_area": 0.28800000000000003, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"shark #55\"><path d=\"M332 537 L386 476 L492 235 L557 170 L557 301 L565 323 L689 516 M725 534 L900 570 L976 665 L954 701 L761 821 L521 854 L386 850 L212 785 L172 749 L157 712 M452 527 L183 519 L63 567 L48 610\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "fork|27", "category": "fork", "index": 27, "top24": false, "confidence": 0.94, "bad_score": 0.661, "quality": 1.63, "kind": "incomplete", "p_incomplete": 0.77, "p_scribble": 0.04, "stray": 0.94, "box_area": 0.021, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"fork #27\"><path d=\"M168 103 L179 310 L219 394 L237 405 L270 401 L306 386 L328 354 L368 197 L350 110 L325 248 L332 346 L354 386 L372 397 L441 408 L536 357 L568 303 L583 241 L579 161 L521 48 M350 161 L361 281 L310 412 L325 565 L325 761 L321 823 L288 914 L288 976 M856 416 L696 463 L641 496\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "compass|38", "category": "compass", "index": 38, "top24": false, "confidence": 0.8, "bad_score": 0.657, "quality": 1.62, "kind": "incomplete", "p_incomplete": 0.8, "p_scribble": 0.11, "stray": 0.77, "box_area": 0.5964, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"compass #38\"><path d=\"M809 259 L739 208 L572 132 L492 121 L325 121 L248 146 L172 197 L110 266 L66 361 L48 456 L48 561 L73 659 L121 754 L194 830 L288 881 L394 903 L503 903 L710 834 L860 732 L914 663 L951 579 L969 492 L976 299 L954 223 L903 161 L787 128 M448 470 L445 492 M426 496 L426 354 L456 219 L488 132 L485 274 L405 477 M394 496 L445 630 L477 903 L481 663 L448 503 L434 496\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "eraser|46", "category": "eraser", "index": 46, "top24": false, "confidence": 0.77, "bad_score": 0.654, "quality": 1.37, "kind": "incomplete", "p_incomplete": 0.77, "p_scribble": 0.02, "stray": 0.73, "box_area": 0.00359999999999999, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"eraser #46\"><path d=\"M48 627 L306 332 L528 114 M95 641 L532 747 M557 779 L645 663 L932 383 L972 328 M576 106 L641 117 L925 230 L976 266 M117 616 L164 918\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "dumbbell|79", "category": "dumbbell", "index": 79, "top24": false, "confidence": 0.82, "bad_score": 0.653, "quality": 1.52, "kind": "incomplete", "p_incomplete": 0.75, "p_scribble": 0.06, "stray": 0.82, "box_area": 0.3198000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"dumbbell #79\"><path d=\"M356 48 L312 157 L279 299 L279 448 L301 507 L359 536 L483 547 L625 507 L636 976 M668 285 L679 128 M643 477 L668 248 L705 132 L701 95 L676 70 M698 525 L745 517\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "pliers|26", "category": "pliers", "index": 26, "top24": false, "confidence": 0.85, "bad_score": 0.653, "quality": 1.56, "kind": "incomplete", "p_incomplete": 0.7, "p_scribble": 0.11, "stray": 0.85, "box_area": 0.6318, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"pliers #26\"><path d=\"M48 865 L66 799 L121 730 L259 628 L467 519 L681 457 L787 396 L903 308 M270 945 L339 923 L481 810 L638 319 L739 181 M772 93 L739 119 L772 104 L699 206 L743 141 L779 115 L867 79 M889 323 L951 261 L976 174 M299 858 L285 890 L379 843\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "compass|55", "category": "compass", "index": 55, "top24": false, "confidence": 0.72, "bad_score": 0.65, "quality": 1.44, "kind": "incomplete", "p_incomplete": 0.72, "p_scribble": 0.12, "stray": 0.69, "box_area": 0.5751000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"compass #55\"><path d=\"M628 976 L716 874 L854 605 L876 514 L876 394 L829 277 L774 208 L672 135 L563 84 L403 48 L294 55 L246 81 L210 124 L181 186 L155 303 L148 492 L203 685 L250 754 L359 841 L497 918 L545 929 L578 900 M479 521 L476 452 L417 223 L410 150 M341 186 L363 306 L417 477 M359 401 L352 441 L366 514 L425 627 L479 776 L530 845 L534 743 L508 667 L450 547\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "violin|28", "category": "violin", "index": 28, "top24": false, "confidence": 0.94, "bad_score": 0.649, "quality": 1.64, "kind": "incomplete", "p_incomplete": 0.72, "p_scribble": 0.06, "stray": 0.94, "box_area": 0.5933999999999999, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"violin #28\"><path d=\"M150 124 L128 204 L135 259 L212 354 L237 365 L317 365 L357 405 L485 583 L517 648 L514 678 L474 739 L554 732 L565 758 L532 798 L583 801 L594 834 M594 841 L594 885 M827 794 L823 794 M583 878 L536 910 L536 943 L554 969 L598 976 L860 914 L889 900 L896 874 L830 841 L787 838 L718 856 L689 841 L692 816 L754 787 L754 776 L627 747 L623 721 L667 685 L667 652 L594 598 L485 335 L517 223 L503 161 L470 128 L346 59 L277 48\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "eraser|55", "category": "eraser", "index": 55, "top24": false, "confidence": 0.83, "bad_score": 0.648, "quality": 1.57, "kind": "incomplete", "p_incomplete": 0.83, "p_scribble": 0.01, "stray": 0.78, "box_area": 0.6209999999999999, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"eraser #55\"><path d=\"M479 77 L362 315 L180 731 L172 786 L121 921 M128 918 L158 918 L307 976 L446 691 L625 391 M625 380 L757 169 L903 88 L826 48\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "dresser|42", "category": "dresser", "index": 42, "top24": false, "confidence": 0.96, "bad_score": 0.647, "quality": 1.78, "kind": "incomplete", "p_incomplete": 0.76, "p_scribble": 0.08, "stray": 0.96, "box_area": 0.6749999999999999, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"dresser #42\"><path d=\"M186 487 L204 465 L416 356 L426 348 L412 337 M292 210 L263 232 L215 232 M59 195 L70 428 L48 909 M976 79 L961 632 L929 945 M186 275 L314 279 L394 257 L703 261 L925 225 M255 290 L219 279 L48 279 M194 465 L175 487 L194 497 L579 505 L627 487 L638 465 L619 446 L477 377 L437 345 L419 312 L423 275 M805 272 L823 377 L820 425 L761 450\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "bear|57", "category": "bear", "index": 57, "top24": false, "confidence": 0.8, "bad_score": 0.645, "quality": 1.51, "kind": "incomplete", "p_incomplete": 0.76, "p_scribble": 0.03, "stray": 0.8, "box_area": 0.44250000000000006, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"bear #57\"><path d=\"M159 521 L115 539 L123 678 L166 718 L290 732 L312 710 L345 634 L366 550 L370 492 L323 470 L181 459 L148 503 M199 547 L177 565 L177 539 L192 525 M148 408 L148 379 L177 332 L210 299 L268 270 M275 226 L250 194 L250 164 L305 88 L341 55 L370 48 L403 59 L446 161 M479 168 L567 135 L665 143 L767 201 M716 208 L734 172 L763 150 L876 135 L898 157 L909 215 L894 241 L847 263 M265 721 L265 816 L279 878 L323 929 L410 976\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "flip flops|59", "category": "flip flops", "index": 59, "top24": false, "confidence": 0.95, "bad_score": 0.643, "quality": 1.68, "kind": "incomplete", "p_incomplete": 0.73, "p_scribble": 0.02, "stray": 0.95, "box_area": 0.2296, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"flip flops #59\"><path d=\"M445 124 L361 124 L299 157 L270 190 L212 328 L175 681 L175 896 L212 951 L314 976 L390 976 L456 940 L485 907 L521 798 L521 274 L488 48 M405 110 L372 354 L277 408 L208 463 L190 496 M416 339 L470 379 L547 459 M849 59 L794 73 L739 121 L696 186 L670 263\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "jacket|40", "category": "jacket", "index": 40, "top24": false, "confidence": 0.78, "bad_score": 0.639, "quality": 1.54, "kind": "incomplete", "p_incomplete": 0.72, "p_scribble": 0.01, "stray": 0.78, "box_area": 0.3588, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"jacket #40\"><path d=\"M557 295 L543 539 L550 969 L561 947 M812 237 L827 543 L860 772 L870 965 M547 295 L557 266 M430 117 L379 139 L361 161 M456 143 L525 285 L532 241 L517 197 L448 114 L390 114 L354 132 L314 175 L154 521 L63 794 L48 892 L81 932 L114 940 L121 834 L139 750 L288 434 L346 328 L365 317 L386 346 L423 437 L405 554 L397 714 L412 910 L419 947 L539 965 M823 248 L823 168 L845 110 L903 70 L976 55\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "vase|24", "category": "vase", "index": 24, "top24": false, "confidence": 0.97, "bad_score": 0.638, "quality": 1.75, "kind": "incomplete", "p_incomplete": 0.78, "p_scribble": 0.0, "stray": 0.97, "box_area": 0.37620000000000003, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"vase #24\"><path d=\"M259 52 L306 63 L616 77 L903 77 L976 63 L947 63 L907 103 L790 277 L750 394 L703 656 M274 52 L259 88 L266 157 L292 252 L361 401 L416 667 M423 699 L266 710 L48 779 M135 812 L110 856 L110 972\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "owl|38", "category": "owl", "index": 38, "top24": false, "confidence": 0.8, "bad_score": 0.634, "quality": 1.59, "kind": "incomplete", "p_incomplete": 0.8, "p_scribble": 0.01, "stray": 0.78, "box_area": 0.27720000000000006, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"owl #38\"><path d=\"M366 198 L333 231 L296 304 L296 395 L307 410 L355 432 L439 439 L475 428 L505 410 L519 384 L523 326 L501 293 L468 264 L395 231 L326 216 L271 223 M943 264 L874 249 L779 249 L695 282 L662 307 L633 355 L644 406 L713 454 L760 468 L848 468 L888 450 L936 391 L947 344 L943 300 L910 245 L830 216 L804 220 L786 234 M797 337 L815 329 M340 307 L362 304 L351 300 M497 117 L468 103 L388 103 L285 139 L205 216 L125 344 L85 443 L48 611 L48 771 L77 892 M362 81 L662 74 L735 81 L852 125 L939 205 L972 271 L976 322 L965 640 L939 855 L939 918 L954 950\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "feather|53", "category": "feather", "index": 53, "top24": false, "confidence": 0.77, "bad_score": 0.632, "quality": 1.48, "kind": "incomplete", "p_incomplete": 0.77, "p_scribble": 0.06, "stray": 0.64, "box_area": 0.4565, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"feather #53\"><path d=\"M305 976 L421 870 L468 794 L497 710 M476 721 L490 678 L494 579 L461 365 L432 259 L377 186 L246 99 L228 92 L228 103 M203 84 L334 52 L432 48 L537 66 L618 103 L676 154 L774 266 L821 376 L803 514 L770 554 L745 565 L734 554 M796 499 L752 663 L610 852 L610 867 L639 852\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "apple|32", "category": "apple", "index": 32, "top24": false, "confidence": 0.84, "bad_score": 0.63, "quality": 1.72, "kind": "incomplete", "p_incomplete": 0.82, "p_scribble": 0.01, "stray": 0.84, "box_area": 0.36960000000000004, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"apple #32\"><path d=\"M641 314 L514 314 L437 343 L303 423 L215 517 L186 623 L186 798 L201 863 L234 918 L339 958 L397 969 L572 954 L670 907 L707 830 L710 783 L612 721 L561 670 L561 539 L583 463 L670 376 L729 295 M445 73 L437 157 L463 201 L510 230 L550 194 L561 154 L525 99 L452 73 L419 48 M554 386 L765 321 M656 317 L514 321 L314 408 L241 459 L212 496 L161 645 L157 685 L179 827 L208 889 L241 918 L325 969 L365 976 L594 936 L729 874 L827 718 L867 568 L867 514\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "traffic light|34", "category": "traffic light", "index": 34, "top24": false, "confidence": 0.87, "bad_score": 0.63, "quality": 1.65, "kind": "incomplete", "p_incomplete": 0.73, "p_scribble": 0.03, "stray": 0.87, "box_area": 0.06120000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"traffic light #34\"><path d=\"M92 961 L81 918 L95 743 L52 445 L48 168 L638 117 L965 128 L976 139 M565 117 L572 408 L590 514 L405 496 L397 485 L386 154 M514 245 L463 237 L448 248 L452 274 L474 303 L503 325 L543 332 L554 255 L521 146 L507 146 L463 215 M510 448 L423 394 L401 394 L397 416 L397 448 L412 474 L437 488 L507 492 L528 456 L528 405 L514 383 M794 63 L754 361 L754 448 L765 477 L812 507 M841 517 L900 528\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "tent|46", "category": "tent", "index": 46, "top24": false, "confidence": 0.86, "bad_score": 0.629, "quality": 1.72, "kind": "incomplete", "p_incomplete": 0.8, "p_scribble": 0.01, "stray": 0.86, "box_area": 0.6642000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"tent #46\"><path d=\"M394 66 L761 223 L943 281 M368 48 L143 459 L121 514 L73 576 L59 627 M965 255 L681 594 L543 739 L397 874 M59 656 L208 747 M146 820 L405 976\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "toothpaste|53", "category": "toothpaste", "index": 53, "top24": false, "confidence": 0.92, "bad_score": 0.623, "quality": 1.72, "kind": "incomplete", "p_incomplete": 0.74, "p_scribble": 0.01, "stray": 0.92, "box_area": 0.6391000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"toothpaste #53\"><path d=\"M572 177 L634 152 L914 134 M579 152 L539 297 L725 286 L903 308 L936 286 L936 163 L976 97 M543 297 L386 465 L266 574 L95 683 M940 341 L448 810 L321 905 L274 927 M95 687 L317 912 M63 665 L48 698\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "owl|35", "category": "owl", "index": 35, "top24": false, "confidence": 0.88, "bad_score": 0.619, "quality": 1.73, "kind": "incomplete", "p_incomplete": 0.73, "p_scribble": 0.04, "stray": 0.88, "box_area": 0.6885000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"owl #35\"><path d=\"M357 230 L328 219 L266 223 L215 259 L186 332 L194 419 L237 459 L292 477 L372 474 L401 459 L434 430 L448 383 L434 335 L397 292 M652 270 L739 266 L776 281 L798 303 L830 357 L845 408 L841 467 L823 517 L776 572 L699 576 L674 565 L645 532 L601 437 L594 372 L605 328 L627 299 L681 263 M299 368 L303 372 M681 405 L674 408 M718 164 L656 132 L419 73 L332 73 L252 95 L190 135 L139 186 L77 325 L48 514 L48 594 L66 652 L168 794 L277 867 L350 885 L557 918 L732 918 L863 892 L954 849 M725 117 L881 277 L907 314 L951 423 L969 514 L976 678 L958 772 L907 885 L827 951\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "pillow|59", "category": "pillow", "index": 59, "top24": false, "confidence": 0.94, "bad_score": 0.619, "quality": 1.75, "kind": "incomplete", "p_incomplete": 0.73, "p_scribble": 0.01, "stray": 0.94, "box_area": 0.615, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"pillow #59\"><path d=\"M85 145 L48 448 L48 700 L63 788 M88 112 L169 302 L209 470 L165 802 L106 912 M99 145 L183 141 L337 112 L877 112 M921 156 L961 317 L976 455 L972 773 M212 781 L428 788 L680 770 L903 770 M117 748 L132 791\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "hamburger|45", "category": "hamburger", "index": 45, "top24": false, "confidence": 0.87, "bad_score": 0.616, "quality": 1.87, "kind": "incomplete", "p_incomplete": 0.83, "p_scribble": 0.01, "stray": 0.87, "box_area": 0.36900000000000005, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"hamburger #45\"><path d=\"M73 383 L81 328 L212 190 L332 95 L397 66 L849 59 L881 84 L910 124 L951 201 L976 281 L976 401 L965 430 L925 441 L790 441 L365 477 L146 470 L95 448 M48 685 L73 710 L110 801 L281 954 L321 965 L550 965 L743 889 L874 794 L892 761 L892 652 L536 652 L124 670 M106 598 L59 605 L55 616 L92 634 L852 638\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "bottlecap|54", "category": "bottlecap", "index": 54, "top24": false, "confidence": 0.82, "bad_score": 0.615, "quality": 1.68, "kind": "incomplete", "p_incomplete": 0.73, "p_scribble": 0.04, "stray": 0.82, "box_area": 0.013000000000000005, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"bottlecap #54\"><path d=\"M425 219 L308 230 L250 248 L203 292 L166 419 L163 510 L174 539 L235 619 L352 710 L468 761 L578 790 L759 801 L843 652 L861 590 L858 452 L829 354 L770 266 L643 175 L632 121 L559 77 L465 48 L399 48 L366 59 L348 99 M177 423 L174 976 M854 496 L850 936\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "hexagon|79", "category": "hexagon", "index": 79, "top24": false, "confidence": 0.96, "bad_score": 0.611, "quality": 1.94, "kind": "incomplete", "p_incomplete": 0.72, "p_scribble": 0.0, "stray": 0.96, "box_area": 0.14400000000000004, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"hexagon #79\"><path d=\"M106 437 L514 434 M110 441 L48 514 M48 528 L55 568 L110 692 M521 448 L536 547 M536 547 L419 634 M124 692 L354 692 L426 674 M627 416 L976 416 L954 372 M630 412 L634 379 L674 332\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "smiley face|53", "category": "smiley face", "index": 53, "top24": false, "confidence": 0.73, "bad_score": 0.609, "quality": 1.6, "kind": "incomplete", "p_incomplete": 0.71, "p_scribble": 0.05, "stray": 0.73, "box_area": 0.1008, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"smiley face #53\"><path d=\"M123 576 L108 612 L115 692 L155 834 L184 881 L272 921 L446 972 L494 976 L581 943 M599 936 L661 885 L694 790 M417 685 L512 707 L570 696 L596 572 L548 499 L406 386 L396 346 M130 124 L137 183 L217 212 L275 186 L312 154 L308 114 L221 52 L174 48 L159 66 L144 150 M214 150 L217 157 M799 248 L883 255 L916 295 L912 390 L872 419\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "eraser|30", "category": "eraser", "index": 30, "top24": false, "confidence": 0.75, "bad_score": 0.608, "quality": 1.57, "kind": "incomplete", "p_incomplete": 0.72, "p_scribble": 0.01, "stray": 0.75, "box_area": 0.697, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"eraser #30\"><path d=\"M48 741 L110 636 L186 545 L663 104 M663 101 L765 184 L896 261 L929 294 M976 334 L936 334 L874 392 L510 789 L419 909 M405 923 L77 665\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "compass|68", "category": "compass", "index": 68, "top24": false, "confidence": 0.94, "bad_score": 0.607, "quality": 1.89, "kind": "incomplete", "p_incomplete": 0.77, "p_scribble": 0.01, "stray": 0.94, "box_area": 0.5822, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"compass #68\"><path d=\"M889 237 L667 175 L405 157 L263 186 L212 208 L157 241 L99 306 L52 416 L48 496 L77 619 L110 696 L197 787 L288 830 L390 860 L485 867 L703 823 L820 783 L921 729 L947 699 L976 627 L976 598 L929 488 L896 434 L856 397 L765 335 L619 259 L572 241 L528 241 M114 470 L143 547 L179 579 L197 561 L215 503 L277 616 L303 576 L295 423 M419 241 L470 361 M434 215 L452 274 L481 314 L510 183 L528 164 M758 405 L696 419 L689 437 L699 456 L783 503 L787 525 L769 561 L732 579\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "crocodile|36", "category": "crocodile", "index": 36, "top24": false, "confidence": 0.91, "bad_score": 0.607, "quality": 1.8, "kind": "incomplete", "p_incomplete": 0.73, "p_scribble": 0.02, "stray": 0.91, "box_area": 0.332, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"crocodile #36\"><path d=\"M48 570 L55 548 L103 505 L190 450 L754 257 L860 188 L892 184 M863 203 L929 225 L925 286 L896 319 L845 341 L834 356 L834 403 L820 414 L769 406 L747 494 L718 497 L667 487 L641 556 L623 570 L525 552 L499 636 L485 636 L437 585 L405 585 L372 698 L266 625 L150 665 M143 578 L135 592 M219 840 L445 810 L645 734 L823 632 L976 494\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "diamond|49", "category": "diamond", "index": 49, "top24": false, "confidence": 0.84, "bad_score": 0.607, "quality": 1.75, "kind": "incomplete", "p_incomplete": 0.84, "p_scribble": 0.02, "stray": 0.7, "box_area": 0.5508000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"diamond #49\"><path d=\"M81 290 L175 396 L295 650 L368 770 L488 883 M954 308 L910 410 L794 614 L718 705 L514 858 M976 341 L925 305 L798 141 M48 283 L219 199 M223 239 L325 203 L568 159 L667 170 L827 225\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "elephant|29", "category": "elephant", "index": 29, "top24": false, "confidence": 0.72, "bad_score": 0.607, "quality": 1.57, "kind": "incomplete", "p_incomplete": 0.72, "p_scribble": 0.07, "stray": 0.65, "box_area": 0.3520000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"elephant #29\"><path d=\"M550 210 L623 119 L670 93 L721 90 L805 119 L907 228 L961 359 L976 461 L965 603 L889 890 L838 967 L787 971 L769 963 L630 803 L583 687 M517 188 L405 181 L310 235 L263 290 L208 421 L219 563 L245 628 L314 723 L328 738 L372 734 L517 683 L539 650 L590 468 L590 377 L568 301 L510 235 M430 203 L186 61 L135 53 L103 90 L77 141 L48 243 L70 381 L66 534 L84 552 L186 552 L223 516 M252 494 L168 603 L114 705\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "saxophone|57", "category": "saxophone", "index": 57, "top24": false, "confidence": 0.83, "bad_score": 0.606, "quality": 1.72, "kind": "incomplete", "p_incomplete": 0.83, "p_scribble": 0.01, "stray": 0.7, "box_area": 0.5312, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"saxophone #57\"><path d=\"M55 236 L110 225 L161 240 L201 258 L238 302 L289 430 L307 587 L344 718 L391 806 L465 850 L523 865 L585 865 L673 846 L907 744 L936 718 L958 649 L947 550 M48 203 L48 189 M52 178 L55 174 M66 163 L121 159 L165 170 L234 229 L326 382 L373 609 L439 664 L468 671 L614 671 L720 656 L764 642 L786 616 L790 587 L749 477 L749 444 L768 419 L823 401 L950 499 L972 528 L976 565\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "sock|63", "category": "sock", "index": 63, "top24": false, "confidence": 0.87, "bad_score": 0.606, "quality": 1.74, "kind": "incomplete", "p_incomplete": 0.71, "p_scribble": 0.02, "stray": 0.87, "box_area": 0.21840000000000004, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"sock #63\"><path d=\"M386 452 L386 794 L394 830 L477 863 L608 863 L645 830 L674 703 L674 346 M507 732 L470 761 L390 787 L357 816 L357 852 L572 892 L663 892 L707 849 L714 816 M699 863 L525 954 L434 976 L386 976 L332 900 L310 809 L310 725 L357 619 L401 605 L488 696 L539 732 L590 739 M423 321 L416 266 L426 161 L470 70 L525 48\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "boomerang|32", "category": "boomerang", "index": 32, "top24": false, "confidence": 0.93, "bad_score": 0.605, "quality": 1.79, "kind": "incomplete", "p_incomplete": 0.71, "p_scribble": 0.01, "stray": 0.93, "box_area": 0.6474000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"boomerang #32\"><path d=\"M101 976 L93 663 L126 543 L232 285 L334 106 L388 48 L483 110 L556 183 L683 277 L876 474 L916 590 L931 714 M101 951 L144 943 L195 889 L257 488 L279 426 L366 346 L392 339 M610 419 L614 430 M403 357 L527 357 L585 441 L647 608 L687 670 L749 739 L781 754 L843 758\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "door|30", "category": "door", "index": 30, "top24": false, "confidence": 0.97, "bad_score": 0.605, "quality": 1.83, "kind": "incomplete", "p_incomplete": 0.72, "p_scribble": 0.0, "stray": 0.97, "box_area": 0.5456, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"door #30\"><path d=\"M214 52 L207 443 L178 801 M178 801 L163 958 M203 48 L693 85 L733 300 L770 633 L770 969 L726 976 L861 976 M638 896 L572 896\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "bottlecap|49", "category": "bottlecap", "index": 49, "top24": false, "confidence": 0.74, "bad_score": 0.603, "quality": 1.62, "kind": "incomplete", "p_incomplete": 0.74, "p_scribble": 0.06, "stray": 0.65, "box_area": 0.196, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"bottlecap #49\"><path d=\"M88 690 L183 730 L514 770 L605 770 L816 719 L830 650 L816 585 L776 519 L699 454 L496 425 L354 425 L288 414 L157 454 L63 585 L48 650 L114 705 M114 214 L248 148 L379 108 L510 134 L645 214 L776 268 L841 268 L910 323 L976 545 L976 825 L921 890 L790 916 L590 916\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "map|66", "category": "map", "index": 66, "top24": false, "confidence": 0.96, "bad_score": 0.602, "quality": 1.98, "kind": "incomplete", "p_incomplete": 0.79, "p_scribble": 0.01, "stray": 0.96, "box_area": 0.6630000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"map #66\"><path d=\"M110 103 L117 194 L92 379 L81 612 L81 910 L106 951 M128 201 L128 157 L197 128 L354 110 L554 99 L794 48 L830 48 L856 63 L885 154 L921 841 L918 892 L900 932 L874 961 L830 976 M73 947 L579 896 L951 812 M721 175 L707 194 L707 245 L743 492 M725 164 L699 179 L659 237 M703 179 L769 234 M550 183 L539 248 L543 197 L598 208 L601 164 M747 557 L729 550 L696 557 L659 579 L739 601 L732 630 L681 656 M568 397 L648 372 L820 346\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "fork|78", "category": "fork", "index": 78, "top24": false, "confidence": 0.87, "bad_score": 0.601, "quality": 1.72, "kind": "incomplete", "p_incomplete": 0.7, "p_scribble": 0.01, "stray": 0.87, "box_area": 0.08399999999999998, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"fork #78\"><path d=\"M545 401 L548 710 L476 976 M516 412 L326 405 L326 168 M326 63 L326 48 M534 376 L559 281 L567 128 M574 88 L574 81 M552 485 L596 477 L614 459 M552 412 L621 434 L698 434\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "stop sign|32", "category": "stop sign", "index": 32, "top24": false, "confidence": 0.79, "bad_score": 0.601, "quality": 1.79, "kind": "incomplete", "p_incomplete": 0.79, "p_scribble": 0.02, "stray": 0.78, "box_area": 0.6715, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"stop sign #32\"><path d=\"M541 209 L406 238 L391 256 L399 501 L432 614 L413 629 L267 629 L85 658 M121 249 L212 519 L231 527 L344 490 L691 428 L698 446 L680 563 L695 618 M187 48 L706 48 M706 48 L790 194 L965 417 M969 421 L958 541 L965 706 M961 757 L786 866 L731 925 L706 972 M658 976 L501 976 L333 958 M55 724 L234 896\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "anvil|31", "category": "anvil", "index": 31, "top24": false, "confidence": 0.84, "bad_score": 0.599, "quality": 1.8, "kind": "incomplete", "p_incomplete": 0.77, "p_scribble": 0.0, "stray": 0.84, "box_area": 0.6048, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"anvil #31\"><path d=\"M55 905 L772 865 L794 825 L820 668 M70 898 L84 679 L372 658 L368 421 L77 410 L48 388 L77 217 L114 137 L226 119 L357 119 L729 163 L954 159 L976 174 M743 177 L816 184 L951 235\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "scissors|48", "category": "scissors", "index": 48, "top24": false, "confidence": 0.86, "bad_score": 0.594, "quality": 1.75, "kind": "incomplete", "p_incomplete": 0.7, "p_scribble": 0.01, "stray": 0.86, "box_area": 0.6142000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"scissors #48\"><path d=\"M128 52 L172 128 L201 146 L288 274 L325 343 L412 459 L441 528 L467 554 M896 52 L896 55 M885 48 L521 408 L383 623 L357 641 L288 656 L255 699 L252 732 L234 754 L219 823 L223 947 L270 976 L321 976 L372 929 L401 874 L401 772 L368 707 M441 528 L467 550 L467 576 L503 623\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "circle|38", "category": "circle", "index": 38, "top24": false, "confidence": 0.88, "bad_score": 0.593, "quality": 1.96, "kind": "incomplete", "p_incomplete": 0.81, "p_scribble": 0.0, "stray": 0.88, "box_area": 0.6640000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"circle #38\"><path d=\"M479 908 L432 916 M70 689 L48 594 L59 309 L88 243 L132 196 L234 145 L410 94 L541 94 L691 141 L771 203 M972 536 L976 653 L925 751 L790 828 L691 861 L406 930 L340 923 L201 835 L103 791 L85 755 L77 675 M793 185 L808 200\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "snail|46", "category": "snail", "index": 46, "top24": false, "confidence": 0.75, "bad_score": 0.591, "quality": 1.67, "kind": "incomplete", "p_incomplete": 0.71, "p_scribble": 0.02, "stray": 0.75, "box_area": 0.2832, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"snail #46\"><path d=\"M123 863 L374 838 L425 816 L501 758 L570 670 L596 561 L596 445 L541 376 L505 354 L374 303 L294 295 L170 299 L144 328 L90 710 L210 834 L254 841 M134 976 L166 947 L235 961 L385 961 L618 889 L665 860 L723 849 L832 776 L890 696 L934 539 L931 357 L898 310 L727 197 L665 139 L592 48\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "clock|43", "category": "clock", "index": 43, "top24": false, "confidence": 0.89, "bad_score": 0.582, "quality": 1.89, "kind": "incomplete", "p_incomplete": 0.73, "p_scribble": 0.0, "stray": 0.89, "box_area": 0.6525, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"clock #43\"><path d=\"M455 70 L459 48 L408 74 L276 187 L229 249 L148 373 L123 486 L134 607 L178 728 L214 786 L291 885 L360 943 L448 976 L598 972 L697 929 L744 888 L791 815 L846 669 L901 432 L901 326 L890 285 L839 180 L788 117 L715 74 L638 59 L547 48 L543 85 M700 150 L707 201 M689 351 L707 340 L766 344 L788 380 L791 439 L729 486 L722 461 L737 446 L781 446 L802 472 M664 625 L697 622 L729 636 L718 665 L682 684 L740 709 L744 735 L737 757 L671 786 M536 713 L547 764 L576 771 L620 764 L620 676 L645 819 M466 757 L422 782 L426 804 L463 844\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "giraffe|46", "category": "giraffe", "index": 46, "top24": false, "confidence": 0.75, "bad_score": 0.58, "quality": 1.69, "kind": "incomplete", "p_incomplete": 0.75, "p_scribble": 0.0, "stray": 0.68, "box_area": 0.6237, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"giraffe #46\"><path d=\"M281 612 L270 627 L248 801 L248 925 L270 965 L299 976 L328 965 L335 925 L328 656 L361 616 L401 612 L521 627 L619 703 L645 772 L645 856 L619 961 L623 972 L674 976 L689 972 L754 816 L758 739 L732 590 M230 598 L179 641 L139 761 L128 769 L110 765 L99 739 L106 667 M230 594 L274 612 L288 652 M88 710 L124 579 L164 543 L204 532 L277 532 L346 467 L390 448 L463 434 L572 434 L659 408 L729 226 L801 150 L834 70 L863 48 L921 66 L936 114 L849 226 L838 325 L809 368\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "bicycle|55", "category": "bicycle", "index": 55, "top24": false, "confidence": 0.71, "bad_score": 0.576, "quality": 1.7, "kind": "incomplete", "p_incomplete": 0.71, "p_scribble": 0.03, "stray": 0.68, "box_area": 0.3024, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"bicycle #55\"><path d=\"M126 787 L130 809 L163 856 L235 907 L297 918 L326 885 L334 856 L334 805 L294 783 L181 765 L126 790 M799 820 L719 816 L690 834 L654 903 L658 932 L730 972 L803 976 L847 954 L890 910 L898 834 L890 805 L818 750 L734 725 M155 696 L428 692 L436 830 L450 834 L658 834 L658 794 L639 707 L829 732 M556 820 L487 434 L352 430 L308 445 L305 467 L421 492 L548 499 L628 452 L632 445 L614 437 L374 419 L559 459 L672 467 L374 441 L366 452 L403 463 L563 481 L556 496 M843 714 L847 397 L836 48\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "ice cream|56", "category": "ice cream", "index": 56, "top24": false, "confidence": 0.84, "bad_score": 0.576, "quality": 1.82, "kind": "incomplete", "p_incomplete": 0.84, "p_scribble": 0.01, "stray": 0.62, "box_area": 0.26399999999999996, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"ice cream #56\"><path d=\"M255 372 L299 445 L405 710 L470 830 L561 940 L608 976 L623 954 L787 335 L830 230 M63 303 L255 175 L401 124 L681 92 L820 99 L896 121 L943 146 L961 175 L958 197 L943 230 L889 285 L714 376 L507 419 L314 397 L172 350 L135 314 L124 281 L135 234 L161 190 L234 132 L299 99 L372 73 L492 52 L579 48 L696 63 M474 481 L539 499 L674 576 M507 561 L598 678 M448 754 L590 845\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "diamond|70", "category": "diamond", "index": 70, "top24": false, "confidence": 0.88, "bad_score": 0.575, "quality": 1.91, "kind": "incomplete", "p_incomplete": 0.72, "p_scribble": 0.0, "stray": 0.88, "box_area": 0.5795999999999999, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"diamond #70\"><path d=\"M128 285 L84 350 L84 434 L99 463 L219 641 L270 703 L354 772 L434 878 L477 969 L485 699 L437 430 L437 361 M507 932 L496 903 L659 499 L689 237 M477 976 L543 925 L590 830 L623 732 L681 648 L849 467 L870 386 L918 365 L940 339 L929 317 M918 310 L834 281 L736 266 L710 237 L619 208 L590 223 L565 285 L532 306 L408 303 L223 175 L219 95 L234 48 L288 48 L536 77 L809 186\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "circle|46", "category": "circle", "index": 46, "top24": false, "confidence": 0.96, "bad_score": 0.573, "quality": 2.03, "kind": "incomplete", "p_incomplete": 0.73, "p_scribble": 0.0, "stray": 0.96, "box_area": 0.6478, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"circle #46\"><path d=\"M788 194 L689 95 L594 52 L455 48 L368 85 L251 176 L134 315 L79 461 L75 603 L112 760 L145 826 L254 929 L320 954 L452 976 L602 965 L755 888 L835 815 L908 709 L934 633 L945 538 L949 402 L930 249 L876 99 M532 527 L583 505\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "helmet|67", "category": "helmet", "index": 67, "top24": false, "confidence": 0.85, "bad_score": 0.573, "quality": 1.86, "kind": "incomplete", "p_incomplete": 0.71, "p_scribble": 0.0, "stray": 0.85, "box_area": 0.6888000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"helmet #67\"><path d=\"M212 889 L201 678 L204 645 L237 572 L281 554 L459 517 L641 528 L718 554 L801 681 L834 801 L830 849 M867 790 L958 790 L976 743 L929 477 L885 350 L827 237 L732 114 L652 81 L565 77 L456 110 L354 168 L99 354 L66 408 L48 517 L48 623 L63 718 L99 823 L157 903 M263 266 L274 299 M459 266 L474 295 M685 132 L685 186\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "shorts|29", "category": "shorts", "index": 29, "top24": false, "confidence": 0.76, "bad_score": 0.571, "quality": 1.8, "kind": "incomplete", "p_incomplete": 0.72, "p_scribble": 0.01, "stray": 0.76, "box_area": 0.26660000000000006, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"shorts #29\"><path d=\"M157 59 L470 52 L867 70 M164 48 L197 277 L208 470 M852 81 L867 485 L685 488 L678 277 L648 168 L510 179 L543 488 L434 488 L197 463 M190 477 L194 627 L219 761 L223 951 L234 976\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "eyeglasses|29", "category": "eyeglasses", "index": 29, "top24": false, "confidence": 0.89, "bad_score": 0.566, "quality": 1.95, "kind": "incomplete", "p_incomplete": 0.71, "p_scribble": 0.0, "stray": 0.89, "box_area": 0.32760000000000006, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"eyeglasses #29\"><path d=\"M125 899 L85 874 L59 830 L48 782 L52 709 L66 665 L103 625 L161 589 L253 585 L340 636 L373 673 L388 709 L370 819 L311 914 L260 943 L165 958 L128 943 L114 921 M406 760 L545 706 L600 746 M658 899 L618 848 L603 812 L600 706 L629 647 L720 578 L812 559 L907 589 L965 651 L976 749 M914 855 L899 881 L863 907 M775 965 L680 972 M271 552 L475 340 L841 52\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "diamond|55", "category": "diamond", "index": 55, "top24": false, "confidence": 0.8, "bad_score": 0.561, "quality": 1.94, "kind": "incomplete", "p_incomplete": 0.75, "p_scribble": 0.0, "stray": 0.8, "box_area": 0.5916, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"diamond #55\"><path d=\"M250 52 L370 48 L745 84 L789 103 M246 52 L137 274 M763 117 L887 281 M170 292 L174 335 L308 536 L403 758 L479 976 L883 212\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "boomerang|31", "category": "boomerang", "index": 31, "top24": false, "confidence": 0.77, "bad_score": 0.56, "quality": 1.88, "kind": "incomplete", "p_incomplete": 0.77, "p_scribble": 0.01, "stray": 0.7, "box_area": 0.6225, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"boomerang #31\"><path d=\"M52 917 L48 466 L63 286 M52 382 L85 275 L129 198 L250 129 L407 88 L506 88 L763 239 L851 272 L954 283 M66 936 L235 884 L246 763 L220 462 L239 371 L275 327 L327 312 L367 319 L540 437 L646 470 L712 481 L793 477 L932 437 L954 426 L972 389 L976 345 M198 191 L235 294\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "clock|75", "category": "clock", "index": 75, "top24": false, "confidence": 0.79, "bad_score": 0.56, "quality": 1.9, "kind": "incomplete", "p_incomplete": 0.73, "p_scribble": 0.0, "stray": 0.79, "box_area": 0.7310000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"clock #75\"><path d=\"M592 106 L439 106 L392 117 L265 179 L123 332 L97 379 L64 485 L64 605 L104 714 L141 769 L246 867 L366 932 L428 958 L552 972 L676 976 L799 932 L847 903 L916 827 L938 779 L960 678 L956 547 L920 419 L858 281 L778 172 L687 92 L636 66 L548 48 L512 52 L476 70 M512 532 L501 543 L497 532 M501 536 L483 492 L403 383 L283 266 M512 557 L450 678 L381 754\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "stop sign|31", "category": "stop sign", "index": 31, "top24": false, "confidence": 0.82, "bad_score": 0.56, "quality": 2.01, "kind": "incomplete", "p_incomplete": 0.77, "p_scribble": 0.0, "stray": 0.82, "box_area": 0.5676000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"stop sign #31\"><path d=\"M390 386 L310 325 L288 321 L285 332 L357 445 L376 510 L368 554 L346 557 L270 514 L252 459 M467 317 L467 616 M379 507 L634 492 M612 528 L579 528 L568 587 L663 638 L689 634 L703 619 L703 576 L641 525 L590 528 M816 485 L830 787 L816 416 L874 419 L929 441 L976 488 L976 521 L951 565 L809 576 M219 135 L383 121 L721 121 L954 135 M226 132 L157 292 L48 423 L208 743 L321 878 L914 903 L943 863 M921 150 L961 168\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "bush|56", "category": "bush", "index": 56, "top24": false, "confidence": 0.78, "bad_score": 0.557, "quality": 1.83, "kind": "incomplete", "p_incomplete": 0.78, "p_scribble": 0.0, "stray": 0.64, "box_area": 0.45360000000000006, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"bush #56\"><path d=\"M183 781 L128 767 L63 698 L48 650 L48 574 L103 537 L190 541 L255 570 L285 599 L259 527 L252 414 L259 377 L321 315 L346 305 L416 308 L510 388 L514 323 L576 235 L638 206 L750 199 L787 210 L838 279 L925 294 L965 319 M976 450 L976 621 L925 661 L827 701 L721 701 L689 676 L659 632 L619 679 L503 730 L401 799 L310 825 L212 825 L186 814 L150 767 L150 705\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "pants|44", "category": "pants", "index": 44, "top24": false, "confidence": 0.73, "bad_score": 0.557, "quality": 1.85, "kind": "incomplete", "p_incomplete": 0.73, "p_scribble": 0.01, "stray": 0.72, "box_area": 0.5478000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"pants #44\"><path d=\"M263 168 L769 164 L976 175 M259 168 L230 223 L204 379 L117 601 L73 790 L48 816 L150 834 L354 634 L376 601 L430 499 L554 183 M743 146 L809 492 L896 718 L914 805 L965 889 M961 135 L969 168\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "crocodile|69", "category": "crocodile", "index": 69, "top24": false, "confidence": 0.72, "bad_score": 0.553, "quality": 1.83, "kind": "incomplete", "p_incomplete": 0.72, "p_scribble": 0.0, "stray": 0.71, "box_area": 0.4814000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"crocodile #69\"><path d=\"M547 175 L718 252 L834 368 L936 456 L976 514 L972 528 L936 565 L889 587 L710 590 L401 528 L390 554 L390 616 L408 619 L467 568 L543 659 L579 634 L641 689 L659 685 L681 648 L699 641 L747 681 L765 681 L783 638 L827 678 L863 681 L874 634 L907 634 L921 616 L932 554 M910 641 L900 758 L860 703 L841 714 L787 674 L776 750 L732 685 L707 667 L681 736 L608 670 L594 667 L579 703 L561 710 L448 634 L423 627 M896 747 L849 765 L707 772 L470 736 L368 696 M852 754 L838 783 L798 812 L703 845 L463 849 L303 820 L219 776 L84 670 L48 627 M543 252 L503 255 L477 277 L470 306 L470 368 L481 386 L521 390 L557 376 L565 288 L539 277\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "skateboard|77", "category": "skateboard", "index": 77, "top24": false, "confidence": 0.79, "bad_score": 0.551, "quality": 1.91, "kind": "incomplete", "p_incomplete": 0.7, "p_scribble": 0.0, "stray": 0.79, "box_area": 0.29050000000000004, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"skateboard #77\"><path d=\"M139 445 L270 477 L565 452 L743 408 L863 354 L903 314 L951 285 L976 448 M627 594 L277 598 L168 576 L110 547 L48 470 L48 441 L63 426 L128 419 M245 598 L230 605 L197 648 L194 681 L204 692 L259 718 L306 721 L339 674 L332 648 L303 634 L248 627 L234 638 M852 598 L787 670 L783 699 L841 739 L896 739 L918 681 L910 627 L841 619 L820 638\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "crocodile|34", "category": "crocodile", "index": 34, "top24": false, "confidence": 0.76, "bad_score": 0.547, "quality": 1.92, "kind": "incomplete", "p_incomplete": 0.76, "p_scribble": 0.01, "stray": 0.68, "box_area": 0.498, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"crocodile #34\"><path d=\"M488 206 L521 174 L583 155 L619 170 L638 217 M459 239 L172 294 L99 326 L63 363 L48 392 L55 439 L81 468 L219 494 L423 457 L619 406 L732 392 L772 399 M132 479 L179 512 L201 570 L255 476 L299 545 L317 548 L372 472 L416 523 L434 508 L474 439 L507 497 L539 497 L576 436 L612 457 L630 457 L652 479 L681 465 L714 399 M197 789 L248 621 L270 676 L299 712 L328 679 L346 618 L368 676 L386 687 L459 592 L481 665 L499 672 L539 654 L598 588 L638 650 L659 658 L692 607 L714 552 L765 603 M208 814 L164 799 L128 807 L121 843 L154 858 L310 869 L499 865 L750 825 L976 767\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "leaf|57", "category": "leaf", "index": 57, "top24": false, "confidence": 0.79, "bad_score": 0.547, "quality": 1.92, "kind": "incomplete", "p_incomplete": 0.79, "p_scribble": 0.0, "stray": 0.65, "box_area": 0.6468, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"leaf #57\"><path d=\"M72 976 L272 805 L323 743 L439 641 L596 452 L872 55 M297 801 L297 663 L334 547 L399 423 L505 285 L618 175 L734 99 L901 48 L952 48 M923 99 L938 245 L931 452 L840 681 L803 732 L745 779 L679 816 L523 860\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "wheel|37", "category": "wheel", "index": 37, "top24": false, "confidence": 0.84, "bad_score": 0.547, "quality": 2.0, "kind": "incomplete", "p_incomplete": 0.71, "p_scribble": 0.0, "stray": 0.84, "box_area": 0.7056000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"wheel #37\"><path d=\"M61 401 L72 299 L93 245 L195 168 L374 92 L454 73 L668 48 L749 59 L876 201 L963 376 L971 445 L945 594 L898 678 L785 787 L687 856 L574 914 L428 965 L301 976 L235 951 L170 860 L93 699 L53 492 L108 372 M527 481 L290 168 M508 434 L541 423 L690 321 L745 306 M505 463 L694 940 M497 492 L403 561 L283 681 L148 776 M144 779 L141 779 M487 467 L479 467\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "wheel|66", "category": "wheel", "index": 66, "top24": false, "confidence": 0.83, "bad_score": 0.545, "quality": 1.98, "kind": "incomplete", "p_incomplete": 0.83, "p_scribble": 0.0, "stray": 0.63, "box_area": 0.3526, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"wheel #66\"><path d=\"M48 402 L52 337 L121 253 L194 205 L318 172 L475 143 L651 136 L779 172 L837 212 L907 307 L947 410 L976 589 L976 680 L958 728 L877 797 L739 848 L618 877 L465 888 L377 888 L329 874 L220 797 L183 749 L114 603 L106 446 L121 402 M391 439 L384 406 L406 370 L465 315 L519 289 L633 282 L717 329 L786 417 L819 538 L819 585 L793 640 L717 706 L574 771 L486 779 L406 749 L344 698 L315 633 L307 552 L377 446 L428 402 L465 395 M629 315 L614 307 L479 760 M410 428 L505 479 L728 556 L848 618 M534 315 L541 391 L640 746 L644 885\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "owl|72", "category": "owl", "index": 72, "top24": false, "confidence": 0.71, "bad_score": 0.544, "quality": 1.8, "kind": "incomplete", "p_incomplete": 0.71, "p_scribble": 0.01, "stray": 0.64, "box_area": 0.6216, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"owl #72\"><path d=\"M168 255 L143 321 L150 383 L201 481 L241 521 L310 539 L372 510 L412 452 L430 386 L430 346 L401 277 L346 219 L310 201 L277 197 L230 212 L183 263 M572 223 L547 248 L507 328 L503 412 L554 488 L601 517 L634 525 L721 514 L765 477 L798 383 L794 263 L761 204 L689 164 L627 172 L550 223 M678 128 L587 114 L325 132 L230 164 L146 230 L99 299 L52 408 L48 481 L70 572 L121 678 L197 765 L270 820 L390 881 L477 903 L583 918 L729 918 M674 110 L710 106 L761 128 L823 164 L896 230 L940 295 L972 376 L976 430 L961 492 L889 612 L758 747 L619 823 L503 852 L423 856 M638 237 L583 270 L561 317 L550 379 L572 441 L612 481 L659 488 L710 467 L732 423 L725 328 L710 259 L663 208 L641 208 L623 215 M652 230 L608 266 L579 343\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "bowtie|37", "category": "bowtie", "index": 37, "top24": false, "confidence": 0.75, "bad_score": 0.541, "quality": 1.92, "kind": "incomplete", "p_incomplete": 0.7, "p_scribble": 0.0, "stray": 0.75, "box_area": 0.6237, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"bowtie #37\"><path d=\"M84 237 L84 976 L106 936 L576 557 M576 557 L579 598 L790 769 L940 918 L925 678 L889 416 L870 48 L841 66 L638 310 L543 405 L274 164 L245 99 L212 70 L197 95 L172 266 L146 528\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "floor lamp|29", "category": "floor lamp", "index": 29, "top24": false, "confidence": 0.73, "bad_score": 0.537, "quality": 1.82, "kind": "incomplete", "p_incomplete": 0.73, "p_scribble": 0.0, "stray": 0.61, "box_area": 0.6640000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"floor lamp #29\"><path d=\"M578 921 L976 885 M815 888 L823 768 L786 549 L724 424 L581 249 L465 147 L402 114 L344 103 L282 147 M322 169 L264 180 L48 289\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "diamond|45", "category": "diamond", "index": 45, "top24": false, "confidence": 0.75, "bad_score": 0.534, "quality": 1.97, "kind": "incomplete", "p_incomplete": 0.71, "p_scribble": 0.0, "stray": 0.75, "box_area": 0.7056000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"diamond #45\"><path d=\"M820 77 L135 59 L121 70 L99 154 L70 219 M838 84 L976 234 M48 248 L317 554 L507 794 L612 965 L641 940 L820 598 L907 376\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "compass|69", "category": "compass", "index": 69, "top24": false, "confidence": 0.75, "bad_score": 0.53, "quality": 2.0, "kind": "incomplete", "p_incomplete": 0.71, "p_scribble": 0.0, "stray": 0.75, "box_area": 0.6723000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"compass #69\"><path d=\"M364 209 L375 282 L379 205 L408 216 L521 282 L514 187 M784 457 L762 446 L740 465 L737 486 L766 494 L740 523 L737 545 L788 567 M558 691 L507 687 L485 702 L485 739 L539 782 L547 834 L477 855 M452 527 L580 362 L664 278 M938 253 L766 117 L707 85 L569 48 L309 48 L218 114 L145 205 L83 340 L68 454 L68 559 L83 665 L196 852 L280 910 L349 939 L594 976 L660 976 L711 950 L813 841 L945 622 L956 461 L916 351 L883 307 M116 461 L189 549 L203 556 L243 530 L317 545 L317 443 M455 519 L485 530 L485 508 L463 508 L474 530 L492 530\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "hexagon|48", "category": "hexagon", "index": 48, "top24": false, "confidence": 0.72, "bad_score": 0.52, "quality": 1.98, "kind": "incomplete", "p_incomplete": 0.72, "p_scribble": 0.02, "stray": 0.64, "box_area": 0.7308000000000001, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"hexagon #48\"><path d=\"M304 101 L318 127 L337 127 L629 61 L720 53 L768 123 L929 284 L954 368 L976 660 L855 748 L782 810 L760 843 L538 949 L450 971 M742 832 L490 770 L417 770 L406 762 M271 116 L293 127 L165 211 L77 291 L88 320 L88 470 L48 686 L220 733 L406 817\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "compass|39", "category": "compass", "index": 39, "top24": false, "confidence": 0.73, "bad_score": 0.511, "quality": 1.98, "kind": "incomplete", "p_incomplete": 0.73, "p_scribble": 0.0, "stray": 0.61, "box_area": 0.6720000000000002, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"compass #39\"><path d=\"M726 296 L697 212 L591 121 L397 48 L284 52 L218 95 L178 136 L119 227 L90 304 L79 380 L79 490 L97 578 L127 654 L163 720 L251 815 L390 914 L485 965 L539 976 L631 976 L678 965 L759 929 L872 841 L919 775 L945 695 L938 527 L846 300 L788 190 L686 92 L634 88 M496 227 L492 311 L514 238 L528 238 L569 300 L587 282 L594 223 L616 264 M583 834 L550 804 L503 812 L499 863 L517 881 L572 892 L638 888 L598 929 L521 965 M148 410 L148 446 L189 538 L214 538 L247 490 L273 530 L287 527 L309 468 L331 337 M843 439 L810 446 L795 461 L788 479 L821 490 L766 527 L762 581 L821 574 L901 527\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "ocean|26", "category": "ocean", "index": 26, "top24": false, "confidence": 0.91, "bad_score": 0.463, "quality": 0.41, "kind": "scribble", "p_incomplete": 0.16, "p_scribble": 0.77, "stray": 0.91, "box_area": 0.8741999999999999, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"ocean #26\"><path d=\"M201 976 L230 936 L328 867 L368 870 L470 794 L521 776 L667 674 L692 667 L739 678 L940 547 M419 634 L397 598 L343 550 L270 532 L168 547 L84 477 M532 386 L241 175 L161 139 L139 110 M663 263 L714 161 L703 117 L659 81 L543 48 M237 725 L168 714 L139 754 L95 765\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "animal migration|52", "category": "animal migration", "index": 52, "top24": false, "confidence": 0.72, "bad_score": 0.363, "quality": 1.0, "kind": "scribble", "p_incomplete": 0.08, "p_scribble": 0.72, "stray": 0.54, "box_area": 0.2925, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"animal migration #52\"><path d=\"M88 707 L139 739 L154 729 L285 448 M295 699 L343 743 L437 499 M241 936 L274 940 L325 976 L346 860 L379 776 M594 445 L616 492 L638 485 L812 124 M463 230 L503 350 L638 48 M860 350 L936 568\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "hurricane|67", "category": "hurricane", "index": 67, "top24": false, "confidence": 0.86, "bad_score": 0.325, "quality": 0.87, "kind": "scribble", "p_incomplete": 0.01, "p_scribble": 0.86, "stray": 0.32, "box_area": 0.16590000000000002, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"hurricane #67\"><path d=\"M517 457 L507 461 L507 490 L514 508 L532 505 L510 483 L492 512 L510 599 L528 628 L536 610 L532 559 L503 559 L467 625 L510 658 L612 621 L601 585 L437 530 L405 537 L445 727 L507 628 M441 563 L408 596 L507 610 L532 581 L492 570 L467 607 L477 632 L576 643 L590 632 L590 618 L503 585 L434 614 L441 665 L452 672 L456 599 L423 658 L492 687 L496 676 L485 690 L510 745 L579 687 L525 636 L481 687 L543 741 L849 639 L750 541 L277 501 L241 556 L445 607 L517 578 L485 534 L117 530 L92 607 L179 658 L314 625 L263 596 L230 654 L266 690 L365 738 L612 796 L820 639 L179 479 L52 472 L561 559 L48 272 L976 596 L288 508 L354 505 L215 454 L550 348 L881 501 L161 272 L52 166 L77 166 M874 410 L314 858 L201 858 L696 781 L259 785 L845 789 L223 770 L845 730 L48 676 L692 625 L881 625 L543 658 L951 639 L135 658 L84 628 L918 610 L910 621 L168 618 L514 588 L48 618 L918 563 L194 512 L852 388 L554 392 L48 330 L794 283 L135 341 L772 370 L801 388 L128 516 L812 512 L354 610 L961 625 L263 643\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "nose|70", "category": "nose", "index": 70, "top24": false, "confidence": 0.78, "bad_score": 0.324, "quality": 1.06, "kind": "scribble", "p_incomplete": 0.03, "p_scribble": 0.78, "stray": 0.38, "box_area": 0.0105, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"nose #70\"><path d=\"M55 786 L183 687 L322 497 L402 315 L461 77 L468 128 L505 136 L530 114 L545 70 L567 55 L589 106 L622 143 L644 125 L673 74 L702 340 L749 501 L812 614 L976 808 L976 782 L958 779 L739 804 L245 815 L114 812 L48 786 M256 826 L194 804 L161 823 L176 859 L231 881 L285 888 L329 877 L340 863 L337 848 L256 812 L161 804 M782 779 L717 790 L611 844 L494 936 L494 961 L581 969 L749 918 L812 885 L834 855 L841 841 L823 815 L728 790 L680 786\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "ocean|39", "category": "ocean", "index": 39, "top24": false, "confidence": 0.81, "bad_score": 0.324, "quality": 1.11, "kind": "scribble", "p_incomplete": 0.11, "p_scribble": 0.81, "stray": 0.24, "box_area": 0.9216, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"ocean #39\"><path d=\"M66 718 L114 699 L241 608 L397 554 L408 554 L397 568 L328 634 L314 667 L328 699 L372 703 L412 678 L510 557 L568 525 L619 514 L674 514 L612 543 L561 598 L547 692 L594 699 L652 667 L721 605 L827 426 L870 376 L947 321 L951 346 L910 434 L892 514 L881 645 L900 670 L925 674 L976 645 M52 849 L48 863 L70 863 L99 827 L332 430 L452 317 L543 255 L707 175 L779 161 L903 164\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "camouflage|73", "category": "camouflage", "index": 73, "top24": false, "confidence": 0.78, "bad_score": 0.298, "quality": 0.53, "kind": "scribble", "p_incomplete": 0.03, "p_scribble": 0.78, "stray": 0.27, "box_area": 0.7052, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"camouflage #73\"><path d=\"M201 172 L135 245 L77 346 L263 117 L110 394 L259 179 L255 204 L154 390 L292 208 L288 241 L208 379 L299 237 L295 263 L234 390 M241 423 L172 496 L81 645 L204 448 L99 689 L263 488 L255 521 L150 718 L201 630 L292 499 L212 674 L350 499 L350 528 L248 718 L299 634 M325 245 L426 103 L426 139 L339 317 L357 310 L550 92 L579 73 L474 350 L510 332 L663 172 L659 204 L579 368 L598 339 M405 477 L376 532 L397 510 L510 350 L430 517 L572 368 L561 416 L507 532 L616 383 L517 554 M503 543 L397 721 L496 532 L376 736 L459 550 L368 729 L503 576 L507 630 L467 750 L568 598 L557 656 L496 805 M652 365 L721 241 L750 204 L739 234 L616 492 L852 161 L779 332 L794 332 L947 179 L878 332 L961 204 L896 325 L910 317 M798 496 L747 565 L663 750 L787 536 L641 849 L772 623 L761 681 L710 805 L787 685 L870 579 L779 830 L910 616 L801 812 M143 725 L121 747 L77 852 L63 925 L164 729 L117 976 L212 801 L245 870 L230 954 L321 772 L303 947 L310 947\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}, {"key": "hurricane|73", "category": "hurricane", "index": 73, "top24": false, "confidence": 0.75, "bad_score": 0.272, "quality": 1.13, "kind": "scribble", "p_incomplete": 0.03, "p_scribble": 0.75, "stray": 0.19, "box_area": 0.6612, "svg": "<svg viewBox=\"0 0 1024 1024\" role=\"img\" aria-label=\"hurricane #73\"><path d=\"M714 568 L441 627 M456 543 L467 587 M856 892 L117 732 L405 743 L707 801 L416 739 L139 710 L350 710 L470 725 L725 787 L485 718 L95 692 L281 699 L539 743 L845 841 L681 761 L579 725 L368 696 L186 699 L95 714 L92 729 L110 747 L252 816 L590 947 L743 976 L703 932 L561 852 L463 830 L172 823 L81 845 L164 870 L594 936 L849 958 L747 892 L641 849 L517 823 L303 809 L183 823 L175 841 L288 874 L910 969 L790 907 L685 867 L572 841 L346 830 L190 849 L226 870 L405 929 L663 969 L929 976 L943 954 L878 878 L670 787 L416 729 L172 710 L710 823 L903 845 L816 761 L605 685 L354 630 L168 616 L485 699 L918 772 L863 718 L772 667 L630 619 L194 539 M161 565 L543 667 L834 732 L710 652 L572 598 L161 492 M103 496 L332 536 L721 641 L783 648 L412 510 L179 441 L849 583 L638 496 L252 376 L335 386 L517 430 L860 536 L525 368 L437 335 L303 306 L910 477 L743 383 L652 339 L452 274 L263 230 L830 419 L721 343 L543 263 L299 183 L452 212 L736 306 L881 343 L656 201 L547 154 L212 48 L696 259\" fill=\"none\" stroke=\"#172026\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><\/svg>"}];
+  const root = document.getElementById('jev-rest');
+  const grid = document.getElementById('jr-grid');
+  const empty = document.getElementById('jr-empty');
+  const search = document.getElementById('jr-search');
+  const doneEl = document.getElementById('jr-done');
+  const bar = document.getElementById('jr-bar-fill');
+  const counts = document.getElementById('jr-counts');
+  const csv = document.getElementById('jr-csv');
+  const status = document.getElementById('jr-status');
+  const bulk = document.getElementById('jr-bulk');
+  const state = new Map();
+  let filter = 'all';
+  let bulkArmed = false;
+
+  const esc = (s) => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const kindLabel = {complete:'完整', incomplete:'不完整', scribble:'乱线', duplicate:'多物体'};
+  const num = (v, n = 2) => Number(v).toFixed(n);
+
+  function cardHtml(d){
+    return `<div class="jr-thumb">${d.svg}</div>
+      <div class="jr-body">
+        <div class="jr-card-head">
+          <span class="jr-tier r">R</span>
+          <h2>${esc(d.category)} <span>#${d.index}</span></h2>
+          ${d.top24 ? '<span class="jr-top">前24</span>' : ''}
+        </div>
+        <p class="jr-verdict">JEV 建议：<b>删除</b> · 置信度 ${d.confidence.toFixed(2)}</p>
+        <div class="jr-meta">
+          <span>bad_score <b>${d.bad_score.toFixed(2)}</b></span>
+          <span>quality <b>${d.quality.toFixed(2)}</b></span>
+          <span>kind <b>${kindLabel[d.kind] || d.kind}</b></span>
+          <span>stray <b>${d.stray.toFixed(2)}</b></span>
+          <span>p_incomplete <b>${d.p_incomplete.toFixed(2)}</b></span>
+          <span>p_scribble <b>${d.p_scribble.toFixed(2)}</b></span>
+        </div>
+        <div class="jr-actions" role="group" aria-label="${esc(d.category)} #${d.index} 的确认">
+          <button type="button" class="jr-decision" data-action="delete" aria-pressed="false">删除</button>
+          <button type="button" class="jr-decision" data-action="keep" aria-pressed="false">保留</button>
+          <button type="button" class="jr-decision" data-action="maybe" aria-pressed="false">待定</button>
+        </div>
+      </div>`;
+  }
+
+  DATA.forEach(d => {
+    const card = document.createElement('article');
+    card.className = 'jr-card';
+    card.dataset.key = d.key;
+    card.dataset.top24 = d.top24 ? '1' : '0';
+    card.dataset.search = `${d.category} #${d.index}`.toLowerCase();
+    card.innerHTML = cardHtml(d);
+    grid.appendChild(card);
+  });
+  const cards = Array.from(grid.querySelectorAll('.jr-card'));
+  const decisionOf = card => state.get(card.dataset.key) || 'maybe';
+
+  function paintCard(card){
+    const dec = decisionOf(card);
+    card.dataset.decision = dec;
+    card.classList.toggle('is-delete', dec === 'delete');
+    card.classList.toggle('is-keep', dec === 'keep');
+    card.querySelectorAll('.jr-decision').forEach(b => {
+      b.setAttribute('aria-pressed', b.dataset.action === dec ? 'true' : 'false');
+    });
+  }
+
+  function countsNow(){
+    let del = 0, keep = 0;
+    cards.forEach(c => { const d = decisionOf(c); if (d === 'delete') del++; else if (d === 'keep') keep++; });
+    return {del, keep, undecided: cards.length - del - keep};
+  }
+
+  function paintProgress(){
+    const n = countsNow();
+    const decided = n.del + n.keep;
+    doneEl.textContent = `${decided} / ${cards.length}`;
+    bar.style.width = `${(decided / cards.length) * 100}%`;
+    counts.innerHTML = `删除 <b>${n.del}</b> · 保留 <b>${n.keep}</b> · 待定 <b>${n.undecided}</b>`;
+    root.querySelector('[data-count="undecided"]').textContent = n.undecided;
+    root.querySelector('[data-count="delete"]').textContent = n.del;
+    root.querySelector('[data-count="keep"]').textContent = n.keep;
+  }
+
+  function visible(card){
+    if (filter === 'top24' && card.dataset.top24 !== '1') return false;
+    if (filter === 'tail' && card.dataset.top24 === '1') return false;
+    if (filter === 'delete' && decisionOf(card) !== 'delete') return false;
+    if (filter === 'keep' && decisionOf(card) !== 'keep') return false;
+    if (filter === 'undecided' && decisionOf(card) !== 'maybe') return false;
+    const q = search.value.trim().toLowerCase();
+    if (q && !card.dataset.search.includes(q)) return false;
+    return true;
+  }
+
+  function applyFilter(){
+    let n = 0;
+    cards.forEach(c => { const show = visible(c); c.hidden = !show; if (show) n++; });
+    empty.hidden = n > 0;
+    root.querySelectorAll('.jr-chip').forEach(chip => {
+      chip.setAttribute('aria-pressed', chip.dataset.filter === filter ? 'true' : 'false');
+    });
+  }
+
+  grid.addEventListener('click', e => {
+    const btn = e.target.closest('.jr-decision');
+    if (!btn) return;
+    const card = btn.closest('.jr-card');
+    if (btn.dataset.action === 'maybe') state.delete(card.dataset.key);
+    else state.set(card.dataset.key, btn.dataset.action);
+    paintCard(card);
+    paintProgress();
+    applyFilter();
+  });
+
+  root.querySelectorAll('.jr-chip').forEach(chip => {
+    chip.addEventListener('click', () => { filter = chip.dataset.filter; applyFilter(); });
+  });
+  search.addEventListener('input', applyFilter);
+
+  bulk.addEventListener('click', () => {
+    if (!bulkArmed) {
+      bulkArmed = true;
+      bulk.textContent = '再点一次：全部标删除';
+      bulk.classList.add('is-armed');
+      status.textContent = '确认后会把 151 张全部标为删除；只影响本页选择，不改数据。';
+      return;
+    }
+    DATA.forEach(d => state.set(d.key, 'delete'));
+    cards.forEach(paintCard);
+    paintProgress();
+    applyFilter();
+    bulkArmed = false;
+    bulk.textContent = '全部标为删除';
+    bulk.classList.remove('is-armed');
+    status.textContent = '151 张已全部标为删除；可生成 CSV。';
+  });
+
+  document.getElementById('jr-reset').addEventListener('click', () => {
+    state.clear();
+    bulkArmed = false;
+    bulk.textContent = '全部标为删除';
+    bulk.classList.remove('is-armed');
+    cards.forEach(paintCard);
+    paintProgress();
+    applyFilter();
+    status.textContent = '已重置全部选择。';
+  });
+
+  document.getElementById('jr-make-csv').addEventListener('click', () => {
+    const head = ['category','index','decision','confidence','bad_score','quality','kind','p_incomplete','p_scribble','stray','box_area','top24'];
+    const lines = [head.join(',')];
+    const cell = v => { const s = String(v); return /[",]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    cards.forEach(c => {
+      const d = DATA.find(x => x.key === c.dataset.key);
+      const dec = decisionOf(c) === 'delete' ? '删除' : decisionOf(c) === 'keep' ? '保留' : '待定';
+      lines.push([d.category, d.index, dec, num(d.confidence), num(d.bad_score), num(d.quality),
+        d.kind, num(d.p_incomplete), num(d.p_scribble), num(d.stray), num(d.box_area), d.top24 ? 'Y' : 'N'].map(cell).join(','));
+    });
+    csv.value = lines.join('\n');
+    csv.focus(); csv.select();
+    status.textContent = `已生成 ${cards.length} 行 CSV；可全选复制。`;
+  });
+
+  document.getElementById('jr-copy').addEventListener('click', async () => {
+    if (!csv.value) document.getElementById('jr-make-csv').click();
+    try {
+      await navigator.clipboard.writeText(csv.value);
+      status.textContent = '已复制到剪贴板。';
+    } catch {
+      csv.focus(); csv.select();
+      status.textContent = '剪贴板不可用，已全选，请按 Ctrl/Cmd+C。';
+    }
+  });
+
+  cards.forEach(paintCard);
+  paintProgress();
+  applyFilter();
+})();
+</script>
+</div>
+</body></html>

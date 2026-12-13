@@ -1,0 +1,52 @@
+﻿tier,recommendation,confidence,bad_score,category,index,top24,coverage,quality,kind,kind_conf,p_incomplete,p_scribble,p_duplicate,stray,box_area
+P1,delete,0.97,0.81,blackberry,20,True,0.969,0.67,scribble,0.63,0.04,0.72,0.0,0.97,0.5994
+P1,delete,0.85,0.757,cactus,4,True,0.824,1.0,scribble,0.71,0.06,0.78,0.01,0.85,0.1224
+P1,delete,0.95,0.698,giraffe,2,True,0.804,0.58,scribble,0.93,0.01,0.95,0.0,0.03,0.8090999999999999
+P1,delete,0.7,0.677,goatee,11,True,0.808,0.92,scribble,0.6,0.03,0.7,0.0,0.56,0.07050000000000002
+P1,delete,0.82,0.635,giraffe,6,True,0.855,0.86,scribble,0.76,0.05,0.82,0.0,0.09,0.615
+P1,delete,0.95,0.865,stove,55,False,0.589,0.7,scribble,0.88,0.06,0.91,0.0,0.95,0.31570000000000004
+P1,delete,0.77,0.785,blackberry,61,False,0.944,0.43,scribble,0.69,0.02,0.77,0.0,0.6,0.584
+P1,delete,0.73,0.741,cloud,47,False,0.676,0.71,scribble,0.64,0.11,0.73,0.0,0.54,0.1113
+P1,delete,0.93,0.732,The Great Wall of China,27,False,0.601,0.34,scribble,0.91,0.02,0.93,0.01,0.01,0.6164
+P1,delete,0.71,0.728,hot dog,43,False,0.865,0.74,scribble,0.61,0.09,0.71,0.01,0.55,0.6075
+P1,delete,0.86,0.726,moon,70,False,0.896,0.7,scribble,0.81,0.04,0.86,0.03,0.34,0.1
+P1,delete,0.71,0.713,sandwich,64,False,0.728,1.14,scribble,0.61,0.15,0.71,0.02,0.71,0.7224999999999999
+P1,delete,0.77,0.699,rifle,70,False,0.63,0.51,scribble,0.69,0.09,0.77,0.0,0.13,0.23520000000000002
+P1,delete,0.87,0.692,bed,77,False,0.787,1.45,scribble,0.69,0.09,0.77,0.01,0.87,0.7221000000000001
+P1,delete,0.78,0.651,The Great Wall of China,44,False,0.699,0.71,scribble,0.71,0.06,0.78,0.02,0.07,0.3698
+P1,delete,0.81,0.626,submarine,37,False,0.621,0.94,scribble,0.75,0.05,0.81,0.0,0.12,0.3825
+P1,delete,0.85,0.613,paintbrush,59,False,0.709,1.29,scribble,0.8,0.03,0.85,0.01,0.31,0.5695
+P1,delete,0.86,0.605,giraffe,71,False,0.66,1.03,scribble,0.81,0.03,0.86,0.01,0.04,0.5074000000000001
+P1,delete,0.8,0.591,car,28,False,0.877,1.55,scribble,0.73,0.04,0.8,0.01,0.48,0.6264000000000001
+P1,delete,0.81,0.579,screwdriver,47,False,1.0,1.32,scribble,0.75,0.04,0.81,0.01,0.21,0.10660000000000006
+P1,delete,0.71,0.555,hockey puck,73,False,0.694,1.3,scribble,0.61,0.01,0.71,0.01,0.27,0.04080000000000001
+P2,delete,0.96,0.787,pillow,14,True,0.281,1.15,incomplete,0.91,0.93,0.02,0.01,0.96,0.17200000000000004
+P2,delete,0.98,0.783,hexagon,16,True,0.836,1.16,incomplete,0.97,0.98,0.01,0.0,0.9,0.38070000000000004
+P2,delete,0.99,0.722,saxophone,15,True,0.694,1.45,incomplete,0.81,0.86,0.02,0.01,0.99,0.6320000000000001
+P2,delete,0.85,0.711,bush,21,True,0.571,1.27,incomplete,0.8,0.85,0.04,0.01,0.77,0.248
+P2,delete,0.87,0.678,diamond,4,True,0.568,1.64,incomplete,0.81,0.86,0.06,0.01,0.87,0.19090000000000004
+P2,delete,0.96,0.669,hexagon,23,True,0.847,1.79,incomplete,0.89,0.92,0.0,0.0,0.96,0.6640000000000001
+P2,delete,0.88,0.668,helmet,18,True,0.766,1.62,incomplete,0.84,0.88,0.02,0.0,0.84,0.4988
+P2,delete,0.89,0.659,lobster,0,True,0.831,1.68,incomplete,0.81,0.86,0.01,0.0,0.89,0.6640000000000001
+P2,delete,0.97,0.654,octagon,10,True,0.78,1.86,incomplete,0.87,0.9,0.0,0.0,0.97,0.5124000000000001
+P2,delete,0.88,0.641,saxophone,8,True,0.649,1.72,incomplete,0.84,0.88,0.01,0.0,0.8,0.5986
+P2,delete,0.93,0.639,hexagon,4,True,0.473,1.8,incomplete,0.91,0.93,0.0,0.0,0.8,0.7303999999999999
+P2,delete,0.86,0.891,hexagon,29,False,0.434,0.44,incomplete,0.8,0.85,0.1,0.05,0.86,0.05040000000000001
+P2,delete,0.91,0.796,octagon,36,False,0.2,0.73,incomplete,0.88,0.91,0.03,0.05,0.64,0.12240000000000001
+P2,delete,0.98,0.739,octagon,34,False,0.76,1.45,incomplete,0.97,0.98,0.0,0.0,0.93,0.42600000000000005
+P2,delete,0.96,0.704,hexagon,34,False,0.576,1.43,incomplete,0.95,0.96,0.0,0.0,0.77,0.1825
+P2,delete,0.97,0.701,diamond,33,False,0.802,1.61,incomplete,0.96,0.97,0.0,0.0,0.89,0.044999999999999984
+P2,delete,0.95,0.699,octagon,29,False,0.644,1.51,incomplete,0.93,0.95,0.01,0.0,0.81,0.6474000000000001
+P2,delete,0.94,0.698,hot tub,58,False,0.526,1.57,incomplete,0.85,0.89,0.01,0.01,0.94,0.35640000000000005
+P2,delete,0.92,0.693,camel,36,False,0.414,1.31,incomplete,0.89,0.92,0.01,0.0,0.66,0.2352
+P2,delete,0.96,0.688,octagon,72,False,0.67,1.73,incomplete,0.93,0.95,0.0,0.0,0.96,0.5525000000000001
+P2,delete,0.97,0.685,rake,38,False,0.656,1.66,incomplete,0.84,0.88,0.01,0.0,0.97,0.5832
+P2,delete,0.93,0.659,octagon,60,False,0.701,1.75,incomplete,0.83,0.87,0.01,0.0,0.93,0.472
+P2,delete,0.86,0.654,helmet,74,False,1.0,1.53,incomplete,0.81,0.86,0.01,0.0,0.74,0.6468
+P2,delete,0.91,0.644,hourglass,35,False,0.623,1.76,incomplete,0.88,0.91,0.0,0.0,0.82,0.5628000000000001
+P2,delete,0.92,0.642,octagon,70,False,0.463,1.84,incomplete,0.84,0.88,0.0,0.0,0.92,0.4187
+P2,delete,0.92,0.624,hexagon,30,False,0.761,1.89,incomplete,0.8,0.85,0.0,0.0,0.92,0.3239
+P2,delete,0.94,0.617,octagon,31,False,0.76,1.89,incomplete,0.92,0.94,0.0,0.0,0.75,0.6300000000000001
+P2,delete,0.89,0.611,hexagon,25,False,0.881,1.76,incomplete,0.85,0.89,0.01,0.0,0.67,0.46399999999999997
+P2,delete,0.85,0.611,octopus,59,False,0.663,1.8,incomplete,0.8,0.85,0.02,0.0,0.75,0.6640000000000001
+P2,delete,0.88,0.564,triangle,42,False,0.838,1.98,incomplete,0.84,0.88,0.0,0.0,0.65,0.5893

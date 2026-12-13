@@ -1,0 +1,203 @@
+﻿tier,category,index,decision,confidence,bad_score,quality,kind,top24
+P2,hexagon,29,删除,0.86,0.89,0.44,incomplete,N
+R,hexagon,72,删除,0.87,0.88,0.55,incomplete,N
+P1,stove,55,删除,0.95,0.86,0.7,scribble,N
+P1,blackberry,20,删除,0.97,0.81,0.67,scribble,Y
+P2,octagon,36,删除,0.91,0.8,0.73,incomplete,N
+P2,pillow,14,删除,0.96,0.79,1.15,incomplete,Y
+P1,blackberry,61,删除,0.77,0.79,0.43,scribble,N
+P2,hexagon,16,删除,0.98,0.78,1.16,incomplete,Y
+R,paper clip,38,删除,0.96,0.78,1.0,incomplete,N
+R,streetlight,3,删除,0.84,0.76,0.98,incomplete,Y
+P1,cactus,4,删除,0.85,0.76,1.0,scribble,Y
+R,octagon,45,删除,0.75,0.75,0.89,incomplete,N
+P1,cloud,47,删除,0.73,0.74,0.71,scribble,N
+P2,octagon,34,删除,0.98,0.74,1.45,incomplete,N
+P1,The Great Wall of China,27,删除,0.93,0.73,0.34,scribble,N
+R,fork,64,删除,0.95,0.73,1.37,incomplete,N
+P1,hot dog,43,删除,0.71,0.73,0.74,scribble,N
+P1,moon,70,删除,0.86,0.73,0.7,scribble,N
+P2,saxophone,15,删除,0.99,0.72,1.45,incomplete,Y
+R,sock,8,删除,0.97,0.72,1.37,incomplete,Y
+R,The Eiffel Tower,23,删除,0.87,0.72,1.3,incomplete,Y
+P1,sandwich,64,删除,0.71,0.71,1.14,scribble,N
+R,drill,31,删除,0.83,0.71,1.37,incomplete,N
+R,penguin,49,删除,0.97,0.71,1.3,incomplete,N
+P2,bush,21,删除,0.85,0.71,1.27,incomplete,Y
+R,saxophone,45,删除,0.84,0.71,1.3,incomplete,N
+R,pliers,23,删除,0.87,0.71,1.39,incomplete,Y
+R,hockey stick,48,删除,0.91,0.71,1.39,incomplete,N
+R,rake,16,删除,0.95,0.7,1.43,incomplete,Y
+P2,hexagon,34,删除,0.96,0.7,1.43,incomplete,N
+R,The Eiffel Tower,8,保留,0.97,0.7,1.47,incomplete,Y
+P2,diamond,33,删除,0.97,0.7,1.61,incomplete,N
+P2,octagon,29,删除,0.95,0.7,1.51,incomplete,N
+P1,rifle,70,删除,0.77,0.7,0.51,scribble,N
+P1,giraffe,2,删除,0.95,0.7,0.58,scribble,Y
+P2,hot tub,58,删除,0.94,0.7,1.57,incomplete,N
+R,stop sign,0,删除,0.83,0.7,1.43,incomplete,Y
+P2,camel,36,删除,0.92,0.69,1.31,incomplete,N
+R,pliers,43,删除,0.91,0.69,1.33,incomplete,N
+P1,bed,77,删除,0.87,0.69,1.45,scribble,N
+R,feather,47,删除,0.74,0.69,1.31,incomplete,N
+P2,octagon,72,删除,0.96,0.69,1.73,incomplete,N
+P2,rake,38,删除,0.97,0.69,1.66,incomplete,N
+R,stethoscope,15,删除,0.96,0.68,1.54,incomplete,Y
+P2,diamond,4,删除,0.87,0.68,1.64,incomplete,Y
+P1,goatee,11,删除,0.7,0.68,0.92,scribble,Y
+R,dolphin,12,删除,0.94,0.67,1.46,incomplete,Y
+R,trumpet,27,删除,0.89,0.67,1.51,incomplete,N
+R,rhinoceros,8,删除,0.85,0.67,1.39,incomplete,Y
+P2,hexagon,23,删除,0.96,0.67,1.79,incomplete,Y
+R,octopus,18,删除,0.98,0.67,1.51,incomplete,Y
+R,pineapple,37,删除,0.91,0.67,1.57,incomplete,N
+P2,helmet,18,删除,0.88,0.67,1.62,incomplete,Y
+R,stethoscope,74,删除,0.74,0.67,1.26,incomplete,N
+R,bowtie,54,删除,0.79,0.66,1.38,incomplete,N
+R,hand,70,删除,0.99,0.66,1.56,incomplete,N
+R,fire hydrant,48,删除,0.97,0.66,1.55,incomplete,N
+R,shark,55,删除,0.74,0.66,1.38,incomplete,N
+R,fork,27,删除,0.94,0.66,1.63,incomplete,N
+R,eraser,19,删除,0.82,0.66,1.39,incomplete,Y
+P2,lobster,0,删除,0.89,0.66,1.68,incomplete,Y
+R,traffic light,8,删除,0.94,0.66,1.57,incomplete,Y
+P2,octagon,60,删除,0.93,0.66,1.75,incomplete,N
+R,jacket,15,删除,0.95,0.66,1.61,incomplete,Y
+R,compass,38,删除,0.8,0.66,1.62,incomplete,N
+P2,octagon,10,删除,0.97,0.65,1.86,incomplete,Y
+R,eraser,46,删除,0.77,0.65,1.37,incomplete,N
+P2,helmet,74,删除,0.86,0.65,1.53,incomplete,N
+R,dumbbell,79,删除,0.82,0.65,1.52,incomplete,N
+R,pliers,26,删除,0.85,0.65,1.56,incomplete,N
+P1,The Great Wall of China,44,删除,0.78,0.65,0.71,scribble,N
+R,compass,55,删除,0.72,0.65,1.44,incomplete,N
+R,violin,28,删除,0.94,0.65,1.64,incomplete,N
+R,eraser,55,删除,0.83,0.65,1.57,incomplete,N
+R,diamond,14,删除,0.92,0.65,1.77,incomplete,Y
+R,dresser,42,删除,0.96,0.65,1.78,incomplete,N
+R,bear,57,删除,0.8,0.65,1.51,incomplete,N
+P2,hourglass,35,删除,0.91,0.64,1.76,incomplete,N
+R,flip flops,59,删除,0.95,0.64,1.68,incomplete,N
+P2,octagon,70,删除,0.92,0.64,1.84,incomplete,N
+P2,saxophone,8,删除,0.88,0.64,1.72,incomplete,Y
+P2,hexagon,4,删除,0.93,0.64,1.8,incomplete,Y
+R,jacket,40,删除,0.78,0.64,1.54,incomplete,N
+R,vase,24,删除,0.97,0.64,1.75,incomplete,N
+R,pliers,15,删除,0.82,0.64,1.62,incomplete,Y
+P1,giraffe,6,删除,0.82,0.64,0.86,scribble,Y
+R,owl,38,删除,0.8,0.63,1.59,incomplete,N
+R,cello,3,删除,0.96,0.63,1.73,incomplete,Y
+R,feather,53,删除,0.77,0.63,1.48,incomplete,N
+R,bottlecap,4,删除,0.78,0.63,1.68,incomplete,Y
+R,bowtie,16,删除,0.82,0.63,1.7,incomplete,Y
+R,apple,32,删除,0.84,0.63,1.72,incomplete,N
+R,traffic light,34,删除,0.87,0.63,1.65,incomplete,N
+R,tent,46,删除,0.86,0.63,1.72,incomplete,N
+P1,submarine,37,删除,0.81,0.63,0.94,scribble,N
+P2,hexagon,30,删除,0.92,0.62,1.89,incomplete,N
+R,toothpaste,53,删除,0.92,0.62,1.72,incomplete,N
+R,owl,35,删除,0.88,0.62,1.73,incomplete,N
+R,pillow,59,删除,0.94,0.62,1.75,incomplete,N
+P2,octagon,31,删除,0.94,0.62,1.89,incomplete,N
+R,hamburger,45,删除,0.87,0.62,1.87,incomplete,N
+R,couch,3,删除,0.94,0.61,1.86,incomplete,Y
+R,bottlecap,54,删除,0.82,0.61,1.68,incomplete,N
+R,trumpet,22,删除,0.7,0.61,1.5,incomplete,Y
+R,screwdriver,13,删除,0.82,0.61,1.66,incomplete,Y
+P1,paintbrush,59,删除,0.85,0.61,1.29,scribble,N
+P2,hexagon,25,删除,0.89,0.61,1.76,incomplete,N
+R,hexagon,79,删除,0.96,0.61,1.94,incomplete,N
+P2,octopus,59,删除,0.85,0.61,1.8,incomplete,N
+R,bottlecap,12,删除,0.84,0.61,1.78,incomplete,Y
+R,bottlecap,9,删除,0.81,0.61,1.68,incomplete,Y
+R,smiley face,53,删除,0.73,0.61,1.6,incomplete,N
+R,castle,1,删除,0.9,0.61,1.8,incomplete,Y
+R,eraser,30,删除,0.75,0.61,1.57,incomplete,N
+R,underwear,3,删除,0.79,0.61,1.71,incomplete,Y
+R,compass,68,删除,0.94,0.61,1.89,incomplete,N
+R,crocodile,36,删除,0.91,0.61,1.8,incomplete,N
+R,diamond,49,删除,0.84,0.61,1.75,incomplete,N
+R,elephant,29,删除,0.72,0.61,1.57,incomplete,N
+R,saxophone,57,删除,0.83,0.61,1.72,incomplete,N
+R,sock,63,删除,0.87,0.61,1.74,incomplete,N
+R,diving board,17,删除,0.84,0.6,1.75,incomplete,Y
+R,boomerang,32,删除,0.93,0.6,1.79,incomplete,N
+R,door,30,删除,0.97,0.6,1.83,incomplete,N
+P1,giraffe,71,删除,0.86,0.6,1.03,scribble,N
+R,jacket,2,删除,0.9,0.6,1.75,incomplete,Y
+R,pliers,6,删除,0.79,0.6,1.79,incomplete,Y
+R,watermelon,23,删除,0.81,0.6,1.73,incomplete,Y
+R,bottlecap,49,删除,0.74,0.6,1.62,incomplete,N
+R,smiley face,20,删除,0.89,0.6,1.86,incomplete,Y
+R,map,66,删除,0.96,0.6,1.98,incomplete,N
+R,fork,78,删除,0.87,0.6,1.72,incomplete,N
+R,stop sign,32,删除,0.79,0.6,1.79,incomplete,N
+R,anvil,31,删除,0.84,0.6,1.8,incomplete,N
+R,The Eiffel Tower,0,待定,0.7,0.6,1.55,incomplete,Y
+R,door,8,删除,0.82,0.59,1.79,incomplete,Y
+R,scissors,48,删除,0.86,0.59,1.75,incomplete,N
+R,circle,38,删除,0.88,0.59,1.96,incomplete,N
+P1,car,28,删除,0.8,0.59,1.55,scribble,N
+R,snail,46,删除,0.75,0.59,1.67,incomplete,N
+R,spreadsheet,5,删除,0.87,0.59,1.87,incomplete,Y
+R,light bulb,21,删除,0.89,0.59,1.83,incomplete,Y
+R,stethoscope,16,删除,0.84,0.59,1.77,incomplete,Y
+R,soccer ball,15,删除,0.9,0.58,1.92,incomplete,Y
+R,marker,12,删除,0.87,0.58,1.83,incomplete,Y
+R,clock,43,删除,0.89,0.58,1.89,incomplete,N
+R,octagon,20,删除,0.79,0.58,1.91,incomplete,Y
+R,giraffe,46,删除,0.75,0.58,1.69,incomplete,N
+P1,screwdriver,47,删除,0.81,0.58,1.32,scribble,N
+R,bicycle,55,删除,0.71,0.58,1.7,incomplete,N
+R,ice cream,56,删除,0.84,0.58,1.82,incomplete,N
+R,diamond,70,删除,0.88,0.57,1.91,incomplete,N
+R,circle,46,删除,0.96,0.57,2.03,incomplete,N
+R,helmet,67,删除,0.85,0.57,1.86,incomplete,N
+R,octagon,15,删除,0.83,0.57,1.88,incomplete,Y
+R,shorts,29,删除,0.76,0.57,1.8,incomplete,N
+R,wheel,18,删除,0.91,0.57,1.96,incomplete,Y
+R,mosquito,20,删除,0.75,0.57,1.75,incomplete,Y
+R,shorts,12,删除,0.72,0.57,1.63,incomplete,Y
+R,eyeglasses,29,删除,0.89,0.57,1.95,incomplete,N
+P2,triangle,42,删除,0.88,0.56,1.98,incomplete,N
+R,diamond,55,删除,0.8,0.56,1.94,incomplete,N
+R,pizza,14,删除,0.82,0.56,2.0,incomplete,Y
+R,boomerang,31,删除,0.77,0.56,1.88,incomplete,N
+R,clock,75,删除,0.79,0.56,1.9,incomplete,N
+R,stop sign,31,删除,0.82,0.56,2.01,incomplete,N
+R,bush,56,删除,0.78,0.56,1.83,incomplete,N
+R,pants,44,删除,0.73,0.56,1.85,incomplete,N
+R,rhinoceros,19,删除,0.75,0.56,1.86,incomplete,Y
+P1,hockey puck,73,删除,0.71,0.56,1.3,scribble,N
+R,crocodile,69,保留,0.72,0.55,1.83,incomplete,N
+R,skateboard,77,删除,0.79,0.55,1.91,incomplete,N
+R,clock,21,删除,0.82,0.55,1.96,incomplete,Y
+R,banana,4,删除,0.77,0.55,1.87,incomplete,Y
+R,cup,19,删除,0.77,0.55,1.92,incomplete,Y
+R,crocodile,34,删除,0.76,0.55,1.92,incomplete,N
+R,leaf,57,删除,0.79,0.55,1.92,incomplete,N
+R,wheel,37,删除,0.84,0.55,2.0,incomplete,N
+R,chandelier,9,删除,0.7,0.55,1.82,incomplete,Y
+R,wheel,66,删除,0.83,0.55,1.98,incomplete,N
+R,owl,72,删除,0.71,0.54,1.8,incomplete,N
+R,vase,1,删除,0.76,0.54,1.92,incomplete,Y
+R,bowtie,37,删除,0.75,0.54,1.92,incomplete,N
+R,floor lamp,29,删除,0.73,0.54,1.82,incomplete,N
+R,clock,20,删除,0.77,0.54,1.98,incomplete,Y
+R,light bulb,6,删除,0.75,0.54,1.89,incomplete,Y
+R,diamond,45,删除,0.75,0.53,1.97,incomplete,N
+R,compass,69,待定,0.75,0.53,2.0,incomplete,N
+R,saw,22,删除,0.73,0.52,1.91,incomplete,Y
+R,hexagon,48,删除,0.72,0.52,1.98,incomplete,N
+R,compass,39,删除,0.73,0.51,1.98,incomplete,N
+R,ocean,26,删除,0.91,0.46,0.41,scribble,N
+R,garden,20,删除,0.86,0.42,1.12,scribble,Y
+R,animal migration,2,删除,0.71,0.4,1.09,scribble,Y
+R,animal migration,52,删除,0.72,0.36,1.0,scribble,N
+R,tornado,4,删除,0.72,0.35,1.24,scribble,Y
+R,hurricane,67,删除,0.86,0.33,0.87,scribble,N
+R,nose,70,删除,0.78,0.32,1.06,scribble,N
+R,ocean,39,删除,0.81,0.32,1.11,scribble,N
+R,ocean,3,删除,0.72,0.32,1.16,scribble,Y
+R,camouflage,73,删除,0.78,0.3,0.53,scribble,N
+R,hurricane,73,删除,0.75,0.27,1.13,scribble,N
