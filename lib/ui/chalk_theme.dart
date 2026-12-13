@@ -1,3 +1,6 @@
+import 'dart:ui' show Brightness;
+
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoThemeData;
 import 'package:flutter/material.dart' show Color;
 
 /// 「工作室器物感」的单一色板。
@@ -43,3 +46,17 @@ class ChalkColors {
   static const sheet = Color(0xFF304236);
   static const raised = Color(0xFF26362B);
 }
+
+/// 界面主题（粉笔调色板）。
+///
+/// 浅色色板还没做：两种亮度都返回现有的深色配色，亮度字段也固定深色——
+/// 它决定状态栏与 Cupertino 默认文字色，浅色色板补上后再按 [brightness] 取。
+CupertinoThemeData chalkTheme(Brightness brightness) => const CupertinoThemeData(
+      brightness: Brightness.dark,
+      // 粉笔黄：按钮 / 开关 / 滑条等交互强调色
+      primaryColor: Color(0xFFEBD65A),
+      // 黑板绿黑（与画布同色）
+      scaffoldBackgroundColor: Color(0xFF1B2620),
+      // 导航栏半透明深绿
+      barBackgroundColor: Color(0xF01B2620),
+    );

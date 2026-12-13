@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:veneer/veneer.dart';
 import 'package:chalkboard_mvp/ai/ai_storage.dart' as kv;
 import 'package:chalkboard_mvp/engine/stroke.dart';
+import 'package:chalkboard_mvp/ui/appearance.dart';
 import 'package:chalkboard_mvp/ui/brush_settings.dart';
 import 'package:chalkboard_mvp/ui/chrome/chrome.dart';
 import 'package:chalkboard_mvp/ui/pages/guide_page.dart';
@@ -172,5 +173,20 @@ void main() {
         matching: find.byIcon(CupertinoIcons.chevron_back)));
     await tester.pumpAndSettle();
     expect(find.byType(SettingsPage), findsOneWidget);
+  });
+
+  testWidgets('设置页：外观默认跟随系统，可切到深色并落盘', (tester) async {
+    kv.write(kAppearanceKey, '');
+    loadAppearance();
+    await _openSettings(tester);
+
+    expect(find.text('外观'), findsOneWidget);
+    expect(appearanceMode.value, AppearanceMode.system);
+
+    await tester.tap(find.text('深色'));
+    await tester.pumpAndSettle();
+
+    expect(appearanceMode.value, AppearanceMode.dark);
+    expect(kv.read(kAppearanceKey), 'dark');
   });
 }

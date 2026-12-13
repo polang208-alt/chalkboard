@@ -1,5 +1,5 @@
 import 'package:cupertino_ui/cupertino_ui.dart'
-    show CupertinoApp, CupertinoThemeData, GlobalCupertinoLocalizations;
+    show CupertinoApp, GlobalCupertinoLocalizations;
 import 'package:flutter/foundation.dart'
     show LicenseRegistry, LicenseEntryWithLineBreaks;
 // Cupertino 的本地化委托必须用 cupertino_ui 自己那份（类型与 SDK 版本不同）；
@@ -8,12 +8,23 @@ import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalMaterialLocalizations, GlobalWidgetsLocalizations;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart'
-    show WidgetsFlutterBinding, runApp, Widget, BuildContext, StatelessWidget;
+    show
+        WidgetsBinding,
+        WidgetsFlutterBinding,
+        runApp,
+        Widget,
+        BuildContext,
+        StatefulWidget,
+        State,
+        WidgetsBindingObserver,
+        ValueListenableBuilder;
 import 'dart:async' show unawaited;
-import 'dart:ui' show Brightness, Color, Locale;
+import 'dart:ui' show Locale;
 
 import 'ai/ai_storage.dart';
 import 'perf/perf_trace.dart';
+import 'ui/appearance.dart';
+import 'ui/chalk_theme.dart';
 import 'ui/chrome/chrome.dart';
 import 'ui/sheets/intent_sheet_app.dart';
 import 'ui/veneer_spike/spike_entry.dart';
@@ -58,6 +69,7 @@ Future<void> main() async {
         await rootBundle.loadString('assets/doodles/NOTICE.txt'));
   });
   PerfTrace.mark('runApp');
+  loadAppearance();
   runApp(const ChalkboardApp());
   // 预热原生面板的引擎，让第一次打开不用等它启动。
   unawaited(chromePrewarmSheet(intentSheetEntrypoint));
@@ -67,39 +79,60 @@ Future<void> main() async {
 @pragma('vm:entry-point')
 void intentSheet(List<String> args) => runChromeSheetApp(const IntentSheetApp());
 
-/// iOS 风格壳：CupertinoApp + 粉笔调色板暗色主题。
+/// iOS 风格壳：CupertinoApp + 粉笔调色板主题（深浅由 [AppearanceMode] 决定）。
 /// （M3 起全面 Cupertino 化：大标题导航、右滑返回、系统动作表/对话框。）
-class ChalkboardApp extends StatelessWidget {
+class ChalkboardApp extends StatefulWidget {
   const ChalkboardApp({super.key});
 
   @override
+  State<ChalkboardApp> createState() => _ChalkboardAppState();
+}
+
+class _ChalkboardAppState extends State<ChalkboardApp>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// 系统深浅切换：跟随系统时主题要跟着变。
+  @override
+  void didChangePlatformBrightness() => setState(() {});
+
+  @override
   Widget build(BuildContext context) {
-    return CupertinoApp(
-      title: '粉笔黑板',
-      debugShowCheckedModeBanner: false,
-      navigatorObservers: chromeNavigatorObservers(),
-      theme: CupertinoThemeData(
-        brightness: Brightness.dark,
-        // 粉笔黄：按钮 / 开关 / 滑条等交互强调色
-        primaryColor: Color(0xFFEBD65A),
-        // 黑板绿黑（与画布同色）
-        scaffoldBackgroundColor: Color(0xFF1B2620),
-        // 导航栏半透明深绿
-        barBackgroundColor: Color(0xF01B2620),
-      ),
-      // 混入 Material localizations 兜底：个别遗留 Material 组件
-      // （如文本选择菜单）在完全 Cupertino 化完成前仍可能查询它。
-      localizationsDelegates: [
-        GlobalCupertinoLocalizations.delegate,
-        ...chromeExtraLocalizationsDelegates(),
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-      ],
-      supportedLocales: [
-        Locale('zh', 'CN'),
-        Locale('en', 'US'),
-      ],
-      home: ChromeRoot(child: spikeHome()),
+    return ValueListenableBuilder<AppearanceMode>(
+      valueListenable: appearanceMode,
+      builder: (context, mode, _) {
+        final brightness = resolveAppearance(mode,
+            WidgetsBinding.instance.platformDispatcher.platformBrightness);
+        return CupertinoApp(
+          title: '粉笔黑板',
+          debugShowCheckedModeBanner: false,
+          navigatorObservers: chromeNavigatorObservers(),
+          theme: chalkTheme(brightness),
+          // 混入 Material localizations 兜底：个别遗留 Material 组件
+          // （如文本选择菜单）在完全 Cupertino 化完成前仍可能查询它。
+          localizationsDelegates: [
+            GlobalCupertinoLocalizations.delegate,
+            ...chromeExtraLocalizationsDelegates(),
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+          ],
+          supportedLocales: const [
+            Locale('zh', 'CN'),
+            Locale('en', 'US'),
+          ],
+          home: ChromeRoot(child: spikeHome()),
+        );
+      },
     );
   }
 }

@@ -392,5 +392,28 @@ void main() {
       expect(await chromeSheetRequest('ping'), 'ok:ping');
       expect(requests, ['ping']);
     });
+
+    testWidgets('原生面板：贴内容高度时内容原样渲染（复刻）', (tester) async {
+      await pumpApp(
+        tester,
+        Builder(
+          builder: (ctx) => CupertinoButton(
+            onPressed: () => showChromeNativeSheet<void>(
+              ctx,
+              entrypoint: 'demoSheet',
+              payload: const {'a': 1},
+              onRequest: (name, args) async => null,
+              sizeToContent: true,
+              builder: (_) => chromeSheetContent(const Text('贴内容高度')),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.text('贴内容高度'), findsOneWidget);
+    });
   });
 }

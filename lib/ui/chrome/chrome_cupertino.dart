@@ -176,6 +176,7 @@ Future<void> chromeSheetClose(BuildContext context) =>
 Future<void> chromePrewarmSheet(String entrypoint) async {}
 
 /// 原生面板。cupertino 后端没有独立引擎，直接用 [builder] 画 Flutter 面板。
+/// [sizeToContent] 不适用：modal popup 本来就只和内容一样高。
 Future<T?> showChromeNativeSheet<T>(
   BuildContext context, {
   required String entrypoint,
@@ -183,10 +184,14 @@ Future<T?> showChromeNativeSheet<T>(
   required ChromeSheetRequestHandler onRequest,
   required WidgetBuilder builder,
   List<double> detents = const [1.0],
+  bool sizeToContent = false,
   bool dismissible = true,
 }) =>
     showChromeSheet<T>(context,
         builder: builder, detents: detents, dismissible: dismissible);
+
+/// 原生面板的内容：让面板高度跟着内容走。cupertino 后端的面板自己量内容，原样返回。
+Widget chromeSheetContent(Widget child) => child;
 
 /// 面板的表面：cupertino 后端就是面板原来的容器（底色 + 圆角顶 + 投影）。
 class ChromeSheetSurface extends StatelessWidget {

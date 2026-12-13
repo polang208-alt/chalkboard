@@ -221,6 +221,10 @@ Future<void> chromePrewarmSheet(String entrypoint) =>
 /// 原生面板：veneer 的 UIKit sheet（液态玻璃，UIKit 的档位、抓手与拖拽）。
 /// 面板跑在自己的引擎里，不共享主 app 的状态：数据走 [payload]，面板发回的动作走
 /// [onRequest]。[builder] 是拿不到原生面板时（Android、iOS 15–25）画的 Flutter 面板。
+///
+/// [sizeToContent]：原生面板多一个「内容高度」档位并停在它上面（面板里的内容要用
+/// [chromeSheetContent] 包起来），滚动内容也不再把它推到全高——全高时 iOS 26 的
+/// 液态玻璃会变成不透明。
 Future<T?> showChromeNativeSheet<T>(
   BuildContext context, {
   required String entrypoint,
@@ -228,6 +232,7 @@ Future<T?> showChromeNativeSheet<T>(
   required ChromeSheetRequestHandler onRequest,
   required WidgetBuilder builder,
   List<double> detents = const [1.0],
+  bool sizeToContent = false,
   bool dismissible = true,
 }) async {
   if (!chromeUsesVeneer) {
@@ -239,6 +244,9 @@ Future<T?> showChromeNativeSheet<T>(
         detents: detents,
         dismissible: dismissible);
   }
+  final fit = sizeToContent && useNativeLayer(context);
+  // 内容高度已经覆盖更小的档位，其余档位只留最大的那个。
+  final fractions = fit ? [detents.reduce((a, b) => a > b ? a : b)] : detents;
   _nativeSheetOnRequest = onRequest;
   NativeSheet.setRequestHandler(_handleNativeSheetRequest);
   try {
@@ -249,7 +257,12 @@ Future<T?> showChromeNativeSheet<T>(
       builder: (ctx) => ChromeSheetScope(child: Builder(builder: builder)),
       entrypoint: entrypoint,
       payload: payload,
-      detents: [for (final d in detents) NativeSheetDetent.fraction(d)],
+      detents: [
+        if (fit) const NativeSheetDetent.content(),
+        for (final d in fractions) NativeSheetDetent.fraction(d),
+      ],
+      initialDetent: fit ? const NativeSheetDetent.content() : null,
+      expandsOnScroll: !sizeToContent,
       isDismissible: dismissible,
       // 只影响 Flutter 回落面板的表面；原生面板的材质是 UIKit 自己的。
       backgroundColor: ChalkColors.sheet.withValues(alpha: 0.74),
@@ -260,6 +273,10 @@ Future<T?> showChromeNativeSheet<T>(
     }
   }
 }
+
+/// 原生面板的内容：让面板高度跟着内容走（[showChromeNativeSheet] 的
+/// `sizeToContent`）。面板外的上下文里原样返回。
+Widget chromeSheetContent(Widget child) => NativeSheetContent(child: child);
 
 Future<Object?> _handleNativeSheetRequest(String name, Object? arguments) =>
     _nativeSheetOnRequest?.call(name, arguments) ?? Future.value();

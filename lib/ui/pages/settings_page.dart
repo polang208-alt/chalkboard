@@ -10,6 +10,7 @@ import '../../trace/trace_mode.dart';
 import '../../trace/ocr_language.dart';
 import 'stroke_preview.dart';
 import '../../ai/http_ai_transport.dart';
+import '../appearance.dart';
 import '../brush_settings.dart';
 import '../chalk_theme.dart';
 import '../chrome/chrome.dart';
@@ -44,6 +45,7 @@ class _SettingsPageState extends State<SettingsPage> {
   late final TextEditingController _apiKey;
   late final TextEditingController _model;
   ThinkingMode _thinking = ThinkingMode.auto;
+  AppearanceMode _appearance = appearanceMode.value;
   AiConfig? _saved;
   TraceMode _traceMode = TraceMode.lineArt;
   OcrLanguage _ocrLanguage = OcrLanguage.general;
@@ -178,6 +180,24 @@ class _SettingsPageState extends State<SettingsPage> {
             child: Text('描摹、笔触与 AI 偏好 · 本机保存',
                 style: TextStyle(color: Color(0xFFA4B09D), fontSize: 12)),
           ),
+          _section('外观', [
+            _tile(
+              title: '主题',
+              trailing: ChromeSegmented<AppearanceMode>(
+                value: _appearance,
+                items: const {
+                  AppearanceMode.system: '跟随系统',
+                  AppearanceMode.light: '浅色',
+                  AppearanceMode.dark: '深色',
+                },
+                onChanged: (m) {
+                  HapticFeedback.selectionClick();
+                  setState(() => _appearance = m);
+                  saveAppearance(m);
+                },
+              ),
+            ),
+          ]),
           _section('图片描摹模式', [
             _tile(
               title: '描摹方式',

@@ -51,19 +51,34 @@ class _IntentSheetAppState extends State<IntentSheetApp> {
       ],
       supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],
       home: Builder(
-        builder: (ctx) => IntentSheet(
-          modelReady: payload['modelReady'] as bool? ?? false,
-          modelHost: payload['modelHost'] as String?,
-          initialText: payload['initialText'] as String? ?? '',
-          onSubmit: (q) => chromeSheetRequest('submit', {'text': q}),
-          onClose: () => chromeSheetClose(ctx),
-          onOpenSettings: () async {
-            // 先让主 app 打开设置页，再关掉自己（请求要趁面板还开着发出去）。
-            await chromeSheetRequest('openSettings');
-            if (ctx.mounted) await chromeSheetClose(ctx);
-          },
+        // chromeSheetContent：让面板高度跟着内容走（主 app 打开时传了 sizeToContent）。
+        builder: (ctx) => chromeSheetContent(
+          // 面板自己的引擎里，视图高度就是面板高度；IntentSheet 按视图高度限高，
+          // 面板贴着内容高度时会越缩越小——这里把尺寸换成整屏。
+          MediaQuery(
+            data: MediaQuery.of(ctx).copyWith(size: _screenSize(ctx)),
+            child: IntentSheet(
+              modelReady: payload['modelReady'] as bool? ?? false,
+              modelHost: payload['modelHost'] as String?,
+              initialText: payload['initialText'] as String? ?? '',
+              onSubmit: (q) => chromeSheetRequest('submit', {'text': q}),
+              onClose: () => chromeSheetClose(ctx),
+              onOpenSettings: () async {
+                // 先让主 app 打开设置页，再关掉自己（请求要趁面板还开着发出去）。
+                await chromeSheetRequest('openSettings');
+                if (ctx.mounted) await chromeSheetClose(ctx);
+              },
+            ),
+          ),
         ),
       ),
     );
   }
+}
+
+/// 整屏的逻辑尺寸（面板引擎的视图只是面板自己那一块）。
+Size _screenSize(BuildContext context) {
+  final display = View.of(context).display;
+  return Size(display.size.width / display.devicePixelRatio,
+      display.size.height / display.devicePixelRatio);
 }

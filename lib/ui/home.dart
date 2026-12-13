@@ -1896,6 +1896,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         return null;
       },
       detents: const [0.5, 1.0],
+      // 原生面板停在内容高度（浮在板面上的玻璃卡）；上拉到全高时 iOS 26 会把玻璃变不透明。
+      sizeToContent: true,
       builder: (ctx) => IntentSheet(
         modelReady: ready,
         modelHost: host,
