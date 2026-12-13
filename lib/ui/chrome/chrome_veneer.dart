@@ -426,15 +426,33 @@ class ChromeSegmented<T extends Object> extends StatelessWidget {
     }
     final keys = items.keys.toList();
     final index = keys.indexOf(value);
-    return NativeSegmentedControl(
-      labels: items.values.toList(),
-      selectedIndex: index < 0 ? 0 : index,
-      onValueChanged: (i) => onChanged(keys[i]),
-      selectedColor: _cardPressed,
-      textColor: ChalkColors.secondary,
-      selectedTextColor: ChalkColors.cream,
+    final labels = items.values.toList();
+    return SizedBox(
+      width: _segmentedWidth(labels),
+      child: NativeSegmentedControl(
+        labels: labels,
+        selectedIndex: index < 0 ? 0 : index,
+        onValueChanged: (i) => onChanged(keys[i]),
+        selectedColor: _cardPressed,
+        textColor: ChalkColors.secondary,
+        selectedTextColor: ChalkColors.cream,
+      ),
     );
   }
+}
+
+/// 原生分段控件按给定的宽度铺满。平台视图在宽度无界的槽位里（列表行尾、Row 里的
+/// 非弹性子组件）会被拉成无限宽，iOS 上直接崩，所以这里按标签量出一个有限宽度：
+/// 每段用 13pt 系统字体量文字，再留出 UIKit 自己的左右内边距。
+double _segmentedWidth(List<String> labels) {
+  final painter = TextPainter(textDirection: TextDirection.ltr);
+  var width = 0.0;
+  for (final label in labels) {
+    painter.text = TextSpan(text: label, style: const TextStyle(fontSize: 13));
+    painter.layout();
+    width += painter.width + 44;
+  }
+  return width;
 }
 
 /// 浮在内容上的容器：veneer 上是 Liquid Glass（平台视图，内容仍是 Flutter）。

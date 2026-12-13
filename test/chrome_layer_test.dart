@@ -338,5 +338,27 @@ void main() {
       await tester.pumpAndSettle();
       expect(picked, ['长按', '点按']);
     });
+
+    testWidgets('分段控件在宽度无界的槽位里也是有限宽度（复刻）', (tester) async {
+      await pumpApp(
+        tester,
+        Row(
+          children: [
+            ChromeSegmented<int>(
+              value: 0,
+              items: const {0: '临摹', 1: '誊写'},
+              onChanged: (_) {},
+            ),
+          ],
+        ),
+      );
+
+      // 平台视图在无界槽位里会被拉成无限宽（iOS 上会崩），这里必须给出有限宽度。
+      final size = tester.getSize(find.byType(NativeSegmentedControl));
+      expect(size.width.isFinite, isTrue);
+      expect(size.width, greaterThan(0));
+      expect(size.width, lessThan(400));
+      expect(size.height, 32);
+    });
   });
 }
