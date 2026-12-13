@@ -1,6 +1,6 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 
-import '../chalk_theme.dart';
+import '../app_palette.dart';
 import '../chrome/chrome.dart';
 
 /// 「让 AI 接过画笔」输入 sheet。
@@ -35,6 +35,8 @@ class IntentSheet extends StatefulWidget {
 }
 
 class _IntentSheetState extends State<IntentSheet> {
+  AppPalette get _p => AppPaletteScope.of(context);
+
   late final TextEditingController _ctrl =
       TextEditingController(text: widget.initialText);
 
@@ -66,7 +68,7 @@ class _IntentSheetState extends State<IntentSheet> {
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: maxHeight),
         child: ChromeSheetSurface(
-          color: ChalkColors.sheet,
+          color: _p.sheet,
           padding: EdgeInsets.fromLTRB(24, 10, 24, 18 + bottom),
           child: SingleChildScrollView(
             child: Column(
@@ -79,10 +81,10 @@ class _IntentSheetState extends State<IntentSheet> {
                   height: 44,
                   child: Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Text('让 AI 接过画笔',
                             style: TextStyle(
-                                color: ChalkColors.cream,
+                                color: _p.label,
                                 fontSize: 17,
                                 fontWeight: FontWeight.w600)),
                       ),
@@ -91,11 +93,11 @@ class _IntentSheetState extends State<IntentSheet> {
                   ),
                 ),
                 if (!widget.modelReady) ...[
-                  const Text(
+                  Text(
                     '需要先在设置里配置视觉模型（端点由你自己填）。'
                     '没有模型时 AI 不会替你写画——想直接画现成物体，用「画一张涂鸦」。',
                     style: TextStyle(
-                        color: Color(0xFFB3C0A9), fontSize: 12, height: 1.7),
+                        color: _p.secondaryLabel, fontSize: 12, height: 1.7),
                   ),
                   const SizedBox(height: 14),
                   _secondaryButton('去设置', widget.onOpenSettings),
@@ -108,15 +110,14 @@ class _IntentSheetState extends State<IntentSheet> {
                     autofocus: false,
                     maxLength: 60,
                     placeholder: '想让它做什么？例如：把这段续写下去 / 画只猫在右上角',
-                    style:
-                        const TextStyle(color: ChalkColors.cream, fontSize: 16),
-                    cursorColor: ChalkColors.yellow,
+                    style: TextStyle(color: _p.label, fontSize: 16),
+                    cursorColor: _p.accent,
                     padding:
                         const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF1E3025),
+                      color: _p.field,
                       borderRadius: BorderRadius.circular(9),
-                      border: Border.all(color: const Color(0x33F6F1E4)),
+                      border: Border.all(color: _p.fieldBorder),
                     ),
                     onSubmitted: (_) => _submit(),
                   ),
@@ -137,11 +138,10 @@ class _IntentSheetState extends State<IntentSheet> {
                   const SizedBox(height: 14),
                   _primaryButton('交给 AI', _submit),
                   const SizedBox(height: 6),
-                  const Text(
+                  Text(
                     '提交后弹窗关闭，AI 直接落笔；不满意就在 AI 菜单里撤销。',
                     textAlign: TextAlign.center,
-                    style: TextStyle(
-                        color: Color(0xFF8FA08A), fontSize: 11.5),
+                    style: TextStyle(color: _p.tertiaryLabel, fontSize: 11.5),
                   ),
                 ],
               ],
@@ -160,8 +160,8 @@ class _IntentSheetState extends State<IntentSheet> {
               '失败只落本地规则，不会换别的服务再试。'
           : 'AI 会把当前板面截图发到你配置的端点 $host；'
               '失败只落本地规则，不会换别的服务再试。',
-      style: const TextStyle(
-          color: Color(0xFF8FA08A), fontSize: 11.5, height: 1.6),
+      style: TextStyle(
+          color: _p.secondaryLabel, fontSize: 11.5, height: 1.6),
     );
   }
 
@@ -175,12 +175,12 @@ class _IntentSheetState extends State<IntentSheet> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
           decoration: BoxDecoration(
-            color: const Color(0x0DF6F1E4),
+            color: _p.chip,
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: const Color(0x26F6F1E4)),
+            border: Border.all(color: _p.chipBorder),
           ),
           child: Text(text,
-              style: const TextStyle(color: Color(0xFFD7DDCE), fontSize: 13)),
+              style: TextStyle(color: _p.label, fontSize: 13)),
         ),
       ),
     );
@@ -197,13 +197,13 @@ class _IntentSheetState extends State<IntentSheet> {
         child: Container(
           height: 52,
           decoration: BoxDecoration(
-            color: onTap == null ? const Color(0x66EBD65A) : ChalkColors.yellow,
+            color: onTap == null ? _p.accent.withValues(alpha: 0.4) : _p.accent,
             borderRadius: BorderRadius.circular(12),
           ),
           alignment: Alignment.center,
           child: Text(label,
-              style: const TextStyle(
-                  color: Color(0xFF25372D),
+              style: TextStyle(
+                  color: _p.onAccent,
                   fontSize: 17,
                   fontWeight: FontWeight.w600)),
         ),
@@ -224,9 +224,7 @@ class _IntentSheetState extends State<IntentSheet> {
           child: Center(
             child: Text(label,
                 style: TextStyle(
-                    color: onTap == null
-                        ? const Color(0x668FA08A)
-                        : const Color(0xFFD4DFC7),
+                    color: onTap == null ? _p.tertiaryLabel : _p.accent,
                     fontSize: 15)),
           ),
         ),
@@ -248,12 +246,11 @@ class _IntentSheetState extends State<IntentSheet> {
             child: Container(
               width: 32,
               height: 32,
-              decoration: const BoxDecoration(
-                color: Color(0x0FF6F1E4),
+              decoration: BoxDecoration(
+                color: _p.iconButton,
                 shape: BoxShape.circle,
               ),
-              child: const Icon(CupertinoIcons.xmark,
-                  size: 16, color: Color(0xFFCAD4C0)),
+              child: Icon(CupertinoIcons.xmark, size: 16, color: _p.icon),
             ),
           ),
         ),

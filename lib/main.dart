@@ -9,6 +9,7 @@ import 'package:flutter_localizations/flutter_localizations.dart'
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart'
     show
+        AppLifecycleState,
         WidgetsBinding,
         WidgetsFlutterBinding,
         runApp,
@@ -24,7 +25,7 @@ import 'dart:ui' show Locale;
 import 'ai/ai_storage.dart';
 import 'perf/perf_trace.dart';
 import 'ui/appearance.dart';
-import 'ui/chalk_theme.dart';
+import 'ui/app_palette.dart';
 import 'ui/chrome/chrome.dart';
 import 'ui/sheets/sheet_app.dart';
 import 'ui/veneer_spike/spike_entry.dart';
@@ -70,6 +71,7 @@ Future<void> main() async {
   });
   PerfTrace.mark('runApp');
   loadAppearance();
+  applyNativeAppearance();
   runApp(const ChalkboardApp());
   // 预热原生面板的引擎，让第一次打开不用等它启动。
   unawaited(chromePrewarmSheet(chromeSheetEntrypoint));
@@ -79,7 +81,8 @@ Future<void> main() async {
 @pragma('vm:entry-point')
 void chromeSheet(List<String> args) => runChromeSheetApp(const ChromeSheetApp());
 
-/// iOS 风格壳：CupertinoApp + 粉笔调色板主题（深浅由 [AppearanceMode] 决定）。
+/// iOS 风格壳：CupertinoApp + 统一色板（深浅由 [AppearanceMode]、强调色由
+/// [AccentChoice] 决定）。画布页在自己的子树里另挂黑板主题。
 /// （M3 起全面 Cupertino 化：大标题导航、右滑返回、系统动作表/对话框。）
 class ChalkboardApp extends StatefulWidget {
   const ChalkboardApp({super.key});
@@ -106,6 +109,12 @@ class _ChalkboardAppState extends State<ChalkboardApp>
   @override
   void didChangePlatformBrightness() => setState(() {});
 
+  /// 回到前台时再告诉一次原生层外观设置：冷启动时窗口可能还没建好。
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) applyNativeAppearance();
+  }
+
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<AppearanceMode>(
@@ -113,26 +122,39 @@ class _ChalkboardAppState extends State<ChalkboardApp>
       builder: (context, mode, _) {
         final brightness = resolveAppearance(mode,
             WidgetsBinding.instance.platformDispatcher.platformBrightness);
-        return CupertinoApp(
-          title: '粉笔黑板',
-          debugShowCheckedModeBanner: false,
-          navigatorObservers: chromeNavigatorObservers(),
-          theme: chalkTheme(brightness),
-          // 混入 Material localizations 兜底：个别遗留 Material 组件
-          // （如文本选择菜单）在完全 Cupertino 化完成前仍可能查询它。
-          localizationsDelegates: [
-            GlobalCupertinoLocalizations.delegate,
-            ...chromeExtraLocalizationsDelegates(),
-            GlobalMaterialLocalizations.delegate,
-            GlobalWidgetsLocalizations.delegate,
-          ],
-          supportedLocales: const [
-            Locale('zh', 'CN'),
-            Locale('en', 'US'),
-          ],
-          home: ChromeRoot(child: spikeHome()),
+        return ValueListenableBuilder<AccentChoice>(
+          valueListenable: accentChoice,
+          builder: (context, accent, _) {
+            final palette = AppPalette.of(brightness, accent);
+            return AppPaletteScope(
+              palette: palette,
+              child: _app(palette),
+            );
+          },
         );
       },
+    );
+  }
+
+  Widget _app(AppPalette palette) {
+    return CupertinoApp(
+      title: '粉笔黑板',
+      debugShowCheckedModeBanner: false,
+      navigatorObservers: chromeNavigatorObservers(),
+      theme: appTheme(palette),
+      // 混入 Material localizations 兜底：个别遗留 Material 组件
+      // （如文本选择菜单）在完全 Cupertino 化完成前仍可能查询它。
+      localizationsDelegates: [
+        GlobalCupertinoLocalizations.delegate,
+        ...chromeExtraLocalizationsDelegates(),
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+      ],
+      supportedLocales: const [
+        Locale('zh', 'CN'),
+        Locale('en', 'US'),
+      ],
+      home: ChromeRoot(child: spikeHome()),
     );
   }
 }

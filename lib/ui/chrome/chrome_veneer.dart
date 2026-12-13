@@ -14,14 +14,11 @@ import 'package:flutter_localizations/flutter_localizations.dart'
 import 'package:flutter/widgets.dart';
 import 'package:veneer/veneer.dart';
 
+import '../app_palette.dart';
 import '../chalk_theme.dart';
 import '../toast.dart';
 import 'chrome_cupertino.dart' as cup;
 import 'chrome_types.dart';
-
-const _card = Color(0xFF2C3E33);
-const _cardPressed = Color(0xFF3A4F41);
-const _separator = Color(0x1FF6F1E4);
 
 bool get chromeUsesVeneer {
   final override = ChromeDebug.backendOverride;
@@ -44,17 +41,21 @@ List<NavigatorObserver> chromeNavigatorObservers() =>
 List<LocalizationsDelegate<dynamic>> chromeExtraLocalizationsDelegates() =>
     const [GlobalCupertinoLocalizations.delegate];
 
-/// 复刻（Android / iOS 15–25）用的黑板配色；原生层用系统材质，不读这个。
-final _fallbackStyle = VeneerFallbackStyle.iosDark.copyWith(
-  surface: _card,
-  innerSurface: _cardPressed,
-  selection: const Color(0x2EF6F1E4),
-  border: _separator,
-  label: ChalkColors.cream,
-  secondaryLabel: ChalkColors.secondary,
-  accent: ChalkColors.yellow,
-  badge: ChalkColors.danger,
-);
+/// 复刻（Android / iOS 15–25）用的配色，跟随统一色板；原生层用系统材质，不读这个。
+VeneerFallbackStyle _fallbackStyle(AppPalette p) =>
+    (p.brightness == Brightness.dark
+            ? VeneerFallbackStyle.iosDark
+            : VeneerFallbackStyle.iosLight)
+        .copyWith(
+      surface: p.card,
+      innerSurface: p.cardPressed,
+      selection: p.accentWash,
+      border: p.separator,
+      label: p.label,
+      secondaryLabel: p.secondaryLabel,
+      accent: p.accent,
+      badge: p.danger,
+    );
 
 /// 应用根包装：veneer 后端提供复刻的主题与 Material 祖先
 /// （复刻的搜索框等是 Material 组件，CupertinoApp 里没有）。
@@ -66,8 +67,10 @@ class ChromeRoot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!chromeUsesVeneer) return child;
+    final p = AppPaletteScope.of(context);
     return Theme(
-      data: ThemeData.dark().copyWith(extensions: [_fallbackStyle]),
+      data: ThemeData(brightness: p.brightness)
+          .copyWith(extensions: [_fallbackStyle(p)]),
       child: Material(type: MaterialType.transparency, child: child),
     );
   }
@@ -136,7 +139,7 @@ class ChromePage extends StatelessWidget {
       );
     }
     return ColoredBox(
-      color: backgroundColor ?? ChalkColors.cabinet,
+      color: backgroundColor ?? AppPaletteScope.of(context).page,
       child: NativeNavigationBar(
         leading: backLabel == null
             ? null
@@ -193,7 +196,7 @@ Future<T?> showChromeSheet<T>(
     isDismissible: dismissible,
     // 面板的表面交给 veneer：半透明底色 + 背后的模糊，面板自己不再铺不透明底色。
     // 不传的话 veneer 用系统深灰，而且升到最高档位会变成不透明。
-    backgroundColor: ChalkColors.sheet.withValues(alpha: 0.74),
+    backgroundColor: AppPaletteScope.of(context).sheet,
   );
 }
 
@@ -265,7 +268,7 @@ Future<T?> showChromeNativeSheet<T>(
       expandsOnScroll: !sizeToContent,
       isDismissible: dismissible,
       // 只影响 Flutter 回落面板的表面；原生面板的材质是 UIKit 自己的。
-      backgroundColor: ChalkColors.sheet.withValues(alpha: 0.74),
+      backgroundColor: AppPaletteScope.of(context).sheet,
     );
   } finally {
     if (identical(_nativeSheetOnRequest, onRequest)) {
@@ -410,7 +413,7 @@ Future<int?> showChromeAlert(
     context: context,
     title: title,
     message: message,
-    tint: ChalkColors.yellow,
+    tint: AppPaletteScope.of(context).accent,
     actions: [
       for (final a in actions)
         NativeAlertAction(
@@ -447,7 +450,7 @@ class ChromeSwitch extends StatelessWidget {
     return NativeSwitch(
       value: value,
       onChanged: onChanged,
-      activeColor: activeColor ?? ChalkColors.yellow,
+      activeColor: activeColor ?? AppPaletteScope.of(context).accent,
     );
   }
 }
@@ -489,7 +492,7 @@ class ChromeSlider extends StatelessWidget {
       min: min,
       max: max,
       onChanged: onChanged,
-      activeColor: activeColor ?? ChalkColors.yellow,
+      activeColor: activeColor ?? AppPaletteScope.of(context).accent,
     );
   }
 }
@@ -521,15 +524,16 @@ class ChromeSegmented<T extends Object> extends StatelessWidget {
     final keys = items.keys.toList();
     final index = keys.indexOf(value);
     final labels = items.values.toList();
+    final p = AppPaletteScope.of(context);
     return SizedBox(
       width: _segmentedWidth(labels),
       child: NativeSegmentedControl(
         labels: labels,
         selectedIndex: index < 0 ? 0 : index,
         onValueChanged: (i) => onChanged(keys[i]),
-        selectedColor: _cardPressed,
-        textColor: ChalkColors.secondary,
-        selectedTextColor: ChalkColors.cream,
+        selectedColor: p.thumb,
+        textColor: p.secondaryLabel,
+        selectedTextColor: p.label,
       ),
     );
   }

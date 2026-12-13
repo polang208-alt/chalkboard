@@ -1,20 +1,19 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 
-import '../chalk_theme.dart';
+import '../app_palette.dart';
 import '../chrome/chrome.dart';
 
 /// 使用说明：设置页里各功能的解释文字都搬到这里，设置页只留控件。
 class GuidePage extends StatelessWidget {
   const GuidePage({super.key});
 
-  static const _card = Color(0xFF2C3E33);
-  static const _headerStyle = TextStyle(
-      color: Color(0xFFA4B09D), fontSize: 12, fontWeight: FontWeight.w600);
-  static const _bodyStyle =
-      TextStyle(color: Color(0xFFB3C0A9), fontSize: 13, height: 1.6);
-
   @override
   Widget build(BuildContext context) {
+    final p = AppPaletteScope.of(context);
+    final headerStyle = TextStyle(
+        color: p.tertiaryLabel, fontSize: 12, fontWeight: FontWeight.w600);
+    final bodyStyle =
+        TextStyle(color: p.secondaryLabel, fontSize: 13, height: 1.6);
     return ChromePage(
       title: '使用说明',
       backLabel: '设置',
@@ -25,17 +24,17 @@ class GuidePage extends StatelessWidget {
         children: [
           for (final (title, body) in _sections)
             CupertinoListSection.insetGrouped(
-              backgroundColor: ChalkColors.cabinet,
+              backgroundColor: p.page,
               decoration: BoxDecoration(
-                color: _card,
+                color: p.card,
                 borderRadius: BorderRadius.circular(12),
               ),
               hasLeading: false,
-              header: Text(title, style: _headerStyle),
+              header: Text(title, style: headerStyle),
               children: [
                 Padding(
                   padding: const EdgeInsets.all(16),
-                  child: Text(body, style: _bodyStyle),
+                  child: Text(body, style: bodyStyle),
                 ),
               ],
             ),

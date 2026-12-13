@@ -6,7 +6,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import '../../ai/stroke_library.dart' show AiStrokeSpec;
 import '../../trace/svg_to_strokes.dart';
 import '../../trace/trace_mode.dart';
-import '../chalk_theme.dart';
+import '../app_palette.dart';
 import '../chrome/chrome.dart';
 
 /// 照片描摹任务 sheet：先看原图，再选临摹/誊写，看到笔画预览后
@@ -32,6 +32,8 @@ class TraceSheet extends StatefulWidget {
 }
 
 class _TraceSheetState extends State<TraceSheet> {
+  AppPalette get _p => AppPaletteScope.of(context);
+
   late TraceMode _mode;
   bool _busy = true;
   bool _placing = false;
@@ -96,7 +98,7 @@ class _TraceSheetState extends State<TraceSheet> {
         maxHeight: MediaQuery.sizeOf(context).height - 88,
       ),
       child: ChromeSheetSurface(
-        color: ChalkColors.sheet,
+        color: _p.sheet,
         padding: EdgeInsets.fromLTRB(24, 10, 24, 18 + bottom),
         child: SingleChildScrollView(
           child: Column(
@@ -109,9 +111,9 @@ class _TraceSheetState extends State<TraceSheet> {
                 height: 44,
                 child: Row(
                   children: [
-                    const Text('照片变成粉笔画',
+                    Text('照片变成粉笔画',
                         style: TextStyle(
-                            color: ChalkColors.cream,
+                            color: _p.label,
                             fontSize: 17,
                             fontWeight: FontWeight.w600)),
                     const Spacer(),
@@ -119,18 +121,18 @@ class _TraceSheetState extends State<TraceSheet> {
                   ],
                 ),
               ),
-              const Text(
+              Text(
                 '从本地选一张照片，让线条留在黑板上。',
                 style: TextStyle(
-                    color: Color(0xFFB3C0A9), fontSize: 12, height: 1.7),
+                    color: _p.secondaryLabel, fontSize: 12, height: 1.7),
               ),
               const SizedBox(height: 12),
               _modeSwitch(),
               const SizedBox(height: 8),
-              const Text(
+              Text(
                 '誊写支持中文、英文、日文与韩文；其他语言请用临摹。',
                 style: TextStyle(
-                    color: Color(0xFF8FA08A), fontSize: 11.5, height: 1.5),
+                    color: _p.tertiaryLabel, fontSize: 11.5, height: 1.5),
               ),
               const SizedBox(height: 12),
               Row(
@@ -169,11 +171,11 @@ class _TraceSheetState extends State<TraceSheet> {
               const SizedBox(height: 2),
               _cancelButton(),
               const SizedBox(height: 4),
-              const Text(
+              Text(
                 '照片只用于本次转换；放置后得到可擦除、可撤销的粉笔笔画。',
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                    color: Color(0xFF8FA08A), fontSize: 11.5, height: 1.6),
+                    color: _p.tertiaryLabel, fontSize: 11.5, height: 1.6),
               ),
             ],
           ),
@@ -218,17 +220,17 @@ class _TraceSheetState extends State<TraceSheet> {
 
   Widget _statusLine() {
     if (_busy) {
-      return const Row(
+      return Row(
         children: [
-          SizedBox(
+          const SizedBox(
             width: 14,
             height: 14,
             child: CupertinoActivityIndicator(radius: 7),
           ),
-          SizedBox(width: 8),
+          const SizedBox(width: 8),
           Expanded(
             child: Text('正在识别轮廓与文字…',
-                style: TextStyle(color: Color(0xFFB3C0A9), fontSize: 12)),
+                style: TextStyle(color: _p.secondaryLabel, fontSize: 12)),
           ),
         ],
       );
@@ -240,8 +242,8 @@ class _TraceSheetState extends State<TraceSheet> {
             child: Text('描摹失败：$_error',
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                    color: ChalkColors.danger, fontSize: 12, height: 1.5)),
+                style: TextStyle(
+                    color: _p.danger, fontSize: 12, height: 1.5)),
           ),
           _textButton('重试', _retry),
         ],
@@ -254,8 +256,8 @@ class _TraceSheetState extends State<TraceSheet> {
           Expanded(
             child: Text(
               result?.emptyHint ?? '没识别出可放置的笔画，换张边缘清晰的图，或切到临摹。',
-              style: const TextStyle(
-                  color: Color(0xFFA4B49C), fontSize: 12, height: 1.5),
+              style: TextStyle(
+                  color: _p.secondaryLabel, fontSize: 12, height: 1.5),
             ),
           ),
         ],
@@ -263,12 +265,11 @@ class _TraceSheetState extends State<TraceSheet> {
     }
     return Row(
       children: [
-        const Icon(CupertinoIcons.check_mark_circled,
-            size: 15, color: ChalkColors.cyan),
+        Icon(CupertinoIcons.check_mark_circled, size: 15, color: _p.accent),
         const SizedBox(width: 6),
         Expanded(
           child: Text('${result.modeLabel} · ${result.strokes.length} 笔',
-              style: const TextStyle(color: Color(0xFFDCE2D2), fontSize: 12)),
+              style: TextStyle(color: _p.label, fontSize: 12)),
         ),
       ],
     );
@@ -278,7 +279,7 @@ class _TraceSheetState extends State<TraceSheet> {
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: const Color(0xFF18281F),
+        color: _p.track,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
@@ -303,7 +304,7 @@ class _TraceSheetState extends State<TraceSheet> {
           height: 44,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: active ? ChalkColors.yellow : const Color(0x00000000),
+            color: active ? _p.accent : const Color(0x00000000),
             borderRadius: BorderRadius.circular(8),
             boxShadow: active
                 ? const [
@@ -316,9 +317,7 @@ class _TraceSheetState extends State<TraceSheet> {
           ),
           child: Text(label,
               style: TextStyle(
-                  color: active
-                      ? const Color(0xFF25372D)
-                      : const Color(0xFFA9B99F),
+                  color: active ? _p.onAccent : _p.secondaryLabel,
                   fontSize: 15,
                   fontWeight: active ? FontWeight.w600 : FontWeight.w400)),
         ),
@@ -346,13 +345,13 @@ class _TraceSheetState extends State<TraceSheet> {
           child: Container(
             height: 52,
             decoration: BoxDecoration(
-              color: ChalkColors.yellow,
+              color: _p.accent,
               borderRadius: BorderRadius.circular(12),
             ),
             alignment: Alignment.center,
-            child: const Text('放到当前板',
+            child: Text('放到当前板',
                 style: TextStyle(
-                    color: Color(0xFF2A3D2F),
+                    color: _p.onAccent,
                     fontSize: 17,
                     fontWeight: FontWeight.w600)),
           ),
@@ -371,8 +370,8 @@ class _TraceSheetState extends State<TraceSheet> {
         child: Container(
           height: 44,
           alignment: Alignment.center,
-          child: const Text('取消',
-              style: TextStyle(color: Color(0xFFD4DFC7), fontSize: 15)),
+          child: Text('取消',
+              style: TextStyle(color: _p.accent, fontSize: 15)),
         ),
       ),
     );
@@ -392,12 +391,11 @@ class _TraceSheetState extends State<TraceSheet> {
             child: Container(
               width: 32,
               height: 32,
-              decoration: const BoxDecoration(
-                color: Color(0x0FF6F1E4),
+              decoration: BoxDecoration(
+                color: _p.iconButton,
                 shape: BoxShape.circle,
               ),
-              child: const Icon(CupertinoIcons.xmark,
-                  size: 16, color: Color(0xFFCAD4C0)),
+              child: Icon(CupertinoIcons.xmark, size: 16, color: _p.icon),
             ),
           ),
         ),
@@ -415,7 +413,7 @@ class _TraceSheetState extends State<TraceSheet> {
           padding: const EdgeInsets.symmetric(horizontal: 8),
           child: Center(
             child: Text(label,
-                style: const TextStyle(color: ChalkColors.cream, fontSize: 13)),
+                style: TextStyle(color: _p.accent, fontSize: 13)),
           ),
         ),
       ),
@@ -436,12 +434,14 @@ class _PreviewTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = AppPaletteScope.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ClipRRect(
           borderRadius: BorderRadius.circular(9),
           child: Container(
+            // 预览画在板面上：保持黑板色。
             height: 134,
             color: const Color(0xFF1B2620),
             child: child,
@@ -452,14 +452,14 @@ class _PreviewTile extends StatelessWidget {
           child: Row(
             children: [
               Text(label,
-                  style: const TextStyle(
-                      color: Color(0xFFC0CDB7), fontSize: 11.5)),
+                  style:
+                      TextStyle(color: p.secondaryLabel, fontSize: 11.5)),
               const Spacer(),
               Text(caption,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      color: Color(0xFF8FA08A), fontSize: 10.5)),
+                  style:
+                      TextStyle(color: p.tertiaryLabel, fontSize: 10.5)),
             ],
           ),
         ),

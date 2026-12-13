@@ -1,4 +1,4 @@
-import 'dart:async' show unawaited;
+import 'dart:async' show Timer, unawaited;
 import 'dart:typed_data' show Uint8List;
 import 'dart:ui' as ui;
 
@@ -12,6 +12,8 @@ import '../../engine/stroke.dart';
 import '../../storage/board_codec.dart';
 import '../../trace/svg_to_strokes.dart';
 import '../../trace/trace_mode.dart';
+import '../appearance.dart';
+import '../app_palette.dart';
 import '../chalk_presets.dart';
 import '../chrome/chrome.dart';
 import '../pages/board_sheet.dart';
@@ -27,6 +29,19 @@ import '../studio_mode.dart';
 /// 共用一个入口就只需要预热一个引擎，打开哪个面板由 payload 里的 `sheet` 决定。
 const chromeSheetEntrypoint = 'chromeSheet';
 
+/// 面板能画的面板名。
+const chromeSheetNames = {'intent', 'doodle', 'chalkEdit', 'board', 'trace'};
+
+/// 主 app 打开原生面板的 payload：带上外观——面板跑在独立引擎里，不知道主 app 的主题。
+Map<String, Object?> chromeSheetPayloadFor(String sheet,
+        [Map<String, Object?> data = const {}]) =>
+    {
+      'sheet': sheet,
+      'brightness': currentBrightness.name,
+      'accent': accentChoice.value.name,
+      ...data,
+    };
+
 /// 原生面板的 app。原生面板跑在自己的引擎里（veneer 的 UIKit sheet），
 /// 和主 app 不共享状态：数据从 [chromeSheetPayload] 拿，动作通过
 /// [chromeSheetRequest] 发回主 app。
@@ -40,51 +55,108 @@ class ChromeSheetApp extends StatefulWidget {
 class _ChromeSheetAppState extends State<ChromeSheetApp> {
   Map<String, Object?>? _payload;
   Widget? _panel;
+  String? _failure;
+  Timer? _deadline;
 
   @override
   void initState() {
     super.initState();
+    // 面板出了错就直接写在面板上：release 下默认只是一个没有文字的浅色框。
+    ErrorWidget.builder =
+        (details) => _SheetFailure('面板构建失败：${details.exceptionAsString()}');
     chromeSheetPayload().then((p) {
       if (!mounted) return;
-      setState(() => _payload = p is Map ? p.cast<String, Object?>() : const {});
+      setState(() {
+        _deadline?.cancel();
+        if (p is Map) {
+          _payload = p.cast<String, Object?>();
+        } else {
+          _failure = '面板收到的数据不是键值对：$p';
+        }
+      });
+    }, onError: (Object e) {
+      if (mounted) setState(() => _failure = '面板取数据失败：$e');
     });
+    // 主 app 的数据迟迟不到：面板会停在全高、什么都没有。
+    _deadline = Timer(const Duration(seconds: 3), () {
+      if (mounted && _payload == null && _failure == null) {
+        setState(() => _failure = '面板没有收到主 app 传过来的数据（等了 3 秒）');
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _deadline?.cancel();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final payload = _payload;
+    final failure = _failure;
+    if (failure != null) return _SheetFailure(failure);
     if (payload == null) return const SizedBox.shrink();
-    return CupertinoApp(
-      debugShowCheckedModeBanner: false,
-      // 与 main.dart 的主题一致。
-      theme: const CupertinoThemeData(
-        brightness: Brightness.dark,
-        primaryColor: Color(0xFFEBD65A),
-        scaffoldBackgroundColor: Color(0xFF1B2620),
-        barBackgroundColor: Color(0xF01B2620),
+    if (!chromeSheetNames.contains(payload['sheet'])) {
+      return _SheetFailure(
+          '面板收到的数据里没有可识别的 sheet：${payload.keys.toList()}');
+    }
+    final palette = AppPalette.of(
+      payload['brightness'] == ui.Brightness.light.name
+          ? ui.Brightness.light
+          : ui.Brightness.dark,
+      AccentChoice.values.firstWhere((a) => a.name == payload['accent'],
+          orElse: () => AccentChoice.yellow),
+    );
+    return AppPaletteScope(
+      palette: palette,
+      child: CupertinoApp(
+        debugShowCheckedModeBanner: false,
+        // 与主 app 的主题一致。
+        theme: appTheme(palette),
+        localizationsDelegates: [
+          GlobalCupertinoLocalizations.delegate,
+          ...chromeExtraLocalizationsDelegates(),
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+        ],
+        supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],
+        home: Builder(builder: (ctx) {
+          // 面板只建一次：之后键盘、旋转带来的重建不用再解一遍 payload。
+          _panel ??= buildChromeSheetPanel(ctx, payload);
+          // chromeSheetContent：让面板高度跟着内容走（主 app 打开时传了 sizeToContent）。
+          return chromeSheetContent(
+            // 面板自己的引擎里，视图高度就是面板高度；面板按视图高度限高，
+            // 贴着内容高度时会越缩越小——这里把尺寸换成整屏。
+            MediaQuery(
+              data: MediaQuery.of(ctx).copyWith(size: _screenSize(ctx)),
+              child: _panel!,
+            ),
+          );
+        }),
       ),
-      localizationsDelegates: [
-        GlobalCupertinoLocalizations.delegate,
-        ...chromeExtraLocalizationsDelegates(),
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-      ],
-      supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],
-      home: Builder(builder: (ctx) {
-        // 面板只建一次：之后键盘、旋转带来的重建不用再解一遍 payload。
-        _panel ??= buildChromeSheetPanel(ctx, payload);
-        // chromeSheetContent：让面板高度跟着内容走（主 app 打开时传了 sizeToContent）。
-        return chromeSheetContent(
-          // 面板自己的引擎里，视图高度就是面板高度；面板按视图高度限高，
-          // 贴着内容高度时会越缩越小——这里把尺寸换成整屏。
-          MediaQuery(
-            data: MediaQuery.of(ctx).copyWith(size: _screenSize(ctx)),
-            child: _panel!,
-          ),
-        );
-      }),
     );
   }
+}
+
+/// 面板没能画出来时的说明（白底红字，浅色深色下都看得清）。
+class _SheetFailure extends StatelessWidget {
+  const _SheetFailure(this.message);
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Directionality(
+        textDirection: TextDirection.ltr,
+        child: ColoredBox(
+          color: const Color(0xFFFFFFFF),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(message,
+                style: const TextStyle(color: Color(0xFFD70015), fontSize: 13)),
+          ),
+        ),
+      );
 }
 
 /// 按 payload 里的 `sheet` 画对应的面板，并把它接回主 app。
@@ -231,9 +303,16 @@ List<StrokePoint> _thin(List<StrokePoint> pts, int n) {
 }
 
 /// 标准消息编解码解出来的 Map 是 `Map<Object?, Object?>`；[BoardCodec] 要 `Map<String, dynamic>`。
+/// 列表里的 Map 也要转（笔画在 `strokes` 列表里），否则 `e as Map<String, dynamic>` 会抛。
 Map<String, dynamic> _jsonMap(Object? raw) => raw is Map
-    ? raw.map((k, v) => MapEntry(k.toString(), v is Map ? _jsonMap(v) : v))
+    ? raw.map((k, v) => MapEntry(k.toString(), _jsonValue(v)))
     : const {};
+
+Object? _jsonValue(Object? v) {
+  if (v is Map) return _jsonMap(v);
+  if (v is List) return [for (final e in v) _jsonValue(e)];
+  return v;
+}
 
 AiStrokeSpec _strokeSpec(Map raw) {
   final pts = (raw['pts'] as List).cast<num>();

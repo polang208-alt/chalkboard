@@ -3,7 +3,7 @@ import 'dart:math' as math;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 
-import '../chalk_theme.dart';
+import '../app_palette.dart';
 import '../chrome/chrome.dart';
 import '../../draw/doodle_router.dart' show DoodleRouter;
 
@@ -29,6 +29,8 @@ class DoodleSheet extends StatefulWidget {
 }
 
 class _DoodleSheetState extends State<DoodleSheet> {
+  AppPalette get _p => AppPaletteScope.of(context);
+
   late final TextEditingController _ctrl = TextEditingController(text: '猫');
 
   /// 每次打开 sheet 用不同的种子起点：同一句反复画才不会再出同一张。
@@ -72,7 +74,7 @@ class _DoodleSheetState extends State<DoodleSheet> {
   Widget build(BuildContext context) {
     final bottom = MediaQuery.paddingOf(context).bottom;
     return ChromeSheetSurface(
-      color: ChalkColors.sheet,
+      color: _p.sheet,
       padding: EdgeInsets.fromLTRB(24, 10, 24, 18 + bottom),
       child: SingleChildScrollView(
         child: Column(
@@ -85,10 +87,10 @@ class _DoodleSheetState extends State<DoodleSheet> {
               height: 44,
               child: Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Text('画一张',
                         style: TextStyle(
-                            color: ChalkColors.cream,
+                            color: _p.label,
                             fontSize: 17,
                             fontWeight: FontWeight.w600)),
                   ),
@@ -96,11 +98,11 @@ class _DoodleSheetState extends State<DoodleSheet> {
                 ],
               ),
             ),
-            const Text(
+            Text(
               '本地手绘库：从 345 类里挑一张，按原始笔顺写成粉笔笔画，'
               '全程离线、不调用模型。只画在当前板上，不会清掉已有笔迹。',
               style: TextStyle(
-                  color: Color(0xFFB3C0A9), fontSize: 12, height: 1.7),
+                  color: _p.secondaryLabel, fontSize: 12, height: 1.7),
             ),
             const SizedBox(height: 12),
             CupertinoTextField(
@@ -108,13 +110,13 @@ class _DoodleSheetState extends State<DoodleSheet> {
               autofocus: false,
               maxLength: 24,
               placeholder: '想画什么？例如：小猫、房子、山',
-              style: const TextStyle(color: ChalkColors.cream, fontSize: 16),
-              cursorColor: ChalkColors.yellow,
+              style: TextStyle(color: _p.label, fontSize: 16),
+              cursorColor: _p.accent,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
               decoration: BoxDecoration(
-                color: const Color(0xFF1E3025),
+                color: _p.field,
                 borderRadius: BorderRadius.circular(9),
-                border: Border.all(color: const Color(0x33F6F1E4)),
+                border: Border.all(color: _p.fieldBorder),
               ),
             ),
             const SizedBox(height: 12),
@@ -134,10 +136,10 @@ class _DoodleSheetState extends State<DoodleSheet> {
               _aiButton(),
             ],
             const SizedBox(height: 2),
-            const Text(
+            Text(
               '「换一张」替换刚画的那张；每次打开都会换一批样本，不会老是同一张。',
               textAlign: TextAlign.center,
-              style: TextStyle(color: Color(0xFF8FA08A), fontSize: 11.5),
+              style: TextStyle(color: _p.tertiaryLabel, fontSize: 11.5),
             ),
           ],
         ),
@@ -155,12 +157,11 @@ class _DoodleSheetState extends State<DoodleSheet> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
           decoration: BoxDecoration(
-            color: const Color(0x0DF6F1E4),
+            color: _p.chip,
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: const Color(0x26F6F1E4)),
+            border: Border.all(color: _p.chipBorder),
           ),
-          child: Text(text,
-              style: const TextStyle(color: Color(0xFFD7DDCE), fontSize: 13)),
+          child: Text(text, style: TextStyle(color: _p.label, fontSize: 13)),
         ),
       ),
     );
@@ -177,13 +178,13 @@ class _DoodleSheetState extends State<DoodleSheet> {
         child: Container(
           height: 52,
           decoration: BoxDecoration(
-            color: ChalkColors.yellow,
+            color: _busy ? _p.accent.withValues(alpha: 0.4) : _p.accent,
             borderRadius: BorderRadius.circular(12),
           ),
           alignment: Alignment.center,
-          child: const Text('画到当前板',
+          child: Text('画到当前板',
               style: TextStyle(
-                  color: Color(0xFF25372D),
+                  color: _p.onAccent,
                   fontSize: 17,
                   fontWeight: FontWeight.w600)),
         ),
@@ -204,11 +205,12 @@ class _DoodleSheetState extends State<DoodleSheet> {
                 _roll++;
                 unawaited(_reroll());
               },
-        child: const SizedBox(
+        child: SizedBox(
           height: 44,
           child: Center(
             child: Text('换一张',
-                style: TextStyle(color: Color(0xFFD4DFC7), fontSize: 15)),
+                style: TextStyle(
+                    color: _busy ? _p.tertiaryLabel : _p.accent, fontSize: 15)),
           ),
         ),
       ),
@@ -223,11 +225,12 @@ class _DoodleSheetState extends State<DoodleSheet> {
         key: const Key('doodle-ask-ai'),
         behavior: HitTestBehavior.opaque,
         onTap: _busy ? null : widget.onAskAi,
-        child: const SizedBox(
+        child: SizedBox(
           height: 44,
           child: Center(
             child: Text('让 AI 排场景（会看板面截图）',
-                style: TextStyle(color: Color(0xFF9FD8E8), fontSize: 14.5)),
+                style: TextStyle(
+                    color: _busy ? _p.tertiaryLabel : _p.ai, fontSize: 14.5)),
           ),
         ),
       ),
@@ -248,12 +251,11 @@ class _DoodleSheetState extends State<DoodleSheet> {
             child: Container(
               width: 32,
               height: 32,
-              decoration: const BoxDecoration(
-                color: Color(0x0FF6F1E4),
+              decoration: BoxDecoration(
+                color: _p.iconButton,
                 shape: BoxShape.circle,
               ),
-              child: const Icon(CupertinoIcons.xmark,
-                  size: 16, color: Color(0xFFCAD4C0)),
+              child: Icon(CupertinoIcons.xmark, size: 16, color: _p.icon),
             ),
           ),
         ),

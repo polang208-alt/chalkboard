@@ -5,8 +5,8 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../../engine/stroke.dart';
 import '../../engine/stroke_renderer.dart';
+import '../app_palette.dart';
 import '../chalk_presets.dart';
-import '../chalk_theme.dart';
 import '../chalk_tray.dart' show ChalkStick;
 import '../chrome/chrome.dart';
 
@@ -49,6 +49,8 @@ class ChalkEditSheet extends StatefulWidget {
 }
 
 class _ChalkEditSheetState extends State<ChalkEditSheet> {
+  AppPalette get _p => AppPaletteScope.of(context);
+
   late Color _color = opaqueChalk(widget.initial.color);
   late int _grade = normalizeChalkGrade(widget.initial.grade);
   late BrushKind _brush = widget.initial.brush;
@@ -143,7 +145,7 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: maxHeight),
         child: ChromeSheetSurface(
-          color: ChalkColors.sheet,
+          color: _p.sheet,
           padding: EdgeInsets.fromLTRB(24, 10, 24, 18 + bottom),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -163,8 +165,8 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
                             Expanded(
                               child: Text(
                                 widget.isNew ? '新增粉笔' : '编辑粉笔',
-                                style: const TextStyle(
-                                    color: ChalkColors.cream,
+                                style: TextStyle(
+                                    color: _p.label,
                                     fontSize: 17,
                                     fontWeight: FontWeight.w600),
                               ),
@@ -182,16 +184,16 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
                               key: const Key('chalk-derived-name'),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  color: ChalkColors.cream,
+                              style: TextStyle(
+                                  color: _p.label,
                                   fontSize: 20,
                                   fontWeight: FontWeight.w600),
                             ),
                           ),
                           Text(
                             draft.note == null ? '推导名' : '备注名',
-                            style: const TextStyle(
-                                color: ChalkColors.muted, fontSize: 12),
+                            style: TextStyle(
+                                color: _p.tertiaryLabel, fontSize: 12),
                           ),
                         ],
                       ),
@@ -243,10 +245,10 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
                       const SizedBox(height: 6),
                       _brushPicker(),
                       const SizedBox(height: 4),
-                      const Text(
+                      Text(
                         '细腻 = 原有观感；粗糙 = 边缘毛糙、有石板孔隙、轻重有浓淡。',
                         style: TextStyle(
-                            color: Color(0xFF8FA08A), fontSize: 11.5, height: 1.5),
+                            color: _p.tertiaryLabel, fontSize: 11.5, height: 1.5),
                       ),
                       const SizedBox(height: 6),
                       _sectionLabel('备注名（可选）'),
@@ -256,23 +258,22 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
                         controller: _note,
                         maxLength: kChalkNoteMax,
                         placeholder: '留空则用推导名（色系+深浅+档位）',
-                        style:
-                            const TextStyle(color: ChalkColors.cream, fontSize: 15),
-                        cursorColor: ChalkColors.yellow,
+                        style: TextStyle(color: _p.label, fontSize: 15),
+                        cursorColor: _p.accent,
                         padding:
                             const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF1E3025),
+                          color: _p.field,
                           borderRadius: BorderRadius.circular(9),
-                          border: Border.all(color: const Color(0x33F6F1E4)),
+                          border: Border.all(color: _p.fieldBorder),
                         ),
                         onChanged: (_) => setState(_disarm),
                       ),
                       const SizedBox(height: 4),
-                      const Text(
+                      Text(
                         '档位 5~100、步长 5；数值越大越粗。推导名会随颜色和档位自动变化。',
                         style: TextStyle(
-                            color: Color(0xFF8FA08A), fontSize: 11.5, height: 1.5),
+                            color: _p.tertiaryLabel, fontSize: 11.5, height: 1.5),
                       ),
                       const SizedBox(height: 14),
                     ],
@@ -289,8 +290,8 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
 
   Widget _sectionLabel(String text) => Text(
         text,
-        style: const TextStyle(
-            color: ChalkColors.secondary,
+        style: TextStyle(
+            color: _p.secondaryLabel,
             fontSize: 12.5,
             fontWeight: FontWeight.w500),
       );
@@ -353,9 +354,7 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
                   color: kChalkSwatches[i],
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: i == selected
-                        ? ChalkColors.cream
-                        : const Color(0x33FFFFFF),
+                    color: i == selected ? _p.label : _p.separator,
                     width: i == selected ? 2.5 : 1,
                   ),
                 ),
@@ -371,7 +370,7 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: const Color(0xFF18281F),
+        color: _p.track,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
@@ -396,16 +395,14 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: _brush == b
-                          ? const Color(0xFF4C5F4C)
+                          ? _p.thumb
                           : const Color(0x00000000),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
                       b.label,
                       style: TextStyle(
-                        color: _brush == b
-                            ? ChalkColors.cream
-                            : const Color(0xFFA9B99F),
+                        color: _brush == b ? _p.label : _p.secondaryLabel,
                         fontSize: 15,
                         fontWeight:
                             _brush == b ? FontWeight.w600 : FontWeight.w400,
@@ -435,8 +432,8 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
         SizedBox(
           width: 56,
           child: Text(label,
-              style: const TextStyle(
-                  color: ChalkColors.secondary, fontSize: 12.5)),
+              style:
+                  TextStyle(color: _p.secondaryLabel, fontSize: 12.5)),
         ),
         Expanded(
           child: CupertinoSlider(
@@ -444,7 +441,7 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
             min: min,
             max: max,
             divisions: divisions,
-            activeColor: ChalkColors.yellow,
+            activeColor: _p.accent,
             onChanged: onChanged,
           ),
         ),
@@ -455,7 +452,7 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
             textAlign: TextAlign.right,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: ChalkColors.cream, fontSize: 12.5),
+            style: TextStyle(color: _p.label, fontSize: 12.5),
           ),
         ),
       ],
@@ -470,7 +467,7 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
           _textButton(
             key: const Key('chalk-delete'),
             label: _confirmDelete ? '再点一次确认删除' : '删除这支粉笔',
-            color: ChalkColors.danger,
+            color: _p.danger,
             onTap: () {
               if (_confirmDelete) {
                 widget.onDelete!();
@@ -488,7 +485,7 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
           _textButton(
             key: const Key('chalk-reset-defaults'),
             label: _confirmReset ? '再点一次恢复默认 7 支' : '恢复默认 7 支',
-            color: ChalkColors.secondary,
+            color: _p.secondaryLabel,
             onTap: () {
               if (_confirmReset) {
                 widget.onResetDefaults!();
@@ -509,7 +506,7 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
               child: _textButton(
                 key: const Key('chalk-cancel'),
                 label: '取消',
-                color: ChalkColors.secondary,
+                color: _p.secondaryLabel,
                 onTap: widget.onClose,
               ),
             ),
@@ -525,13 +522,13 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
                   child: Container(
                     height: 48,
                     decoration: BoxDecoration(
-                      color: ChalkColors.yellow,
+                      color: _p.accent,
                       borderRadius: BorderRadius.circular(12),
                     ),
                     alignment: Alignment.center,
-                    child: const Text('保存',
+                    child: Text('保存',
                         style: TextStyle(
-                            color: Color(0xFF25372D),
+                            color: _p.onAccent,
                             fontSize: 16,
                             fontWeight: FontWeight.w600)),
                   ),
@@ -582,12 +579,11 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
             child: Container(
               width: 32,
               height: 32,
-              decoration: const BoxDecoration(
-                color: Color(0x0FF6F1E4),
+              decoration: BoxDecoration(
+                color: _p.iconButton,
                 shape: BoxShape.circle,
               ),
-              child: const Icon(CupertinoIcons.xmark,
-                  size: 16, color: Color(0xFFCAD4C0)),
+              child: Icon(CupertinoIcons.xmark, size: 16, color: _p.icon),
             ),
           ),
         ),

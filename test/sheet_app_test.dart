@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/services.dart' show StandardMessageCodec;
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalMaterialLocalizations, GlobalWidgetsLocalizations;
 import 'package:flutter_test/flutter_test.dart';
@@ -137,6 +138,31 @@ void main() {
     await tester.pump();
     expect(requests.single.$1, 'board.mode');
     expect((requests.single.$2! as Map)['mode'], 'infinite');
+  });
+
+  testWidgets('黑板与模式：payload 过了标准消息编解码也能还原板面', (tester) async {
+    final doc = BoardDocument()
+      ..restoreStrokes([
+        Stroke(_style, const [
+          StrokePoint(Offset(0, 0), 0.5),
+          StrokePoint(Offset(40, 40), 0.5),
+        ], true),
+      ]);
+    // 原生面板拿到的 payload 是标准消息编解码解出来的：每一层都是 Map<Object?, Object?>。
+    const codec = StandardMessageCodec();
+    final decoded = codec.decodeMessage(codec.encodeMessage({
+      'sheet': 'board',
+      'mode': 'paged',
+      'page': 0,
+      'boardCount': 1,
+      'zoomPercent': 100,
+      'boards': [encodeBoardForSheet(doc)],
+    }))! as Map<Object?, Object?>;
+
+    await pumpPanel(tester, decoded.cast<String, Object?>());
+    expect(find.text('黑板与模式'), findsOneWidget);
+    final sheet = tester.widget<BoardSheet>(find.byType(BoardSheet));
+    expect(sheet.docs.single.strokes.single.points.length, 2);
   });
 
   testWidgets('照片描摹：识别请求换回预览，放置凭 token 发回主 app', (tester) async {

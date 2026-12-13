@@ -4,13 +4,11 @@
 // 行为与页面里原来的写法一致（导航栏 + inset grouped 列表 + 动作表 + 对话框）。
 import 'package:cupertino_ui/cupertino_ui.dart';
 
-import '../chalk_theme.dart';
+import '../app_palette.dart';
 import '../toast.dart';
 import 'chrome_types.dart';
 
 const _card = Color(0xFF2C3E33);
-const _cardPressed = Color(0xFF3A4F41);
-const _track = Color(0xFF18281F);
 const _separator = Color(0x1FF6F1E4);
 
 bool get chromeUsesVeneer => false;
@@ -73,11 +71,12 @@ class ChromePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = AppPaletteScope.of(context);
     return CupertinoPageScaffold(
-      backgroundColor: backgroundColor ?? ChalkColors.cabinet,
+      backgroundColor: backgroundColor ?? p.page,
       resizeToAvoidBottomInset: resizeToAvoidBottomInset,
       navigationBar: CupertinoNavigationBar(
-        middle: _middle(),
+        middle: _middle(p),
         leading: backLabel == null
             ? null
             : CupertinoNavigationBarBackButton(
@@ -89,7 +88,7 @@ class ChromePage extends StatelessWidget {
             ? null
             : Row(
                 mainAxisSize: MainAxisSize.min,
-                children: [for (final a in actions) _action(context, a)],
+                children: [for (final a in actions) _action(context, a, p)],
               ),
       ),
       child: child,
@@ -97,7 +96,7 @@ class ChromePage extends StatelessWidget {
   }
 
   /// 标题（可带副标题）。可点时整块都是命中区，并带一个下拉箭头示意。
-  Widget _middle() {
+  Widget _middle(AppPalette p) {
     final content = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -109,8 +108,8 @@ class ChromePage extends StatelessWidget {
             ),
             if (onTitleTap != null) ...[
               const SizedBox(width: 6),
-              const Icon(CupertinoIcons.chevron_down,
-                  size: 12, color: ChalkColors.muted),
+              Icon(CupertinoIcons.chevron_down,
+                  size: 12, color: p.tertiaryLabel),
             ],
           ],
         ),
@@ -119,8 +118,8 @@ class ChromePage extends StatelessWidget {
             subtitle!,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: ChalkColors.muted,
+            style: TextStyle(
+              color: p.tertiaryLabel,
               fontSize: 10.5,
               fontWeight: FontWeight.w400,
               letterSpacing: 0.1,
@@ -137,14 +136,15 @@ class ChromePage extends StatelessWidget {
     );
   }
 
-  Widget _action(BuildContext context, ChromeBarAction a) => CupertinoButton(
+  Widget _action(BuildContext context, ChromeBarAction a, AppPalette p) =>
+      CupertinoButton(
         key: a.key,
         padding: EdgeInsets.zero,
         minimumSize: const Size(44, 44),
         onPressed: a.menu != null
             ? () => showChromeMenu(context, title: a.menuTitle, items: a.menu!)
             : a.onPressed,
-        child: Icon(a.icon, size: 22, color: a.tint ?? ChalkColors.cream),
+        child: Icon(a.icon, size: 22, color: a.tint ?? p.label),
       );
 }
 
@@ -250,8 +250,9 @@ Future<void> showChromeMenu(
     showCupertinoModalPopup<void>(
       context: context,
       builder: (ctx) => CupertinoTheme(
-        // 动作表统一奶油白：粉笔黄只留给「新建」与当前选择。
-        data: CupertinoTheme.of(ctx).copyWith(primaryColor: ChalkColors.cream),
+        // 动作表的文字用强调色（原生层的 UIMenu 也是窗口的强调色）。
+        data: CupertinoTheme.of(ctx)
+            .copyWith(primaryColor: AppPaletteScope.of(ctx).accent),
         child: CupertinoActionSheet(
           title: title == null ? null : Text(title),
           actions: [
@@ -362,7 +363,7 @@ class ChromeSwitch extends StatelessWidget {
   Widget build(BuildContext context) => CupertinoSwitch(
         value: value,
         onChanged: onChanged,
-        activeTrackColor: activeColor ?? ChalkColors.yellow,
+        activeTrackColor: activeColor ?? AppPaletteScope.of(context).accent,
       );
 }
 
@@ -393,7 +394,7 @@ class ChromeSlider extends StatelessWidget {
         max: max,
         divisions: divisions,
         onChanged: onChanged,
-        activeColor: activeColor ?? ChalkColors.yellow,
+        activeColor: activeColor ?? AppPaletteScope.of(context).accent,
       );
 }
 
@@ -413,10 +414,12 @@ class ChromeSegmented<T extends Object> extends StatelessWidget {
   final Map<T, Key>? itemKeys;
 
   @override
-  Widget build(BuildContext context) => CupertinoSlidingSegmentedControl<T>(
+  Widget build(BuildContext context) {
+    final p = AppPaletteScope.of(context);
+    return CupertinoSlidingSegmentedControl<T>(
         groupValue: value,
-        thumbColor: _cardPressed,
-        backgroundColor: _track,
+        thumbColor: p.thumb,
+        backgroundColor: p.track,
         onValueChanged: (v) {
           if (v == null) return;
           onChanged(v);
@@ -426,6 +429,7 @@ class ChromeSegmented<T extends Object> extends StatelessWidget {
             e.key: Text(e.value, key: itemKeys?[e.key]),
         },
       );
+  }
 }
 
 /// 浮在内容上的容器（工具坞、粉笔盒）：卡片色 + 细边。

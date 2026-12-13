@@ -5,7 +5,7 @@ import 'dart:typed_data' show Uint8List;
 import 'dart:ui' as ui;
 
 import 'package:cupertino_ui/cupertino_ui.dart'
-    show CupertinoIcons, CupertinoPageRoute;
+    show CupertinoIcons, CupertinoPageRoute, CupertinoTheme;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart'
@@ -339,13 +339,12 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     showChromeNativeSheet<void>(
       context,
       entrypoint: chromeSheetEntrypoint,
-      payload: {
-        'sheet': 'chalkEdit',
+      payload: chromeSheetPayloadFor('chalkEdit', {
         'preset': initial.toJson(),
         'isNew': isNew,
         'canDelete': canDelete,
         'canReset': true,
-      },
+      }),
       onRequest: (name, args) async {
         switch (name) {
           case 'chalkEdit.save':
@@ -467,14 +466,13 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     await showChromeNativeSheet<void>(
       context,
       entrypoint: chromeSheetEntrypoint,
-      payload: {
-        'sheet': 'board',
+      payload: chromeSheetPayloadFor('board', {
         'mode': _mode.name,
         'page': _page,
         'boardCount': _engines.length,
         'zoomPercent': _infinite.zoomPercent,
         'boards': [for (final e in _engines) encodeBoardForSheet(e.doc)],
-      },
+      }),
       onRequest: (name, args) async {
         final a = args is Map ? args : const <String, Object?>{};
         switch (name) {
@@ -614,7 +612,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     await showChromeNativeSheet<void>(
       context,
       entrypoint: chromeSheetEntrypoint,
-      payload: {'sheet': 'doodle', 'aiAvailable': aiReady},
+      payload: chromeSheetPayloadFor('doodle', {'aiAvailable': aiReady}),
       onRequest: (name, args) async {
         final a = args is Map ? args : const <String, Object?>{};
         switch (name) {
@@ -1408,11 +1406,10 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       await showChromeNativeSheet<void>(
         context,
         entrypoint: chromeSheetEntrypoint,
-        payload: {
-          'sheet': 'trace',
+        payload: chromeSheetPayloadFor('trace', {
           'image': bytes,
           'mode': loadTraceMode().name,
-        },
+        }),
         onRequest: (name, args) async {
           final a = args is Map ? args : const <String, Object?>{};
           switch (name) {
@@ -1995,12 +1992,11 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     await showChromeNativeSheet<void>(
       context,
       entrypoint: chromeSheetEntrypoint,
-      payload: {
-        'sheet': 'intent',
+      payload: chromeSheetPayloadFor('intent', {
         'modelReady': ready,
         'modelHost': host,
         'initialText': initialText,
-      },
+      }),
       onRequest: (name, args) async {
         switch (name) {
           case 'intent.submit':
@@ -2619,33 +2615,37 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
     // 状态条要落在导航栏下方：导航栏下沿只有子树的 MediaQuery 知道
     // （半透明导航栏把自身高度写进顶部内边距）。
-    final canvas = Builder(builder: (ctx) {
-      final top = MediaQuery.paddingOf(ctx).top;
-      _chromeTop = top;
-      final statusTop = _focusMode ? top + 8 : top + 6;
-      return Stack(
-        children: [
-          surface,
-          // 粉笔盒打开时，点画布任意处收起。
-          // 放在导航栏与工具坞之下，所以它们仍然可点。
-          if (!_focusMode && _trayOpen)
-            Positioned.fill(
-              child: GestureDetector(
-                key: const Key('floating-scrim'),
-                behavior: HitTestBehavior.opaque,
-                onTap: _dismissFloating,
+    // 画布页始终是黑板：子树用黑板主题，不随 app 的深浅 / 强调色变。
+    final canvas = CupertinoTheme(
+      data: chalkTheme(Brightness.dark),
+      child: Builder(builder: (ctx) {
+        final top = MediaQuery.paddingOf(ctx).top;
+        _chromeTop = top;
+        final statusTop = _focusMode ? top + 8 : top + 6;
+        return Stack(
+          children: [
+            surface,
+            // 粉笔盒打开时，点画布任意处收起。
+            // 放在导航栏与工具坞之下，所以它们仍然可点。
+            if (!_focusMode && _trayOpen)
+              Positioned.fill(
+                child: GestureDetector(
+                  key: const Key('floating-scrim'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _dismissFloating,
+                ),
               ),
-            ),
-          if (!_focusMode) _studioDock(),
-          if (!_focusMode) _chalkTrayPopup(),
-          if (_focusMode) _focusHandle(),
-          Positioned(top: statusTop, left: 0, right: 0, child: _hintChip()),
-          if (_benchRunning || _bench != null)
-            Positioned(
-                top: statusTop, left: 14, right: 90, child: _benchPanel()),
-        ],
-      );
-    });
+            if (!_focusMode) _studioDock(),
+            if (!_focusMode) _chalkTrayPopup(),
+            if (_focusMode) _focusHandle(),
+            Positioned(top: statusTop, left: 0, right: 0, child: _hintChip()),
+            if (_benchRunning || _bench != null)
+              Positioned(
+                  top: statusTop, left: 14, right: 90, child: _benchPanel()),
+          ],
+        );
+      }),
+    );
 
     // 专注模式没有导航栏：只留画布、恢复把手与状态提示。
     if (_focusMode) {

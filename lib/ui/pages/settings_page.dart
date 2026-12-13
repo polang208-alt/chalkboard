@@ -11,8 +11,8 @@ import '../../trace/ocr_language.dart';
 import 'stroke_preview.dart';
 import '../../ai/http_ai_transport.dart';
 import '../appearance.dart';
+import '../app_palette.dart';
 import '../brush_settings.dart';
-import '../chalk_theme.dart';
 import '../chrome/chrome.dart';
 import 'guide_page.dart';
 
@@ -26,26 +26,24 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  // ---- 黑板主题下的列表配色（沿用原有卡片观感，不用系统灰）----
-  static const _card = Color(0xFF2C3E33);
-  static const _cardPressed = Color(0xFF3A4F41);
-  static const _separator = Color(0x1FF6F1E4);
-  static const _headerStyle = TextStyle(
-      color: Color(0xFFA4B09D), fontSize: 12, fontWeight: FontWeight.w600);
-  static const _footerStyle =
-      TextStyle(color: Color(0xFFA4B09D), fontSize: 12, height: 1.5);
-  static const _titleStyle = TextStyle(color: ChalkColors.cream, fontSize: 16);
-  static const _subStyle =
-      TextStyle(color: ChalkColors.secondary, fontSize: 13);
-  static const _inputStyle = TextStyle(color: ChalkColors.cream, fontSize: 15);
-  static const _placeholderStyle =
-      TextStyle(color: Color(0x61F6F1E4), fontSize: 14);
+  // ---- 统一色板下的列表配色（随外观 / 强调色变）----
+  AppPalette get _p => AppPaletteScope.of(context);
+  TextStyle get _headerStyle => TextStyle(
+      color: _p.tertiaryLabel, fontSize: 12, fontWeight: FontWeight.w600);
+  TextStyle get _footerStyle =>
+      TextStyle(color: _p.tertiaryLabel, fontSize: 12, height: 1.5);
+  TextStyle get _titleStyle => TextStyle(color: _p.label, fontSize: 16);
+  TextStyle get _subStyle => TextStyle(color: _p.secondaryLabel, fontSize: 13);
+  TextStyle get _inputStyle => TextStyle(color: _p.label, fontSize: 15);
+  TextStyle get _placeholderStyle =>
+      TextStyle(color: _p.tertiaryLabel, fontSize: 14);
 
   late final TextEditingController _endpoint;
   late final TextEditingController _apiKey;
   late final TextEditingController _model;
   ThinkingMode _thinking = ThinkingMode.auto;
   AppearanceMode _appearance = appearanceMode.value;
+  AccentChoice _accent = accentChoice.value;
   AiConfig? _saved;
   TraceMode _traceMode = TraceMode.lineArt;
   OcrLanguage _ocrLanguage = OcrLanguage.general;
@@ -175,10 +173,10 @@ class _SettingsPageState extends State<SettingsPage> {
       child: ListView(
         // padding 留空：自动消费导航栏与底部安全区，内容从半透明导航栏下方穿过。
         children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(24, 12, 24, 0),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
             child: Text('描摹、笔触与 AI 偏好 · 本机保存',
-                style: TextStyle(color: Color(0xFFA4B09D), fontSize: 12)),
+                style: TextStyle(color: _p.tertiaryLabel, fontSize: 12)),
           ),
           _section('外观', [
             _tile(
@@ -197,6 +195,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 },
               ),
             ),
+            _tile(title: '强调色', trailing: _accentPicker()),
           ]),
           _section('图片描摹模式', [
             _tile(
@@ -286,7 +285,7 @@ class _SettingsPageState extends State<SettingsPage> {
             'AI 配置 · 真实模型',
             [
               CupertinoTextFormFieldRow(
-                prefix: const Text('端点', style: _titleStyle),
+                prefix: Text('端点', style: _titleStyle),
                 controller: _endpoint,
                 onChanged: (_) => _scheduleSave(),
                 placeholder: 'https://openrouter.ai/api/v1',
@@ -296,7 +295,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               ),
               CupertinoTextFormFieldRow(
-                prefix: const Text('API Key', style: _titleStyle),
+                prefix: Text('API Key', style: _titleStyle),
                 controller: _apiKey,
                 onChanged: (_) => _scheduleSave(),
                 placeholder: 'sk-…（本地模型可留空）',
@@ -314,7 +313,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ),
               CupertinoTextFormFieldRow(
-                prefix: const Text('模型', style: _titleStyle),
+                prefix: Text('模型', style: _titleStyle),
                 controller: _model,
                 onChanged: (_) => _scheduleSave(),
                 placeholder: 'google/gemini-2.5-flash',
@@ -327,7 +326,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                 child: Row(
                   children: [
-                    const Text('思考', style: _titleStyle),
+                    Text('思考', style: _titleStyle),
                     const Spacer(),
                     ChromeSegmented<ThinkingMode>(
                       value: _thinking,
@@ -374,15 +373,15 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  /// inset grouped 分组：卡片色与分隔线沿用黑板主题。
+  /// inset grouped 分组：卡片色与分隔线来自统一色板。
   Widget _section(String title, List<Widget> children, {Widget? footer}) {
     return CupertinoListSection.insetGrouped(
-      backgroundColor: ChalkColors.cabinet,
+      backgroundColor: _p.page,
       decoration: BoxDecoration(
-        color: _card,
+        color: _p.card,
         borderRadius: BorderRadius.circular(12),
       ),
-      separatorColor: _separator,
+      separatorColor: _p.separator,
       hasLeading: false,
       header: Text(title, style: _headerStyle),
       footer: footer,
@@ -403,8 +402,48 @@ class _SettingsPageState extends State<SettingsPage> {
       additionalInfo: additionalInfo,
       trailing: trailing,
       onTap: onTap,
-      backgroundColor: _card,
-      backgroundColorActivated: _cardPressed,
+      backgroundColor: _p.card,
+      backgroundColorActivated: _p.cardPressed,
+    );
+  }
+
+  /// 强调色候选：点一下整棵树的按钮 / 开关 / 选中态跟着换。
+  Widget _accentPicker() {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final a in AccentChoice.values)
+          Semantics(
+            button: true,
+            selected: a == _accent,
+            label: a.label,
+            child: GestureDetector(
+              key: ValueKey('accent-${a.name}'),
+              onTap: () {
+                HapticFeedback.selectionClick();
+                setState(() => _accent = a);
+                saveAccent(a);
+              },
+              child: Container(
+                width: 28,
+                height: 28,
+                margin: const EdgeInsets.only(left: 10),
+                decoration: BoxDecoration(
+                  color: AppPalette.of(_p.brightness, a).accent,
+                  shape: BoxShape.circle,
+                  border: a == _accent
+                      ? Border.all(color: _p.label, width: 2)
+                      : null,
+                ),
+                child: a == _accent
+                    ? Icon(CupertinoIcons.check_mark,
+                        size: 14,
+                        color: AppPalette.of(_p.brightness, a).onAccent)
+                    : null,
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
