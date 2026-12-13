@@ -1,6 +1,7 @@
 // 原生面板自己的 app：payload 里的 `sheet` 决定画哪个面板，面板的动作按约定的
 // 请求名发回主 app。宿主 VM 上没有独立的面板引擎，[buildChromeSheetPanel] 直接
 // 在测试里搭出来，请求由测试装的主 app 处理函数接住。
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' as ui;
 
@@ -18,6 +19,7 @@ import 'package:chalkboard_mvp/ui/chalk_presets.dart';
 import 'package:chalkboard_mvp/ui/chalk_theme.dart';
 import 'package:chalkboard_mvp/ui/chrome/chrome.dart';
 import 'package:chalkboard_mvp/ui/pages/board_sheet.dart';
+import 'package:chalkboard_mvp/ui/pages/intent_sheet.dart';
 import 'package:chalkboard_mvp/ui/sheets/sheet_app.dart';
 
 final _png1x1 = base64Decode(
@@ -194,6 +196,89 @@ void main() {
     await tester.pump();
     expect(requests.last.$1, 'trace.place');
     expect((requests.last.$2! as Map)['token'], 7);
+  });
+
+  // 面板 app 的等待逻辑：预热不计时、上屏后再要一次数据、迟到的数据能恢复。
+  group('原生面板的等待', () {
+    const intent = {
+      'sheet': 'intent',
+      'modelReady': false,
+      'modelHost': null,
+      'initialText': '',
+    };
+
+    Future<void> pumpSheetApp(
+      WidgetTester tester, {
+      required Future<Object?> Function() payload,
+      required ValueNotifier<bool> shown,
+    }) async {
+      // 面板会在 initState 里装全局 ErrorWidget.builder，测试结束要还原。
+      final previousErrorBuilder = ErrorWidget.builder;
+      addTearDown(() => ErrorWidget.builder = previousErrorBuilder);
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(ChromeSheetApp(payload: payload, shown: shown));
+      await tester.pump();
+    }
+
+    testWidgets('预热不计时；上屏后再要一次数据', (tester) async {
+      final shown = ValueNotifier(false);
+      addTearDown(shown.dispose);
+      var calls = 0;
+      await pumpSheetApp(tester, shown: shown, payload: () async {
+        calls++;
+        // 预热时主 app 还没把面板交出去：原生把挂着的请求答成 null。
+        return calls == 1 ? null : intent;
+      });
+
+      // 预热阶段等多久都不该报错，也不该把 null 当成「数据不是键值对」。
+      await tester.pump(const Duration(seconds: 5));
+      expect(find.textContaining('没有收到主 app'), findsNothing);
+      expect(find.textContaining('不是键值对'), findsNothing);
+
+      // 上屏后再要一次：这次原生直接回 payload。
+      shown.value = true;
+      await tester.pump();
+      await tester.pump();
+      expect(calls, greaterThanOrEqualTo(2));
+      expect(find.byType(IntentSheet), findsOneWidget);
+    });
+
+    testWidgets('上屏 3 秒仍没有数据才提示', (tester) async {
+      final shown = ValueNotifier(false);
+      addTearDown(shown.dispose);
+      await pumpSheetApp(tester, shown: shown, payload: () async => null);
+
+      shown.value = true;
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 4));
+      expect(find.textContaining('没有收到主 app'), findsOneWidget);
+      expect(find.textContaining('不是键值对'), findsNothing);
+    });
+
+    testWidgets('迟到的数据能恢复', (tester) async {
+      final shown = ValueNotifier(false);
+      addTearDown(shown.dispose);
+      final first = Completer<Object?>();
+      var calls = 0;
+      await pumpSheetApp(tester, shown: shown, payload: () {
+        calls++;
+        return calls == 1 ? first.future : Future.value(null);
+      });
+
+      shown.value = true;
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 4));
+      expect(find.textContaining('没有收到主 app'), findsOneWidget);
+
+      // 挂着的那个请求迟到答回真数据：失败页要撤掉。
+      first.complete(intent);
+      await tester.pump();
+      await tester.pump();
+      expect(find.textContaining('没有收到主 app'), findsNothing);
+      expect(find.byType(IntentSheet), findsOneWidget);
+    });
   });
 
   test('板面缩略数据：笔画数与每笔点数有上限，首尾点保留', () {

@@ -2,6 +2,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chalkboard_mvp/infinite/infinite_view.dart';
 import 'package:chalkboard_mvp/ui/board_page.dart';
+import 'package:chalkboard_mvp/ui/compact_dock.dart';
 import 'package:chalkboard_mvp/ui/home.dart';
 import 'package:chalkboard_mvp/ui/studio_mode.dart';
 
@@ -40,6 +41,20 @@ void main() {
       await tester.tapAt(const Offset(195, 300));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('chalk-1')), findsNothing);
+    });
+
+    testWidgets('横屏：工具坞按内容收缩，不拉成整条', (tester) async {
+      saveStudioMode(StudioMode.paged);
+      tester.view.physicalSize = const Size(844, 390);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(const CupertinoApp(home: ChalkboardHome()));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 700));
+
+      final dock = tester.getSize(find.byType(CompactDock));
+      expect(dock.width, greaterThan(250)); // 内容仍在
+      expect(dock.width, lessThan(420)); // 不再占满 844pt 的横屏
     });
 
     testWidgets('选粉笔：自动收起，工具坞标签更新', (tester) async {

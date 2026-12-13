@@ -2689,30 +2689,39 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   /// 板号、缩放、模式全部收进顶栏标题 sheet，七支粉笔按需展开。
   Widget _studioDock() {
     return Positioned(
-      left: 24,
-      right: 24,
+      left: 0,
+      right: 0,
       bottom: _safeBottom + 8,
-      child: ChromeGlass(
-        borderRadius: 16,
-        child: CompactDock(
-          tool: _tool,
-          presets: _presets,
-          activeChalk: _chalk,
-          trayOpen: _trayOpen,
-          aiBusy: _aiIntent.busy,
-          canUndo: _mode == StudioMode.paged
-              ? _engines[_page].canUndo
-              : _infinite.canUndo,
-          canRedo: _mode == StudioMode.paged
-              ? _engines[_page].canRedo
-              : _infinite.canRedo,
-          onOpenTray: _toggleTray,
-          onToggleEraser: _toggleEraser,
-          onUndo: _undo,
-          onRedo: _redo,
-          onAi: _onFabTap,
-          onAiLongPress: _onAiLongPress,
-          onFocus: _enterFocus,
+      // 横屏不再拉成整条：工具坞按内容宽度收缩并居中，最多 520pt。
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: ChromeGlass(
+              borderRadius: 16,
+              child: CompactDock(
+                tool: _tool,
+                presets: _presets,
+                activeChalk: _chalk,
+                trayOpen: _trayOpen,
+                aiBusy: _aiIntent.busy,
+                canUndo: _mode == StudioMode.paged
+                    ? _engines[_page].canUndo
+                    : _infinite.canUndo,
+                canRedo: _mode == StudioMode.paged
+                    ? _engines[_page].canRedo
+                    : _infinite.canRedo,
+                onOpenTray: _toggleTray,
+                onToggleEraser: _toggleEraser,
+                onUndo: _undo,
+                onRedo: _redo,
+                onAi: _onFabTap,
+                onAiLongPress: _onAiLongPress,
+                onFocus: _enterFocus,
+              ),
+            ),
+          ),
         ),
       ),
     );

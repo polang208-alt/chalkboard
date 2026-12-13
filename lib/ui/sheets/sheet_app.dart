@@ -3,6 +3,8 @@ import 'dart:typed_data' show Uint8List;
 import 'dart:ui' as ui;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/foundation.dart'
+    show ValueListenable, visibleForTesting;
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalMaterialLocalizations, GlobalWidgetsLocalizations;
 
@@ -46,7 +48,15 @@ Map<String, Object?> chromeSheetPayloadFor(String sheet,
 /// 和主 app 不共享状态：数据从 [chromeSheetPayload] 拿，动作通过
 /// [chromeSheetRequest] 发回主 app。
 class ChromeSheetApp extends StatefulWidget {
-  const ChromeSheetApp({super.key});
+  const ChromeSheetApp({super.key, this.payload, this.shown});
+
+  /// 测试用：替换 [chromeSheetPayload]（每次向主 app 要数据时调用）。
+  @visibleForTesting
+  final Future<Object?> Function()? payload;
+
+  /// 测试用：替换 [chromeSheetShown] 的上屏状态。
+  @visibleForTesting
+  final ValueListenable<bool>? shown;
 
   @override
   State<ChromeSheetApp> createState() => _ChromeSheetAppState();
@@ -57,6 +67,7 @@ class _ChromeSheetAppState extends State<ChromeSheetApp> {
   Widget? _panel;
   String? _failure;
   Timer? _deadline;
+  late final ValueListenable<bool> _shown = widget.shown ?? chromeSheetShown;
 
   @override
   void initState() {
@@ -64,10 +75,30 @@ class _ChromeSheetAppState extends State<ChromeSheetApp> {
     // 面板出了错就直接写在面板上：release 下默认只是一个没有文字的浅色框。
     ErrorWidget.builder =
         (details) => _SheetFailure('面板构建失败：${details.exceptionAsString()}');
-    chromeSheetPayload().then((p) {
+    _requestPayload();
+    // 面板引擎会预热（主 app 启动时、每次关闭面板后），initState 可能比上屏
+    // 早很多秒：3 秒超时只能从真正上屏开始算，否则每次打开都先看到失败页。
+    _shown.addListener(_onSheetShownChanged);
+    if (_shown.value) _onSheetShownChanged();
+  }
+
+  /// 向主 app 要 payload。
+  ///
+  /// 预热引擎里第一次调用会挂在原生层等 present；present 时原生按「面板引擎的
+  /// 插件是否已注册」把挂着的请求答掉——引擎还没注册上时，那次应答和
+  /// `sheetPresented` 事件都会丢。所以上屏后再要一次：这时原生直接回
+  /// `session.payload`，不依赖那次推送。
+  void _requestPayload() {
+    (widget.payload?.call() ?? chromeSheetPayload()).then((p) {
       if (!mounted) return;
+      // null 不是错误：主 app 还没把面板交出去（预热中，或面板被拆掉时原生把
+      // 挂着的请求答成 null）。等上屏再要一次。
+      if (p == null) return;
       setState(() {
         _deadline?.cancel();
+        // 数据到了就以它为准：预热门板的那次超时只说明还没上屏，
+        // 不能把随后到达的真数据挡在外面。
+        _failure = null;
         if (p is Map) {
           _payload = p.cast<String, Object?>();
         } else {
@@ -77,7 +108,23 @@ class _ChromeSheetAppState extends State<ChromeSheetApp> {
     }, onError: (Object e) {
       if (mounted) setState(() => _failure = '面板取数据失败：$e');
     });
-    // 主 app 的数据迟迟不到：面板会停在全高、什么都没有。
+  }
+
+  void _onSheetShownChanged() {
+    if (!mounted) return;
+    if (_shown.value) {
+      if (_payload == null) {
+        _requestPayload();
+        if (_failure == null) _armDeadline();
+      }
+    } else {
+      _deadline?.cancel();
+    }
+  }
+
+  /// 主 app 的数据迟迟不到：面板会停在全高、什么都没有。
+  void _armDeadline() {
+    _deadline?.cancel();
     _deadline = Timer(const Duration(seconds: 3), () {
       if (mounted && _payload == null && _failure == null) {
         setState(() => _failure = '面板没有收到主 app 传过来的数据（等了 3 秒）');
@@ -88,6 +135,7 @@ class _ChromeSheetAppState extends State<ChromeSheetApp> {
   @override
   void dispose() {
     _deadline?.cancel();
+    _shown.removeListener(_onSheetShownChanged);
     super.dispose();
   }
 

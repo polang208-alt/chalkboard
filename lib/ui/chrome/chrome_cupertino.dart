@@ -3,6 +3,7 @@
 // web 与桌面端用它；iOS / Android 上由 `chrome_veneer.dart` 决定是否改用 veneer。
 // 行为与页面里原来的写法一致（导航栏 + inset grouped 列表 + 动作表 + 对话框）。
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 
 import '../app_palette.dart';
 import '../toast.dart';
@@ -163,6 +164,11 @@ void runChromeSheetApp(Widget app) {}
 
 /// 原生面板里取主 app 打开面板时传进来的数据。
 Future<Object?> chromeSheetPayload() async => null;
+
+/// cupertino 后端的面板与主 app 同引擎，没有独立面板引擎的「上屏」状态。
+ValueListenable<bool> get chromeSheetShown => _sheetShownNever;
+
+final ValueNotifier<bool> _sheetShownNever = ValueNotifier(false);
 
 /// 原生面板里向主 app 发请求并等结果。
 Future<Object?> chromeSheetRequest(String name, [Object? arguments]) async =>
@@ -452,7 +458,8 @@ class ChromeGlass extends StatelessWidget {
           borderRadius: BorderRadius.circular(borderRadius),
           border: Border.all(color: _separator),
         ),
-        child: child,
+        // 这张卡片固定是深绿（画布上的哑光器物），前景一直用浅色粉笔色。
+        child: ChromeSurfaceTone(brightness: Brightness.dark, child: child),
       );
 }
 

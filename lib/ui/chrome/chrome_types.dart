@@ -2,7 +2,7 @@
 //
 // 页面只 import `chrome.dart`（按平台条件导出），不直接碰 Cupertino* 或 Native* 组件。
 import 'package:flutter/widgets.dart'
-    show BuildContext, Color, IconData, InheritedWidget, Key, VoidCallback;
+    show Brightness, BuildContext, Color, IconData, InheritedWidget, Key, VoidCallback;
 
 /// 运行时用哪套 chrome 实现。
 enum ChromeBackend { cupertino, veneer }
@@ -80,6 +80,28 @@ class ChromeSheetScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(ChromeSheetScope oldWidget) => false;
+}
+
+/// 浮层表面的实际明暗：玻璃/卡片是什么底色，子组件据此选前景色。
+///
+/// 不能只看 app 外观：cupertino 后端的 [ChromeGlass] 是固定的深绿卡片，
+/// veneer 的玻璃才跟随 app 深浅。默认深色（黑板上的工具坞/粉笔盒）。
+class ChromeSurfaceTone extends InheritedWidget {
+  const ChromeSurfaceTone({
+    super.key,
+    required this.brightness,
+    required super.child,
+  });
+
+  final Brightness brightness;
+
+  static Brightness of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ChromeSurfaceTone>()?.brightness ??
+      Brightness.dark;
+
+  @override
+  bool updateShouldNotify(ChromeSurfaceTone oldWidget) =>
+      brightness != oldWidget.brightness;
 }
 
 enum ChromeAlertActionStyle { normal, cancel, destructive }

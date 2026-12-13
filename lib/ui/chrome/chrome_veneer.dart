@@ -7,6 +7,7 @@ import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart'
     show Material, MaterialType, Theme, ThemeData;
 import 'package:flutter_localizations/flutter_localizations.dart'
@@ -208,6 +209,12 @@ void runChromeSheetApp(Widget app) => runNativeSheet(app);
 
 /// 原生面板里取主 app 打开面板时传进来的数据。
 Future<Object?> chromeSheetPayload() => NativeSheet.payload();
+
+/// 原生面板是否已经上屏。
+///
+/// 面板引擎会预热（主 app 启动时、每次关闭面板后），面板 app 的 initState
+/// 可能比 present 早很多；等待 payload 的超时要从真正上屏开始算。
+ValueListenable<bool> get chromeSheetShown => NativeSheet.shown;
 
 /// 原生面板里向主 app 发请求并等结果。
 Future<Object?> chromeSheetRequest(String name, [Object? arguments]) =>
@@ -575,7 +582,12 @@ class ChromeGlass extends StatelessWidget {
     return GlassBackground(
       cornerRadius: borderRadius,
       tint: color,
-      child: child,
+      // 原生玻璃跟随 app 深浅（applyNativeAppearance 设了 window 的外观），
+      // 工具坞的前景色按这块玻璃的实际明暗选。
+      child: ChromeSurfaceTone(
+        brightness: AppPaletteScope.of(context).brightness,
+        child: child,
+      ),
     );
   }
 }

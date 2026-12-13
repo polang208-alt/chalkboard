@@ -4,9 +4,11 @@ import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
 import '../engine/stroke.dart';
+import 'app_palette.dart';
 import 'chalk_presets.dart';
 import 'chalk_theme.dart';
 import 'chalk_tray.dart';
+import 'chrome/chrome_types.dart';
 
 /// 紧凑工具坞：默认只占 56pt，容器由父级 ChromeGlass 提供。
 ///
@@ -65,22 +67,36 @@ class CompactDock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 工具坞浮在 ChromeGlass 上：原生玻璃跟 app 深浅走，cupertino 卡片固定深绿。
+    // 前景色按表面的实际明暗取（ChromeSurfaceTone），不能只认黑板色板——
+    // 浅色玻璃上的奶油白文字几乎看不见。
+    final p = AppPaletteScope.of(context);
+    final light = ChromeSurfaceTone.of(context) == Brightness.light;
+    final labelColor = light ? p.label : ChalkColors.cream;
+    final iconColor = light ? p.icon : const Color(0xFFC2CBB9);
+    final disabledColor =
+        light ? p.tertiaryLabel.withValues(alpha: 0.45) : const Color(0x4DC2CBB9);
     return Semantics(
       container: true,
       label: '工具坞，当前 $_label',
       child: Container(
         height: height,
         padding: const EdgeInsets.symmetric(horizontal: 5),
+        // 宽度按内容收缩（横屏不再拉成整条）；放不下时粉笔名先缩小。
+        // 父级要给松约束（home 的 _studioDock 用 Center + ConstrainedBox）：
+        // 被 tight 宽度撑满时，粉笔名会重新吃掉剩余空间。
         child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Expanded(child: _chalkChip()),
-            _divider(),
+            Flexible(fit: FlexFit.loose, child: _chalkChip(p, labelColor, light)),
+            _divider(p, light),
             EraserButton(active: tool == Tool.eraser, onTap: onToggleEraser),
             _undoRedoButton(
               key: const Key('undo'),
               icon: CupertinoIcons.arrow_uturn_left,
               label: '撤销上一笔',
-              color: const Color(0xFFC2CBB9),
+              color: iconColor,
+              disabledColor: disabledColor,
               enabled: canUndo,
               onTap: onUndo,
             ),
@@ -88,7 +104,8 @@ class CompactDock extends StatelessWidget {
               key: const Key('redo'),
               icon: CupertinoIcons.arrow_uturn_right,
               label: '重做刚撤销的一笔',
-              color: const Color(0xFFC2CBB9),
+              color: iconColor,
+              disabledColor: disabledColor,
               enabled: canRedo,
               onTap: onRedo,
             ),
@@ -96,17 +113,17 @@ class CompactDock extends StatelessWidget {
               key: const Key('focus-enter'),
               icon: CupertinoIcons.arrow_up_left_arrow_down_right,
               label: '进入专注模式',
-              color: const Color(0xFFC2CBB9),
+              color: iconColor,
               onTap: onFocus,
             ),
-            _aiButton(),
+            _aiButton(p, light),
           ],
         ),
       ),
     );
   }
 
-  Widget _chalkChip() {
+  Widget _chalkChip(AppPalette p, Color labelColor, bool light) {
     final eraser = tool == Tool.eraser;
     if (presets.isEmpty) return const SizedBox(width: 20, height: 44);
     final i = activeChalk.clamp(0, presets.length - 1);
@@ -124,11 +141,13 @@ class CompactDock extends StatelessWidget {
           height: 44,
           padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
-            color:
-                trayOpen ? const Color(0x14F6F1E4) : const Color(0x00F6F1E4),
+            color: trayOpen
+                ? (light ? p.accentWash : const Color(0x14F6F1E4))
+                : const Color(0x00F6F1E4),
             borderRadius: BorderRadius.circular(11),
           ),
           child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
               SizedBox(
                 width: 20,
@@ -158,8 +177,9 @@ class CompactDock extends StatelessWidget {
                     _label,
                     maxLines: 1,
                     style: TextStyle(
-                      color:
-                          eraser ? const Color(0xFFB7B59B) : ChalkColors.cream,
+                      color: eraser
+                          ? (light ? p.secondaryLabel : const Color(0xFFB7B59B))
+                          : labelColor,
                       fontSize: 13.5,
                       fontWeight: FontWeight.w500,
                       letterSpacing: -0.1,
@@ -173,7 +193,7 @@ class CompactDock extends StatelessWidget {
                     ? CupertinoIcons.chevron_down
                     : CupertinoIcons.chevron_up,
                 size: 11,
-                color: ChalkColors.muted,
+                color: light ? p.tertiaryLabel : ChalkColors.muted,
               ),
             ],
           ),
@@ -182,12 +202,14 @@ class CompactDock extends StatelessWidget {
     );
   }
 
-  Widget _divider() {
+  Widget _divider(AppPalette p, bool light) {
     return Container(
       width: 1,
       height: 20,
       margin: const EdgeInsets.symmetric(horizontal: 3),
-      color: const Color(0x24F6F1E4),
+      color: light
+          ? p.separator.withValues(alpha: 0.7)
+          : const Color(0x24F6F1E4),
     );
   }
 
@@ -220,6 +242,7 @@ class CompactDock extends StatelessWidget {
     required IconData icon,
     required String label,
     required Color color,
+    required Color disabledColor,
     required bool enabled,
     required VoidCallback onTap,
   }) {
@@ -234,16 +257,14 @@ class CompactDock extends StatelessWidget {
         child: SizedBox(
           width: 44,
           height: 44,
-          child: Icon(
-              icon,
-              size: 19,
-              color: enabled ? color : const Color(0x4DC2CBB9)),
+          child: Icon(icon, size: 19, color: enabled ? color : disabledColor),
         ),
       ),
     );
   }
 
-  Widget _aiButton() {
+  Widget _aiButton(AppPalette p, bool light) {
+    final color = light ? p.ai : ChalkColors.cyan;
     return Semantics(
       button: true,
       label: 'AI 助手：单击说一句话，长按智能完善',
@@ -261,14 +282,12 @@ class CompactDock extends StatelessWidget {
             borderRadius: BorderRadius.circular(11),
           ),
           child: aiBusy
-              ? const SizedBox(
+              ? SizedBox(
                   width: 17,
                   height: 17,
-                  child: CircularProgressIndicator(
-                      strokeWidth: 2, color: ChalkColors.cyan),
+                  child: CircularProgressIndicator(strokeWidth: 2, color: color),
                 )
-              : const Icon(CupertinoIcons.sparkles,
-                  size: 19, color: ChalkColors.cyan),
+              : Icon(CupertinoIcons.sparkles, size: 19, color: color),
         ),
       ),
     );

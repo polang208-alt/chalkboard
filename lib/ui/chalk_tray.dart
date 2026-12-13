@@ -3,8 +3,10 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../engine/stroke.dart';
+import 'app_palette.dart';
 import 'chalk_presets.dart';
 import 'chalk_theme.dart';
+import 'chrome/chrome_types.dart';
 
 /// 单支粉笔的绘制件：粉笔盒、紧凑工具坞共用同一套外形。
 class ChalkStick extends StatelessWidget {
@@ -118,6 +120,8 @@ class ChalkTray extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final labels = chalkShortLabels(presets);
+    final p = AppPaletteScope.of(context);
+    final light = ChromeSurfaceTone.of(context) == Brightness.light;
     return Semantics(
       container: true,
       label: '粉笔盒，${presets.length} 支粉笔，选一支开始写；长按可编辑',
@@ -137,29 +141,32 @@ class ChalkTray extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         for (var i = 0; i < presets.length; i++)
-                          _chalkButton(i, labels[i]),
+                          _chalkButton(i, labels[i], p, light),
                       ],
                     ),
                   ),
                 ),
               ),
             ),
-            if (onAddChalk != null) _addButton(),
+            if (onAddChalk != null) _addButton(p, light),
           ],
         ),
       ),
     );
   }
 
-  Widget _chalkButton(int i, String label) {
-    final p = presets[i];
+  Widget _chalkButton(int i, String label, AppPalette p, bool light) {
+    final preset = presets[i];
     final selected = tool == Tool.chalk && i == activeChalk;
-    final w = chalkStickWidth(p);
-    final h = chalkStickHeight(p);
+    final w = chalkStickWidth(preset);
+    final h = chalkStickHeight(preset);
+    final labelColor = selected
+        ? (light ? p.label : ChalkColors.cream)
+        : (light ? p.secondaryLabel : const Color(0xFFC1CAB7));
     return Semantics(
       button: true,
       selected: selected,
-      label: '${p.name}，${chalkSizeText(p)}，${selected ? '已选中' : '未选中'}，长按编辑',
+      label: '${preset.name}，${chalkSizeText(preset)}，${selected ? '已选中' : '未选中'}，长按编辑',
       child: GestureDetector(
         key: ValueKey('chalk-$i'),
         behavior: HitTestBehavior.opaque,
@@ -172,7 +179,9 @@ class ChalkTray extends StatelessWidget {
             duration: const Duration(milliseconds: 160),
             curve: Curves.easeOut,
             decoration: BoxDecoration(
-              color: selected ? const Color(0x12F6F1E4) : const Color(0x00F6F1E4),
+              color: selected
+                  ? (light ? p.accentWash : const Color(0x12F6F1E4))
+                  : const Color(0x00F6F1E4),
               borderRadius: BorderRadius.circular(7),
             ),
             child: Column(
@@ -186,7 +195,7 @@ class ChalkTray extends StatelessWidget {
                       curve: Curves.easeOut,
                       offset: selected ? const Offset(0, -0.08) : Offset.zero,
                       child: ChalkStick(
-                        color: p.color,
+                        color: preset.color,
                         width: w,
                         height: h,
                         angle: chalkStickAngle(i),
@@ -201,8 +210,7 @@ class ChalkTray extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color:
-                        selected ? ChalkColors.cream : const Color(0xFFC1CAB7),
+                    color: labelColor,
                     fontSize: 12,
                     height: 1.1,
                     fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
@@ -214,7 +222,7 @@ class ChalkTray extends StatelessWidget {
                   width: selected ? 14 : 0,
                   height: 2,
                   decoration: BoxDecoration(
-                    color: ChalkColors.cream,
+                    color: light ? p.accent : ChalkColors.cream,
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -227,7 +235,7 @@ class ChalkTray extends StatelessWidget {
     );
   }
 
-  Widget _addButton() {
+  Widget _addButton(AppPalette p, bool light) {
     return Semantics(
       button: true,
       label: '添加一支粉笔',
@@ -235,25 +243,28 @@ class ChalkTray extends StatelessWidget {
         key: const Key('chalk-add'),
         behavior: HitTestBehavior.opaque,
         onTap: onAddChalk,
-        child: const SizedBox(
+        child: SizedBox(
           width: 44,
           height: 72,
           child: Column(
             children: [
-              SizedBox(height: 5),
+              const SizedBox(height: 5),
               Expanded(
                 child: Center(
                   child: Icon(Icons.add,
-                      size: 22, color: Color(0x99F6F1E4)),
+                      size: 22,
+                      color: light ? p.icon : const Color(0x99F6F1E4)),
                 ),
               ),
-              SizedBox(height: 6),
+              const SizedBox(height: 6),
               Text(
                 '添加',
                 style: TextStyle(
-                    color: Color(0xFFC1CAB7), fontSize: 12, height: 1.1),
+                    color: light ? p.secondaryLabel : const Color(0xFFC1CAB7),
+                    fontSize: 12,
+                    height: 1.1),
               ),
-              SizedBox(height: 6),
+              const SizedBox(height: 6),
             ],
           ),
         ),
@@ -278,6 +289,8 @@ class _EraserButtonState extends State<EraserButton> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppPaletteScope.of(context);
+    final light = ChromeSurfaceTone.of(context) == Brightness.light;
     return Semantics(
       button: true,
       selected: widget.active,
@@ -296,12 +309,12 @@ class _EraserButtonState extends State<EraserButton> {
           transform: Matrix4.translationValues(0, _down ? 1 : 0, 0),
           decoration: BoxDecoration(
             color: widget.active
-                ? const Color(0x1AF6F1E4)
+                ? (light ? palette.accentWash : const Color(0x1AF6F1E4))
                 : const Color(0x00F6F1E4),
             borderRadius: BorderRadius.circular(8),
             border: Border.all(
               color: widget.active
-                  ? const Color(0x66D9D9BA)
+                  ? (light ? palette.chipBorder : const Color(0x66D9D9BA))
                   : const Color(0x00D9D9BA),
             ),
           ),
