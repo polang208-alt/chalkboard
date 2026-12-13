@@ -191,11 +191,14 @@ Future<T?> showChromeSheet<T>(
     builder: (ctx) => ChromeSheetScope(child: Builder(builder: builder)),
     detents: [for (final d in detents) NativeSheetDetent.fraction(d)],
     isDismissible: dismissible,
+    // 面板的表面交给 veneer：半透明底色 + 背后的模糊，面板自己不再铺不透明底色。
+    // 不传的话 veneer 用系统深灰，而且升到最高档位会变成不透明。
+    backgroundColor: ChalkColors.sheet.withValues(alpha: 0.74),
   );
 }
 
-/// 面板的表面。veneer 的面板自带表面（圆角、抓手、材质）并把内容铺满当前档位：
-/// 这里只铺面板自己的底色，并避开面板给的顶部留白（抓手位）。
+/// 面板的表面。veneer 的面板自带表面（圆角、抓手、模糊材质）并把内容铺满当前档位：
+/// 这里只避开面板给的顶部留白（抓手位），不铺底色，让面板自己的材质露出来。
 class ChromeSheetSurface extends StatelessWidget {
   const ChromeSheetSurface({
     super.key,
@@ -215,13 +218,10 @@ class ChromeSheetSurface extends StatelessWidget {
           color: color, padding: padding, child: child);
     }
     final top = MediaQuery.paddingOf(context).top;
-    return ColoredBox(
-      color: color,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(padding.left,
-            math.max(padding.top, top), padding.right, padding.bottom),
-        child: child,
-      ),
+    return Padding(
+      padding: EdgeInsets.fromLTRB(padding.left, math.max(padding.top, top),
+          padding.right, padding.bottom),
+      child: child,
     );
   }
 }
