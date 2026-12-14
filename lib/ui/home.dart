@@ -64,6 +64,7 @@ import 'chalk_theme.dart';
 import 'chalk_tray.dart';
 import 'chrome/chrome.dart';
 import 'compact_dock.dart';
+import 'gestures/pointer_arbiter.dart';
 import '../infinite/infinite_view.dart';
 import 'pages/board_sheet.dart';
 import 'pages/chalk_edit_sheet.dart';
@@ -92,13 +93,6 @@ class ChalkboardHome extends StatefulWidget {
   State<ChalkboardHome> createState() => _ChalkboardHomeState();
 }
 
-class _PtrTrack {
-  final PointerDeviceKind kind;
-  Offset pos;
-  final Offset downPos;
-  _PtrTrack(this.kind, this.pos, this.downPos);
-}
-
 class _ChalkboardHomeState extends State<ChalkboardHome> {
   // ---- 模式1：板组 ----
   final List<BoardEngine> _engines = [];
@@ -118,6 +112,10 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   /// 显式专注：隐藏顶栏与工具坞，只留底部恢复把手。无计时器、不自动退出。
   bool _focusMode = false;
+
+  /// 画布子树的全局 key。专注模式切换会换掉外层容器（ChromePage ↔ Container），
+  /// 没有它画布整棵重建：PageView 回到 initialPage，板组跳回第一块黑板。
+  final GlobalKey _canvasKey = GlobalKey(debugLabel: 'canvas');
 
   /// 当前板是否为空（「更多」里的「清空当前板」据此出现）。
   /// 导航栏菜单在构建期定型，文档从空变非空（或反过来）时要重建一次页面。
@@ -159,12 +157,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   );
 
   // ---- 模式1手势机：单指/笔=书写；双指拖动=切板 ----
-  final Map<int, _PtrTrack> _pointers = {};
-  bool _flipping = false;
+  // 判定在 [PointerArbiter] 里（与无限画布共用一份），这里只提供板组的动作。
   double _flipBase = 0;
   double _flipCentroid0 = 0;
-  double? _pairCentroid0; // 第二指落下时的双指质心（翻板基线）
-  int? _strokePtr;
 
   // 导航（切板）在任一指位移 >12pt 后才武装，武装瞬间以当前位置为基线——画布零跳动。
   static const double _navArmThreshold = 12.0;
@@ -932,87 +927,42 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   // ================= 模式1手势机 =================
 
-  int get _touchCount =>
-      _pointers.values.where((p) => p.kind == PointerDeviceKind.touch).length;
-  bool get _stylusBusy =>
-      _pointers.values.any((p) => p.kind == PointerDeviceKind.stylus);
-
-  double _pressureOf(PointerEvent e) {
-    if (e.kind == PointerDeviceKind.stylus) {
-      return e.pressure <= 0 ? 0.5 : e.pressure.clamp(0.08, 1.0).toDouble();
-    }
-    return 0.5;
-  }
-
-  void _beginStroke(PointerEvent e) {
-    _doodleReplaceable = false; // 用户一落笔，涂鸦就不再是「最后一步」
-    _strokePtr = e.pointer;
-    _engines[_page].beginStroke(
-      e.position,
-      _pressureOf(e),
-      _style,
-      simulatedPressure: e.kind != PointerDeviceKind.stylus,
-    );
-  }
-
-  void _onDown(PointerDownEvent e) {
-    _pointers[e.pointer] = _PtrTrack(e.kind, e.position, e.position);
-
-    if (e.kind == PointerDeviceKind.mouse) {
-      // 右键不再承担「呼出工具」：工具常驻，右键留给系统。
-      if ((e.buttons & kSecondaryButton) != 0) return;
-      if (!_flipping && _strokePtr == null) _beginStroke(e);
-      return;
-    }
-    if (e.kind == PointerDeviceKind.stylus) {
-      if (!_flipping && _strokePtr == null) _beginStroke(e);
-      return;
-    }
-    if (e.kind != PointerDeviceKind.touch) return;
-    if (_flipping || _stylusBusy) return; // 翻页中加指 / 笔在写时手掌=忽略
-
-    // 板组手势助手（v0.7.3）：按住专注把手 + 单指左右拖 = 切换板组。
-    if (_assistPan.value && _strokePtr == null) {
+  late final PointerArbiter _arbiter = PointerArbiter(
+    navArmThreshold: _navArmThreshold,
+    onStrokeBegin: (e) {
+      _doodleReplaceable = false; // 用户一落笔，涂鸦就不再是「最后一步」
+      _engines[_page].beginStroke(
+        e.position,
+        _pressureOf(e),
+        _style,
+        simulatedPressure: e.kind != PointerDeviceKind.stylus,
+      );
+    },
+    onStrokeExtend: (e) =>
+        _engines[_page].extendStroke(e.position, _pressureOf(e)),
+    onStrokeEnd: () => _engines[_page].endStroke(),
+    onStrokeCancel: () => _engines[_page].cancelActive(),
+    onNavStart: (pairCentroid, _) => _startFlip(pairCentroid),
+    onNavUpdate: (c, span) {
+      if (_arbiter.touchCount >= 2 && _pages.hasClients) {
+        final dx = _flipCentroid0 - c.dx;
+        final pos = _pages.position;
+        final target = (_flipBase + dx)
+            .clamp(pos.minScrollExtent, pos.maxScrollExtent)
+            .toDouble();
+        pos.jumpTo(target);
+      }
+    },
+    onNavEnd: _settleFlip,
+    assistArmed: () => _assistPan.value,
+    onAssistDown: (e) {
+      // 板组手势助手（v0.7.3）：按住专注把手 + 单指左右拖 = 切换板组。
       _assistDragPage = _page;
       _assistDragX = e.position.dx.round();
       _assistConsumed = true; // 这次把手按压算手势助手，不算点击（不退出专注）
-      return;
-    }
-
-    final touches = _touchCount;
-    if (touches == 1) {
-      if (_strokePtr == null) _beginStroke(e);
-    } else if (touches == 2) {
-      if (_strokePtr != null) {
-        // 第二指落下：首笔刚起步（<16px）→ 弃笔转双指；已在认真书写 → 手掌，忽略
-        final eng = _engines[_page];
-        if (eng.activeLen < 16.0) {
-          eng.cancelActive();
-          _strokePtr = null;
-        }
-      }
-      // 双指候选：只有位移超阈值才武装切板（见 _onMove），双指轻点不再有语义。
-      if (_strokePtr == null) _pairCentroid0 = _touchCentroid().dx;
-    }
-  }
-
-  Offset _touchCentroid() {
-    var x = 0.0, y = 0.0, n = 0;
-    for (final p in _pointers.values) {
-      if (p.kind != PointerDeviceKind.touch) continue;
-      x += p.pos.dx;
-      y += p.pos.dy;
-      n++;
-    }
-    return n == 0 ? Offset.zero : Offset(x / n, y / n);
-  }
-
-  void _onMove(PointerMoveEvent e) {
-    final t = _pointers[e.pointer];
-    if (t != null) t.pos = e.position;
-
-    // 板组助手拖动：按住专注把手 + 单指横拖 = 翻板（可连续翻）
-    if (_assistPan.value && _assistDragX != null) {
+      return true;
+    },
+    onAssistMove: (e) {
       final dx = e.position.dx - _assistDragX!;
       if (dx.abs() >= 96) {
         final dir = dx < 0 ? 1 : -1; // 左拖=下一块，右拖=上一块
@@ -1021,65 +971,39 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         _assistDragPage = target;
         _assistDragX = e.position.dx.round();
       }
-      return;
-    }
+    },
+    onAssistUp: () {
+      _assistDragX = null;
+    },
+    activeStrokeLength: () => _engines[_page].activeLen,
+    // 粉笔延迟落笔（双指歧义只出现在它身上）；板擦要「落点即擦」不能延迟。
+    canDeferStroke: () => !_style.eraser,
+  );
 
-    if (_flipping) {
-      if (_touchCount >= 2 && _pages.hasClients) {
-        final dx = _flipCentroid0 - _touchCentroid().dx;
-        final pos = _pages.position;
-        final target = (_flipBase + dx)
-            .clamp(pos.minScrollExtent, pos.maxScrollExtent)
-            .toDouble();
-        pos.jumpTo(target);
-      }
-      return;
+  double _pressureOf(PointerEvent e) {
+    if (e.kind == PointerDeviceKind.stylus) {
+      return e.pressure <= 0 ? 0.5 : e.pressure.clamp(0.08, 1.0).toDouble();
     }
-    if (e.pointer == _strokePtr) {
-      _engines[_page].extendStroke(e.position, _pressureOf(e));
-      return;
-    }
-    if (_strokePtr != null) return; // 手掌移动
-
-    // 双指候选期：位移超阈值才武装切板（此刻为基线，画布零跳动）
-    if (_touchCount >= 2) {
-      var maxMove = 0.0;
-      for (final p in _pointers.values) {
-        if (p.kind != PointerDeviceKind.touch) continue;
-        final d = (p.pos - p.downPos).distance;
-        if (d > maxMove) maxMove = d;
-      }
-      if (maxMove > _navArmThreshold) _startFlip();
-    }
+    return 0.5;
   }
 
-  void _onUp(PointerEvent e) {
-    _pointers.remove(e.pointer);
-    if (e.pointer == _strokePtr) {
-      _engines[_page].endStroke();
-      _strokePtr = null;
-    }
-    if (_flipping && _touchCount < 2) _settleFlip();
-  }
-
-  void _startFlip() {
-    _flipping = true;
+  /// 武装切板：以第二指落下时的质心为基线，第一根手指的位移不会在武装瞬间丢掉。
+  void _startFlip(Offset? pairCentroid) {
     _flipBase = _pages.hasClients ? _pages.position.pixels : 0.0;
-    // 以第二指落下时的质心为基线：第一根手指的位移不会在武装瞬间丢掉。
-    _flipCentroid0 = _pairCentroid0 ?? _touchCentroid().dx;
+    _flipCentroid0 = pairCentroid?.dx ?? _arbiter.touchCentroid.dx;
   }
 
+  /// 松手落位：拖过 20% 页宽就翻一页，否则回弹。
   void _settleFlip() {
-    _flipping = false;
-    _pairCentroid0 = null;
     if (!_pages.hasClients) return;
     final pos = _pages.position;
     final pageW = pos.viewportDimension;
     final cur = _pages.page ?? _page.toDouble();
     final moved = pos.pixels - _flipBase;
     var target = cur.round();
-    if (moved.abs() > pageW * 0.2)
+    if (moved.abs() > pageW * 0.2) {
       target = (cur + (moved > 0 ? 1 : -1)).round();
+    }
     final clamped = target.clamp(0, _engines.length - 1).toInt();
     _pages.animateToPage(
       clamped,
@@ -2575,7 +2499,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   /// 把手抬起：解除助手，并清掉板组拖动的残留基线。
   void _onFocusPressEnd() {
     _assistPan.value = false;
-    _assistDragX = null;
+    _arbiter.endAssist();
   }
 
   /// 点把手退出专注；这次按压已经被画布拖动消费过（手势助手）就不算点击。
@@ -2595,10 +2519,10 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final surface = _mode == StudioMode.paged
         ? Listener(
             behavior: HitTestBehavior.opaque,
-            onPointerDown: _onDown,
-            onPointerMove: _onMove,
-            onPointerUp: _onUp,
-            onPointerCancel: _onUp,
+            onPointerDown: _arbiter.down,
+            onPointerMove: _arbiter.move,
+            onPointerUp: _arbiter.up,
+            onPointerCancel: _arbiter.up,
             child: PageView.builder(
               controller: _pages,
               physics: const NeverScrollableScrollPhysics(),
@@ -2616,35 +2540,39 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     // 状态条要落在导航栏下方：导航栏下沿只有子树的 MediaQuery 知道
     // （半透明导航栏把自身高度写进顶部内边距）。
     // 画布页始终是黑板：子树用黑板主题，不随 app 的深浅 / 强调色变。
-    final canvas = CupertinoTheme(
-      data: chalkTheme(Brightness.dark),
-      child: Builder(builder: (ctx) {
-        final top = MediaQuery.paddingOf(ctx).top;
-        _chromeTop = top;
-        final statusTop = _focusMode ? top + 8 : top + 6;
-        return Stack(
-          children: [
-            surface,
-            // 粉笔盒打开时，点画布任意处收起。
-            // 放在导航栏与工具坞之下，所以它们仍然可点。
-            if (!_focusMode && _trayOpen)
-              Positioned.fill(
-                child: GestureDetector(
-                  key: const Key('floating-scrim'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _dismissFloating,
+    // KeyedSubtree：专注模式换外层容器时画布整棵搬过去，状态不丢。
+    final canvas = KeyedSubtree(
+      key: _canvasKey,
+      child: CupertinoTheme(
+        data: chalkTheme(Brightness.dark),
+        child: Builder(builder: (ctx) {
+          final top = MediaQuery.paddingOf(ctx).top;
+          _chromeTop = top;
+          final statusTop = _focusMode ? top + 8 : top + 6;
+          return Stack(
+            children: [
+              surface,
+              // 粉笔盒打开时，点画布任意处收起。
+              // 放在导航栏与工具坞之下，所以它们仍然可点。
+              if (!_focusMode && _trayOpen)
+                Positioned.fill(
+                  child: GestureDetector(
+                    key: const Key('floating-scrim'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _dismissFloating,
+                  ),
                 ),
-              ),
-            if (!_focusMode) _studioDock(),
-            if (!_focusMode) _chalkTrayPopup(),
-            if (_focusMode) _focusHandle(),
-            Positioned(top: statusTop, left: 0, right: 0, child: _hintChip()),
-            if (_benchRunning || _bench != null)
-              Positioned(
-                  top: statusTop, left: 14, right: 90, child: _benchPanel()),
-          ],
-        );
-      }),
+              if (!_focusMode) _studioDock(),
+              if (!_focusMode) _chalkTrayPopup(),
+              if (_focusMode) _focusHandle(),
+              Positioned(top: statusTop, left: 0, right: 0, child: _hintChip()),
+              if (_benchRunning || _bench != null)
+                Positioned(
+                    top: statusTop, left: 14, right: 90, child: _benchPanel()),
+            ],
+          );
+        }),
+      ),
     );
 
     // 专注模式没有导航栏：只留画布、恢复把手与状态提示。

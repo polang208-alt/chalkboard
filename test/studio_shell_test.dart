@@ -1,4 +1,5 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/material.dart' show PageView;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chalkboard_mvp/infinite/infinite_view.dart';
 import 'package:chalkboard_mvp/ui/board_page.dart';
@@ -6,9 +7,13 @@ import 'package:chalkboard_mvp/ui/compact_dock.dart';
 import 'package:chalkboard_mvp/ui/home.dart';
 import 'package:chalkboard_mvp/ui/studio_mode.dart';
 
-Future<void> _pumpHome(WidgetTester tester) async {
-  // 模式会持久化；每个用例从板组开始，避免被上一个用例切到无限画布影响。
-  saveStudioMode(StudioMode.paged);
+Future<void> _pumpHome(WidgetTester tester) {
+  return _pumpIn(tester, StudioMode.paged);
+}
+
+Future<void> _pumpIn(WidgetTester tester, StudioMode mode) async {
+  // 模式会持久化；每个用例显式指定，避免被上一个用例影响。
+  saveStudioMode(mode);
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -136,6 +141,90 @@ void main() {
       await tester.tap(find.byKey(const Key('focus-exit')));
       await tester.pumpAndSettle();
       expect(find.textContaining('第 2 块'), findsOneWidget);
+    });
+  });
+
+  group('A · 专注不跳板', () {
+    int? currentPage(WidgetTester tester) =>
+        tester.widget<PageView>(find.byType(PageView)).controller?.page?.round();
+
+    testWidgets('进入/退出专注不跳回第一块', (tester) async {
+      await _pumpHome(tester);
+
+      // 双指翻到第 2 块。
+      final g1 = await tester.startGesture(const Offset(140, 300));
+      final g2 = await tester.startGesture(const Offset(220, 340));
+      await tester.pump(const Duration(milliseconds: 40));
+      await g1.moveBy(const Offset(-90, 0));
+      await g2.moveBy(const Offset(-90, 0));
+      await tester.pump(const Duration(milliseconds: 40));
+      await g1.up();
+      await g2.up();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('第 2 块'), findsOneWidget);
+      expect(currentPage(tester), 1);
+
+      await tester.tap(find.byKey(const Key('focus-enter')));
+      await tester.pumpAndSettle();
+      expect(currentPage(tester), 1, reason: '进入专注不该跳回第一块');
+
+      await tester.tap(find.byKey(const Key('focus-exit')));
+      await tester.pumpAndSettle();
+      expect(currentPage(tester), 1, reason: '退出专注不该跳回第一块');
+      expect(find.textContaining('第 2 块'), findsOneWidget);
+    });
+  });
+
+  group('A · 双指接管', () {
+    testWidgets('无限画布：第一指先走了一段，第二指落下后两指一起走 → 弃笔转平移',
+        (tester) async {
+      await _pumpIn(tester, StudioMode.infinite);
+      final engine = tester.widget<InfiniteView>(find.byType(InfiniteView)).engine;
+      final pan0 = engine.camera.pan;
+      final strokes0 = engine.doc.strokes.length;
+
+      final g1 = await tester.startGesture(const Offset(140, 300));
+      await g1.moveBy(const Offset(40, 0)); // 第一指先走一段：首笔已经 >16px
+      await tester.pump();
+      final g2 = await tester.startGesture(const Offset(220, 340));
+      await tester.pump(const Duration(milliseconds: 40));
+      await g1.moveBy(const Offset(-60, 0));
+      await g2.moveBy(const Offset(-60, 0)); // 两指都动起来 → 接管（这次位移作基线）
+      await tester.pump(const Duration(milliseconds: 40));
+      await g1.moveBy(const Offset(-40, 0));
+      await g2.moveBy(const Offset(-40, 0)); // 接管之后的位移才是平移
+      await tester.pump(const Duration(milliseconds: 40));
+      await g1.up();
+      await g2.up();
+      await tester.pumpAndSettle();
+
+      expect(engine.doc.strokes.length, strokes0, reason: '不该留下笔画');
+      expect(engine.camera.pan, isNot(pan0), reason: '应该平移');
+    });
+
+    testWidgets('板组：第一指先走了一段，第二指落下后两指一起走 → 弃笔转翻板',
+        (tester) async {
+      await _pumpHome(tester);
+
+      final g1 = await tester.startGesture(const Offset(140, 300));
+      await g1.moveBy(const Offset(40, 0)); // 第一指先走一段：首笔已经 >16px
+      await tester.pump();
+      final g2 = await tester.startGesture(const Offset(220, 340));
+      await tester.pump(const Duration(milliseconds: 40));
+      await g1.moveBy(const Offset(-60, 0));
+      await g2.moveBy(const Offset(-60, 0)); // 两指都动起来 → 接管
+      await tester.pump(const Duration(milliseconds: 40));
+      await g1.moveBy(const Offset(-90, 0));
+      await g2.moveBy(const Offset(-90, 0));
+      await tester.pump(const Duration(milliseconds: 40));
+      await g1.up();
+      await g2.up();
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('第 2 块'), findsOneWidget);
+      // 被接管的那一笔不该留下。
+      final page = tester.widget<BoardPage>(find.byType(BoardPage).first);
+      expect(page.engine.doc.strokes, isEmpty);
     });
   });
 

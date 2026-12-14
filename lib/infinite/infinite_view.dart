@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../engine/stroke.dart';
 import '../engine/stroke_renderer.dart';
 import '../engine/textures.dart';
+import '../ui/gestures/pointer_arbiter.dart';
 import 'chunk_cache.dart';
 import 'infinite_engine.dart';
 
@@ -34,36 +35,51 @@ class InfiniteView extends StatefulWidget {
   State<InfiniteView> createState() => _InfiniteViewState();
 }
 
-class _PtrTrack {
-  final PointerDeviceKind kind;
-  ui.Offset pos;
-  final ui.Offset downPos;
-  _PtrTrack(this.kind, this.pos, this.downPos);
-}
-
 class _InfiniteViewState extends State<InfiniteView> {
-  // 指针状态机：单指/笔=书写；双指拖动=平移；双指捏合=缩放。
-  // 与模式1的翻页手势机平行存在，互不共享状态（解耦规则①）。
-  final Map<int, _PtrTrack> _pointers = {};
-  bool _navigating = false;
   ui.Offset _navLastCentroid = ui.Offset.zero;
   double _navStartSpan = 0;
   double _navStartScale = 1;
-  int? _strokePtr;
 
-  // 导航（平移/缩放）在任一指位移 >12pt 后才武装，
-  // 武装瞬间以当前 centroid/span 为基线——画布零跳动。
-  // 双指轻点不再承担任何语义（工具已常驻）。
+  // 导航（平移/缩放）在任一指位移 >12pt 后才武装，武装瞬间以当前
+  // centroid/span 为基线——画布零跳动。判定本身在 [PointerArbiter] 里，
+  // 与板组共用一份（解耦规则①：两套导航动作各自独立，判定不重复）。
   static const double _navArmThreshold = 12.0;
 
-  // 手势助手：本次导航由“按住 AI 钮 + 单指”启动。单指即导航，
-  // 第二根手指落下时以当时 span/scale 重新基线后支持捏合缩放。
-  bool _assistNav = false;
-
-  int get _touchCount =>
-      _pointers.values.where((p) => p.kind == PointerDeviceKind.touch).length;
-  bool get _stylusBusy =>
-      _pointers.values.any((p) => p.kind == PointerDeviceKind.stylus);
+  late final PointerArbiter _arbiter = PointerArbiter(
+    navArmThreshold: _navArmThreshold,
+    onStrokeBegin: _begin,
+    onStrokeExtend: (e) => widget.engine.extendStroke(
+      widget.engine.camera.toWorld(e.position),
+      _pressureOf(e),
+    ),
+    onStrokeEnd: () => widget.engine.endStroke(),
+    onStrokeCancel: () => widget.engine.doc.cancelActive(),
+    onNavStart: (_, assist) {
+      _navLastCentroid = _arbiter.touchCentroid;
+      // 助手单指起步不缩放；第二指落下时重新基线。
+      _navStartSpan = assist ? 0 : math.max(_arbiter.touchSpan, 40);
+      _navStartScale = widget.engine.scale;
+    },
+    onNavUpdate: _applyNav,
+    onNavEnd: () {},
+    assistArmed: () => widget.assistPan?.value ?? false,
+    onAssistDown: (_) {
+      widget.onAssistConsumed?.call();
+      _arbiter.startNavigation(assist: true);
+      return true;
+    },
+    onAssistMove: (_) {
+      // 助手导航中途松开把手 → 立即结束，恢复常态（书写等）。
+      if (!(widget.assistPan?.value ?? false)) {
+        _arbiter.endNavigation();
+        return;
+      }
+      _applyNav(_arbiter.touchCentroid, _arbiter.touchSpan);
+    },
+    activeStrokeLength: () => widget.engine.doc.activeLen,
+    // 粉笔延迟落笔（双指歧义只出现在它身上）；板擦要「落点即擦」不能延迟。
+    canDeferStroke: () => !widget.style.eraser,
+  );
 
   double _pressureOf(PointerEvent e) {
     if (e.kind == PointerDeviceKind.stylus) {
@@ -73,7 +89,6 @@ class _InfiniteViewState extends State<InfiniteView> {
   }
 
   void _begin(PointerEvent e) {
-    _strokePtr = e.pointer;
     widget.engine.beginStroke(
       widget.engine.camera.toWorld(e.position),
       _pressureOf(e),
@@ -82,136 +97,19 @@ class _InfiniteViewState extends State<InfiniteView> {
     );
   }
 
-  void _onDown(PointerDownEvent e) {
-    _pointers[e.pointer] = _PtrTrack(e.kind, e.position, e.position);
-
-    if (e.kind == PointerDeviceKind.mouse) {
-      if ((e.buttons & kSecondaryButton) != 0) return; // 右键留给系统
-      if (!_navigating && _strokePtr == null) _begin(e);
-      return;
-    }
-    if (e.kind == PointerDeviceKind.stylus) {
-      if (!_navigating && _strokePtr == null) _begin(e);
-      return;
-    }
-    if (e.kind != PointerDeviceKind.touch) return;
-
-    // 手势助手优先：按住专注把手时，画布上的第一根触点直接进导航（平移）。
-    // 双指导航中 / 正在书写 / 笔在写时手掌不劫持。
-    final assistArmed = widget.assistPan?.value ?? false;
-    if (assistArmed && !_navigating && _strokePtr == null && !_stylusBusy) {
-      _assistNav = true;
-      _navigating = true;
-      _navLastCentroid = _touchCentroid();
-      _navStartSpan = 0; // 单指起步不缩放；第二指落下时重新基线
-      _navStartScale = widget.engine.scale;
-      widget.onAssistConsumed?.call();
-      return;
-    }
-
-    if (_navigating || _stylusBusy) return; // 导航中加指 / 笔在写时手掌=忽略
-
-    final touches = _touchCount;
-    if (touches == 1) {
-      if (_strokePtr == null) _begin(e);
-    } else if (touches == 2) {
-      if (_strokePtr != null) {
-        // 第二指落下：首笔刚起步（<16px）→ 弃笔转双指；已在认真书写 → 手掌，忽略
-        final doc = widget.engine.doc;
-        if (doc.activeLen < 16.0) {
-          doc.cancelActive();
-          _strokePtr = null;
-        }
+  /// 导航的一次更新：内容跟手 + 双指捏合缩放。
+  void _applyNav(ui.Offset c, double span) {
+    if (_arbiter.touchCount < 1) return;
+    widget.engine.panBy(c - _navLastCentroid); // 内容跟手（panBy 正值=内容右移）
+    _navLastCentroid = c;
+    if (_arbiter.touchCount >= 2) {
+      if (_navStartSpan <= 8) {
+        // 助手单指起步后第二指刚落下：以此刻为缩放基线
+        _navStartSpan = math.max(span, 40);
+        _navStartScale = widget.engine.scale;
+      } else {
+        widget.engine.zoomAt(c, _navStartScale * (span / _navStartSpan));
       }
-      // 双指候选：位移超阈值才武装导航（见 _onMove）。
-    }
-  }
-
-  ui.Offset _touchCentroid() {
-    var x = 0.0, y = 0.0, n = 0;
-    for (final p in _pointers.values) {
-      if (p.kind != PointerDeviceKind.touch) continue;
-      x += p.pos.dx;
-      y += p.pos.dy;
-      n++;
-    }
-    return n == 0 ? ui.Offset.zero : ui.Offset(x / n, y / n);
-  }
-
-  double _touchSpan() {
-    final pts = _pointers.values
-        .where((p) => p.kind == PointerDeviceKind.touch)
-        .map((p) => p.pos)
-        .toList();
-    if (pts.length < 2) return 0;
-    return (pts[0] - pts[1]).distance;
-  }
-
-  void _startNav() {
-    _navigating = true;
-    _navLastCentroid = _touchCentroid();
-    _navStartSpan = math.max(_touchSpan(), 40);
-    _navStartScale = widget.engine.scale;
-  }
-
-  void _onMove(PointerMoveEvent e) {
-    final t = _pointers[e.pointer];
-    if (t != null) t.pos = e.position;
-
-    if (_navigating) {
-      // 助手导航中途松开把手 → 立即结束，恢复常态（书写等）
-      if (_assistNav && !(widget.assistPan?.value ?? false)) {
-        _navigating = false;
-        _assistNav = false;
-        return;
-      }
-      if (_touchCount >= 1) {
-        final c = _touchCentroid();
-        widget.engine.panBy(c - _navLastCentroid); // 内容跟手（panBy 正值=内容右移）
-        _navLastCentroid = c;
-        if (_touchCount >= 2) {
-          final span = _touchSpan();
-          if (_navStartSpan <= 8) {
-            // 助手单指起步后第二指刚落下：以此刻为缩放基线
-            _navStartSpan = math.max(span, 40);
-            _navStartScale = widget.engine.scale;
-          } else if (_navStartSpan > 8) {
-            widget.engine.zoomAt(c, _navStartScale * (span / _navStartSpan));
-          }
-        }
-      }
-      return;
-    }
-    if (e.pointer == _strokePtr) {
-      widget.engine.extendStroke(
-        widget.engine.camera.toWorld(e.position),
-        _pressureOf(e),
-      );
-      return;
-    }
-    if (_strokePtr != null) return; // 手掌移动
-
-    // 双指候选期：位移超阈值才武装导航（此刻为基线，画布零跳动）
-    if (_touchCount >= 2) {
-      var maxMove = 0.0;
-      for (final p in _pointers.values) {
-        if (p.kind != PointerDeviceKind.touch) continue;
-        final d = (p.pos - p.downPos).distance;
-        if (d > maxMove) maxMove = d;
-      }
-      if (maxMove > _navArmThreshold) _startNav();
-    }
-  }
-
-  void _onUp(PointerEvent e) {
-    _pointers.remove(e.pointer);
-    if (e.pointer == _strokePtr) {
-      widget.engine.endStroke();
-      _strokePtr = null;
-    }
-    if (_navigating && _touchCount < 2) {
-      _navigating = false;
-      _assistNav = false;
     }
   }
 
@@ -230,10 +128,10 @@ class _InfiniteViewState extends State<InfiniteView> {
           cons.biggest, math.min(MediaQuery.devicePixelRatioOf(context), 2.0));
       return Listener(
         behavior: HitTestBehavior.opaque,
-        onPointerDown: _onDown,
-        onPointerMove: _onMove,
-        onPointerUp: _onUp,
-        onPointerCancel: _onUp,
+        onPointerDown: _arbiter.down,
+        onPointerMove: _arbiter.move,
+        onPointerUp: _arbiter.up,
+        onPointerCancel: _arbiter.up,
         onPointerSignal: _onSignal,
         child: RepaintBoundary(
           child: Stack(
