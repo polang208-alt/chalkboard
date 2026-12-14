@@ -8,6 +8,8 @@ PointerMoveEvent _move(int id, Offset p) =>
     PointerMoveEvent(pointer: id, position: p, kind: PointerDeviceKind.touch);
 PointerUpEvent _up(int id, Offset p) =>
     PointerUpEvent(pointer: id, position: p, kind: PointerDeviceKind.touch);
+PointerCancelEvent _cancel(int id, Offset p) =>
+    PointerCancelEvent(pointer: id, position: p, kind: PointerDeviceKind.touch);
 
 /// 记录仲裁器发出的决策。
 class _Log {
@@ -19,7 +21,7 @@ class _Log {
   int navUpdates = 0;
   int navEnds = 0;
   int assistMoves = 0;
-  double activeLen = 0;
+  Offset? navStartPair;
   bool defer = true;
   bool assist = false;
   bool assistTakes = true;
@@ -40,6 +42,7 @@ class _Log {
         },
         onNavStart: (pair, assist) {
           navStarts++;
+          navStartPair = pair;
           events.add('navStart(assist:$assist)');
         },
         onNavUpdate: (_, __) {
@@ -56,7 +59,6 @@ class _Log {
           assistMoves++;
           events.add('assistMove');
         },
-        activeStrokeLength: () => activeLen,
         canDeferStroke: () => defer,
       );
 }
@@ -92,6 +94,8 @@ void main() {
     a.move(_move(2, const Offset(160, 120)));
     expect(log.begins, 0, reason: '双指操作不留笔画');
     expect(log.navStarts, 1);
+    // 候选期武装：以第二指落下时的质心为基线。
+    expect(log.navStartPair, const Offset(150, 110));
 
     a.up(_up(1, const Offset(60, 100)));
     a.up(_up(2, const Offset(160, 120)));
@@ -117,18 +121,32 @@ void main() {
     expect(log.begins, 1);
   });
 
-  test('已在书写时两指都动起来 → 弃笔转导航', () {
+  test('已在书写时两指都动起来 → 弃笔转导航（接管用当前质心）', () {
     final log = _Log();
     final a = log.build();
 
     a.down(_down(1, const Offset(100, 100)));
-    a.move(_move(1, const Offset(140, 100))); // 确认书写
-    log.activeLen = 40; // 已认真书写
-    expect(log.begins, 1);
+    a.move(_move(1, const Offset(140, 100))); // 确认书写，位移 40 ≥ 16
+    a.down(_down(2, const Offset(200, 120))); // 首笔已认真书写：不弃笔
+    expect(log.cancels, 0);
 
-    a.down(_down(2, const Offset(200, 120)));
     a.move(_move(1, const Offset(120, 100)));
     a.move(_move(2, const Offset(160, 120)));
+    expect(log.cancels, 1);
+    expect(log.navStarts, 1);
+    expect(log.navStartPair, isNull, reason: '接管用当前质心，画布零跳动');
+  });
+
+  test('第二指独自明显移动、第一指往回走 → 也算导航证据', () {
+    final log = _Log();
+    final a = log.build();
+
+    a.down(_down(1, const Offset(100, 100)));
+    a.move(_move(1, const Offset(120, 100))); // 位移 20
+    a.down(_down(2, const Offset(200, 120)));
+    a.move(_move(1, const Offset(108, 100))); // 第一指往回走，位移 8 < 12
+    a.move(_move(2, const Offset(240, 120))); // 第二指位移 40 > 24
+
     expect(log.cancels, 1);
     expect(log.navStarts, 1);
   });
@@ -139,13 +157,34 @@ void main() {
 
     a.down(_down(1, const Offset(100, 100)));
     a.move(_move(1, const Offset(140, 100)));
-    log.activeLen = 40;
-
     a.down(_down(2, const Offset(200, 120))); // 手掌落下
     a.move(_move(1, const Offset(150, 100)));
     a.move(_move(2, const Offset(202, 120))); // 手掌几乎不动
     expect(log.cancels, 0);
     expect(log.navStarts, 0);
+  });
+
+  test('系统取消手势：书写中的笔画丢弃，不提交', () {
+    final log = _Log();
+    final a = log.build();
+
+    a.down(_down(1, const Offset(100, 100)));
+    a.move(_move(1, const Offset(120, 100)));
+    a.up(_cancel(1, const Offset(120, 100)));
+
+    expect(log.cancels, 1);
+    expect(log.ends, 0);
+  });
+
+  test('系统取消手势：挂起的落笔不补点', () {
+    final log = _Log();
+    final a = log.build();
+
+    a.down(_down(1, const Offset(100, 100)));
+    a.up(_cancel(1, const Offset(100, 100)));
+
+    expect(log.begins, 0);
+    expect(log.ends, 0);
   });
 
   test('手势助手：按住把手时画布触点交给宿主', () {

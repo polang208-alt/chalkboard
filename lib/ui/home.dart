@@ -975,7 +975,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     onAssistUp: () {
       _assistDragX = null;
     },
-    activeStrokeLength: () => _engines[_page].activeLen,
     // 粉笔延迟落笔（双指歧义只出现在它身上）；板擦要「落点即擦」不能延迟。
     canDeferStroke: () => !_style.eraser,
   );

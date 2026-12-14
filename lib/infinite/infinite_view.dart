@@ -76,7 +76,6 @@ class _InfiniteViewState extends State<InfiniteView> {
       }
       _applyNav(_arbiter.touchCentroid, _arbiter.touchSpan);
     },
-    activeStrokeLength: () => widget.engine.doc.activeLen,
     // 粉笔延迟落笔（双指歧义只出现在它身上）；板擦要「落点即擦」不能延迟。
     canDeferStroke: () => !widget.style.eraser,
   );
