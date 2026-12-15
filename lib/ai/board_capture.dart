@@ -105,7 +105,13 @@ class BoardCapture {
       if (st.style.eraser) continue;
       StrokeRenderer.paintStroke(c, st, complete: true);
     }
-    final img = rec.endRecording().toImageSync(w, h);
+    final pic = rec.endRecording();
+    final ui.Image img;
+    try {
+      img = pic.toImageSync(w, h);
+    } finally {
+      pic.dispose();
+    }
     try {
       final data = await img.toByteData(format: ui.ImageByteFormat.png);
       if (data == null) return null;
@@ -148,7 +154,13 @@ class BoardCapture {
       if (st.style.eraser) continue;
       StrokeRenderer.paintStroke(c, st, complete: true);
     }
-    final img = rec.endRecording().toImageSync(w, h);
+    final pic = rec.endRecording();
+    final ui.Image img;
+    try {
+      img = pic.toImageSync(w, h);
+    } finally {
+      pic.dispose();
+    }
     try {
       final data = await img.toByteData(format: ui.ImageByteFormat.png);
       if (data == null) return null;

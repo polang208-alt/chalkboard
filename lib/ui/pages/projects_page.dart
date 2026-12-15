@@ -67,6 +67,11 @@ class _ProjectsPageState extends State<ProjectsPage> {
   String? _notice;
   Timer? _noticeTimer;
 
+  /// 缩略图读取 future 缓存：FutureBuilder 的 future 每次 build 新建的话，
+  /// 任何一次 setState 都会重新读盘并闪一下空占位。按项目 id 缓存，
+  /// 列表刷新（_reload）时失效重读。
+  final Map<String, Future<Uint8List?>> _thumbFutures = {};
+
   @override
   void dispose() {
     _noticeTimer?.cancel();
@@ -96,6 +101,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
         _projects = results[0] as List<ProjectMeta>;
         _trashCount = (results[1] as List<TrashedProject>).length;
         _loading = false;
+        _thumbFutures.clear(); // 刷新列表时重读缩略图（可能已被更新）
       });
     } catch (e) {
       // 磁盘异常不能让页面永远停在 loading，也不能变成未捕获异步异常。
@@ -466,8 +472,9 @@ class _ProjectsPageState extends State<ProjectsPage> {
   }
 
   Widget _thumb(String id) {
+    final future = _thumbFutures.putIfAbsent(id, () => widget.readThumb(id));
     return FutureBuilder<Uint8List?>(
-      future: widget.readThumb(id),
+      future: future,
       builder: (_, snap) {
         final data = snap.data;
         if (data != null) {

@@ -1116,6 +1116,10 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   /// 把磁盘记录应用到引擎集：重建板组（数量以记录为准，≥1 块），
   /// 恢复无限画布笔画与相机、回到上次停的板，并恢复这块黑板的模式。
   void _restoreProject(ProjectRecord rec, {StartupInk? pending}) {
+    // 先摘掉旧文档监听：下面会 dispose 旧引擎，旧的 _watchedDoc 不能再挂着
+    // 监听（下一次 build 的 _watchActiveDoc 会重新绑定新文档）。
+    _watchedDoc?.removeListener(_onWatchedDocChanged);
+    _watchedDoc = null;
     // 换项目后旧区域标注一律作废：新文档的 revision 可能恰好相同，
     // 只靠 revision 判断会跨项目串内容。
     _annotations.clear();

@@ -301,4 +301,41 @@ void main() {
       }
     });
   });
+
+  group('坐标边界防护', () {
+    Map<String, dynamic> strokeJson(List<double> pts) => <String, dynamic>{
+          'c': 0xFFF6F1E4,
+          'w': 7.0,
+          'e': false,
+          'p': true,
+          'a': 'human',
+          'pts': pts,
+        };
+
+    test('越界 / 非有限坐标 → FormatException（防止空间网格键爆炸）', () {
+      expect(() => BoardCodec.strokeFromJson(strokeJson([1e12, 0.0, 0.5])),
+          throwsFormatException);
+      expect(() => BoardCodec.strokeFromJson(strokeJson([0.0, -2e5, 0.5])),
+          throwsFormatException);
+      expect(
+          () => BoardCodec.strokeFromJson(strokeJson([double.nan, 0.0, 0.5])),
+          throwsFormatException);
+      expect(
+          () => BoardCodec.strokeFromJson(
+              strokeJson([0.0, 0.0, double.infinity])),
+          throwsFormatException);
+      // 正常范围仍可解析
+      expect(BoardCodec.strokeFromJson(strokeJson([-1e4, 1e4, 0.5])).points,
+          hasLength(1));
+    });
+
+    test('docFromJson 跳过单条坏笔画，不影响同板其它笔画', () {
+      final good = strokeJson([0.0, 0.0, 0.5, 10.0, 10.0, 0.5]);
+      final bad = strokeJson([1e12, 0.0, 0.5, 1e12, 1.0, 0.5]);
+      final list = BoardCodec.docFromJson(<String, dynamic>{
+        'strokes': [good, bad],
+      });
+      expect(list, hasLength(1));
+    });
+  });
 }

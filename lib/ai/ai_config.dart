@@ -85,11 +85,17 @@ class AiConfig {
         'thinking': thinking.name,
       };
 
+  /// 字段级容错：单个字段类型不对（手改/旧版本数据）只回退该字段默认值，
+  /// 不能因一个字段把其它有效字段（端点/模型/密钥）整份丢弃。
+  static String _strField(Object? v) => v is String ? v : '';
+
   factory AiConfig.fromJson(Map<String, dynamic> j) => AiConfig(
-        endpoint: (j['endpoint'] ?? '') as String,
-        apiKey: (j['apiKey'] ?? '') as String,
-        model: (j['model'] ?? '') as String,
-        thinking: ThinkingMode.parse(j['thinking'] as String?),
+        endpoint: _strField(j['endpoint']),
+        apiKey: _strField(j['apiKey']),
+        model: _strField(j['model']),
+        thinking: ThinkingMode.parse(j['thinking'] is String
+            ? j['thinking'] as String
+            : null),
       );
 
   static const _key = 'chalkboard_ai_config';

@@ -348,13 +348,19 @@ class ProjectStore implements ProjectRepo {
     }
     await _journalOf(id).writeAsString(buf.toString(),
         mode: FileMode.append, flush: true);
-    final idx = await _readIndex();
-    final replaced = <ProjectMeta>[
-      for (final m in idx)
-        if (m.id == meta.id) meta else m,
-      if (!idx.any((m) => m.id == meta.id)) meta,
-    ];
-    await _writeIndex(replaced);
+    // 正文已落盘。索引只是列表展示用的派生缓存：这里若失败不能让整个
+    // appendJournal 抛错——否则会话层会重试整批事件，journal 出现重复行。
+    try {
+      final idx = await _readIndex();
+      final replaced = <ProjectMeta>[
+        for (final m in idx)
+          if (m.id == meta.id) meta else m,
+        if (!idx.any((m) => m.id == meta.id)) meta,
+      ];
+      await _writeIndex(replaced);
+    } catch (e) {
+      debugPrint('[store] journal 索引更新失败（正文已落盘，下次保存会补）: $e');
+    }
   }
 
   @override

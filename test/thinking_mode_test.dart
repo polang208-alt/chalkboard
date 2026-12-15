@@ -28,6 +28,19 @@ void main() {
     expect(off.model, c.model);
   });
 
+  test('fromJson 字段级容错：一个字段类型错误不丢整份配置', () {
+    final c = AiConfig.fromJson(<String, dynamic>{
+      'endpoint': 'https://e.example/v1',
+      'apiKey': 123, // 类型错误
+      'model': 'vision',
+      'thinking': 42, // 类型错误
+    });
+    expect(c.endpoint, 'https://e.example/v1');
+    expect(c.apiKey, '');
+    expect(c.model, 'vision');
+    expect(c.thinking, ThinkingMode.auto);
+  });
+
   group('思考请求字段', () {
     test('auto 不发任何字段', () {
       expect(thinkingRequestFields(ThinkingMode.auto), isEmpty);

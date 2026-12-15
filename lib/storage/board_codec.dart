@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show debugPrint;
+
 import '../engine/stroke.dart';
 import 'project_record.dart';
 
@@ -40,18 +42,29 @@ class BoardCodec {
         ],
       };
 
+  /// 坐标硬上限（世界单位）：远大于任何真实书写范围。损坏/异常数据的
+  /// 坐标若不受限，注册进空间网格时会为每个点生成海量 cell 键（撑爆内存）。
+  static const double kMaxAbsCoord = 1e5;
+
   static Stroke strokeFromJson(Map<String, dynamic> j) {
     final raw = (j['pts'] as List).cast<num>();
     if (raw.length % 3 != 0) {
       throw FormatException('pts 长度不是 3 的倍数: ${raw.length}');
     }
-    final points = <StrokePoint>[
-      for (var i = 0; i < raw.length; i += 3)
-        StrokePoint(
-          ui.Offset(raw[i].toDouble(), raw[i + 1].toDouble()),
-          raw[i + 2].toDouble(),
-        ),
-    ];
+    final points = <StrokePoint>[];
+    for (var i = 0; i < raw.length; i += 3) {
+      final x = raw[i].toDouble();
+      final y = raw[i + 1].toDouble();
+      final p = raw[i + 2].toDouble();
+      // 非有限 / 越界坐标：整笔拒绝（调用方按损坏数据跳过该笔/该行）。
+      if (!x.isFinite || !y.isFinite || !p.isFinite) {
+        throw FormatException('pts 含非有限数值');
+      }
+      if (x.abs() > kMaxAbsCoord || y.abs() > kMaxAbsCoord) {
+        throw FormatException('pts 坐标越界: ($x, $y)');
+      }
+      points.add(StrokePoint(ui.Offset(x, y), p));
+    }
     return Stroke(
       StrokeStyle(
         color: ui.Color((j['c'] as num?)?.toInt() ?? 0xFFF6F1E4),
@@ -80,9 +93,16 @@ class BoardCodec {
 
   static List<Stroke> docFromJson(Map<String, dynamic> j) {
     final list = (j['strokes'] as List?) ?? const [];
-    return [
-      for (final e in list) strokeFromJson(e as Map<String, dynamic>),
-    ];
+    final out = <Stroke>[];
+    for (final e in list) {
+      try {
+        out.add(strokeFromJson(e as Map<String, dynamic>));
+      } catch (e) {
+        // 单条坏笔画（坐标越界/字段损坏）跳过，不拖垮整块板/整个项目。
+        debugPrint('[codec] 跳过损坏笔画: $e');
+      }
+    }
+    return out;
   }
 
   // ---------------- 完整项目 ----------------

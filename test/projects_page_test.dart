@@ -425,4 +425,33 @@ void main() {
       expect(destroyed, ['a']);
     });
   });
+
+  testWidgets('缩略图读取缓存：页面重建不重复读盘', (tester) async {
+    var reads = 0;
+    await _pumpPage(
+        tester,
+        ProjectsPage(
+          multiProject: true,
+          currentId: 'a',
+          loadList: () async => [_meta('a', '项目 A'), _meta('b', '项目 B')],
+          loadTrash: () async => const [],
+          readThumb: (id) async {
+            reads++;
+            return null;
+          },
+          onOpen: (_) async => false,
+          onCreate: (_, __) async => null,
+          onRename: (_, __) async => null,
+          onDuplicate: (_) async => null,
+          onTrash: (_) async => false,
+          onRestore: (_) async => false,
+          onDestroy: (_) async => false,
+        ));
+    final initial = reads;
+    expect(initial, greaterThan(0));
+    // 强制重建：每个项目只应读一次盘（Future 已按 id 缓存，不再每次 build 重读+闪占位）
+    tester.element(find.byType(ProjectsPage)).markNeedsBuild();
+    await tester.pump();
+    expect(reads, initial, reason: '重建不应重新读缩略图');
+  });
 }
