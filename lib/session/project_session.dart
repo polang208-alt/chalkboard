@@ -23,11 +23,15 @@ import '../storage/project_repo.dart';
 class ProjectSession {
   ProjectSession(this.repo,
       {this.autosaveDelay = const Duration(milliseconds: 800),
-      this.maxWait = const Duration(seconds: 3)});
+      this.maxWait = const Duration(seconds: 3),
+      this.retryDelay = const Duration(seconds: 2)});
 
   final ProjectRepo repo;
   final Duration autosaveDelay;
   final Duration maxWait;
+
+  /// 保存失败后的自动重试间隔（不需要等用户再编辑一次）。
+  final Duration retryDelay;
 
   static const String _lastIdKey = 'session.currentProject';
 
@@ -41,6 +45,9 @@ class ProjectSession {
   DateTime? _firstDirty;
   bool _dirty = false;
   bool _disposed = false;
+  /// 编辑代次：每次 [_markDirty] 自增。落盘 await 期间若又有新编辑，
+  /// 代次变化 → 不能把 `_dirty` 清掉（否则新编辑永远不会再落盘）。
+  int _changeSeq = 0;
   bool _infiniteMode = false;
   Future<void> _flushChain = Future<void>.value();
   final List<JournalEntry> _pendingJournal = [];
@@ -109,6 +116,7 @@ class ProjectSession {
   void _markDirty() {
     if (_disposed) return;
     _dirty = true;
+    _changeSeq++;
     final now = DateTime.now();
     _firstDirty ??= now;
     _timer?.cancel();
@@ -271,6 +279,7 @@ class ProjectSession {
     }
     if (!full && !_dirty && _pendingJournal.isEmpty) return;
     final rec = capture();
+    final seqAtWrite = _changeSeq;
     _pendingJournal.addAll(_drainAll());
     final compact = full ||
         _needsFullSnapshot ||
@@ -292,15 +301,25 @@ class ProjectSession {
         _pendingJournal.clear();
         _journalSaves++;
       }
-      _dirty = false;
-      _firstDirty = null;
       meta = rec.meta;
+      if (_changeSeq == seqAtWrite) {
+        _dirty = false;
+        _firstDirty = null;
+      } else {
+        // 落盘期间又有新编辑（事件还在文档里、去抖定时器已由 _markDirty 挂好）：
+        // 保持 dirty，下一轮继续落盘，不能把这次编辑连同标记一起丢掉。
+        _dirty = true;
+      }
       onSaved?.call(rec);
     } catch (e) {
       // 事件已从文档取走：留在 session 里等下次重试，不能丢。
       _dirty = true;
       _firstDirty ??= DateTime.now();
       debugPrint('[session] 自动保存失败(将重试): $e');
+      if (!_disposed) {
+        _timer?.cancel();
+        _timer = Timer(retryDelay, _fireFlush);
+      }
     }
   }
 

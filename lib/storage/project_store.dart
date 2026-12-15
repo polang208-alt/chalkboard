@@ -249,7 +249,13 @@ class ProjectStore implements ProjectRepo {
         final m = indexed.firstWhere((x) => x.id == name);
         alive.add(m);
       } else if (File('${e.path}/$_projectName').existsSync()) {
-        orphans.add(await _metaOfOrphan(name));
+        try {
+          orphans.add(await _metaOfOrphan(name));
+        } catch (err) {
+          // 损坏的孤儿目录（project.json 截断/非法 JSON 等）：跳过并保留现场。
+          // 不能让它把 reconcile 整个抛掉——否则 open() 失败，所有项目都打不开。
+          debugPrint('[store] 跳过损坏的孤儿项目 $name: $err');
+        }
       }
     }
     if (orphans.isNotEmpty) {

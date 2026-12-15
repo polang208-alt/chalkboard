@@ -9,7 +9,7 @@ import 'board_capture.dart';
 import 'board_observation.dart' show BoardSnapshot;
 import 'chalk_palette.dart';
 import 'http_ai_transport.dart'
-    show AiHttpException, extractAssistantText, normalizeChatUrl;
+    show AiHttpException, AssistantText, extractAssistantText, normalizeChatUrl;
 import 'intent_history.dart';
 import 'intent_plan.dart';
 
@@ -156,7 +156,9 @@ class HttpIntentTransport implements IntentTransport {
 
   @override
   Future<IntentPlan> planFor(IntentRequest request) async {
-    _cancelled = false;
+    // 取消是黏性的：同一 transport 实例一旦 cancel()，之后的任何重试/重述/
+    // 放大重读都直接抛 IntentCancelled（取消要贯穿整个 run，不能重试时自愈）。
+    if (_cancelled) throw const IntentCancelled();
     final client = _client = clientFactory();
     try {
       // 端点能力不一：依次退让（每次只在 400/415/422/501 时继续）：
@@ -174,6 +176,7 @@ class HttpIntentTransport implements IntentTransport {
           for (final v in variants) {
             if (last == v) continue;
             last = v;
+            if (_cancelled) throw const IntentCancelled();
             try {
               return await _attempt(client, request,
                   jsonMode: v.$1, thinking: v.$2);
@@ -222,7 +225,16 @@ class HttpIntentTransport implements IntentTransport {
       throw AiHttpException(res.statusCode,
           res.body.length > 300 ? res.body.substring(0, 300) : res.body);
     }
-    final text = extractAssistantText(res);
+    final AssistantText text;
+    try {
+      text = extractAssistantText(res);
+    } on FormatException catch (e) {
+      // HTTP 200 但响应体不是 chat/completions JSON（代理返回 HTML、端点错路径等）：
+      // 这是传输/端点问题，不是模型输出格式问题——必须归为 AiHttpException
+      // 走「AI 不可用」分支（允许本地兜底），不能误报成「模型格式错」。
+      throw AiHttpException(
+          res.statusCode, '响应不是有效的 chat/completions JSON：${e.message}');
+    }
     if (text.reasoningOnly) {
       throw IntentOutputError(IntentOutputKind.reasoningOnly);
     }

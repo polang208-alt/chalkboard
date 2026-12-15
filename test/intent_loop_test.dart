@@ -41,7 +41,7 @@ void main() {
       plan: (step, fb) async => _outcome(IntentGoal.done),
       commit: (o) async {
         commits++;
-        return 1;
+        return StepCommit.none;
       },
       trace: (_, __) {},
       isCancelled: () => false,
@@ -61,7 +61,7 @@ void main() {
         }
         return _outcome(IntentGoal.done);
       },
-      commit: (o) async => 3,
+      commit: (o) async => const StepCommit(strokes: 3, changed: true),
       trace: (_, __) {},
       isCancelled: () => false,
     );
@@ -78,7 +78,7 @@ void main() {
       plan: (step, fb) async => _outcome(IntentGoal.writeText),
       commit: (o) async {
         commits++;
-        return 1;
+        return const StepCommit(strokes: 1, changed: true);
       },
       trace: (_, __) {},
       isCancelled: () => false,
@@ -92,7 +92,7 @@ void main() {
   test('无进展：连续 2 步没落笔也没动视图 → 终止', () async {
     final r = await runIntentLoop(
       plan: (step, fb) async => _outcome(IntentGoal.enhance, summary: const []),
-      commit: (o) async => 0,
+      commit: (o) async => StepCommit.none,
       trace: (_, __) {},
       isCancelled: () => false,
     );
@@ -111,19 +111,65 @@ void main() {
         }
         return _outcome(IntentGoal.done);
       },
-      commit: (o) async => 0,
+      commit: (o) async => const StepCommit(changed: true, viewChanged: true),
       trace: (_, __) {},
       isCancelled: () => false,
     );
     expect(r.stopReason, 'done');
     expect(n, 3);
     expect(r.steps.length, 2);
+    expect(r.steps.first.viewChanged, isTrue);
+  });
+
+  test('纯移动（无落笔但 changed=true）算进展，不误判 noProgress', () async {
+    var n = 0;
+    final r = await runIntentLoop(
+      plan: (step, fb) async {
+        n++;
+        if (step < 4) {
+          return _outcome(IntentGoal.reorganize, summary: const ['移动：标题']);
+        }
+        return _outcome(IntentGoal.done);
+      },
+      commit: (o) async => const StepCommit(strokes: 0, changed: true),
+      trace: (_, __) {},
+      isCancelled: () => false,
+    );
+    expect(r.stopReason, 'done');
+    expect(n, 4);
+    expect(r.steps.length, 3);
+    expect(r.steps.first.strokesWritten, 0);
+    expect(r.steps.first.viewChanged, isFalse);
+  });
+
+  test('被忽略的导航（changed=false）不算进展：连续两步 → noProgress', () async {
+    final r = await runIntentLoop(
+      plan: (step, fb) async =>
+          _outcome(IntentGoal.navigate, summary: const ['聚焦'], nav: true),
+      commit: (o) async => StepCommit.none,
+      trace: (_, __) {},
+      isCancelled: () => false,
+    );
+    expect(r.stopReason, 'noProgress');
+    expect(r.steps.length, 2);
+  });
+
+  test('commit 抛异常：收住为 error + trace，不逃逸', () async {
+    final traces = <String>[];
+    final r = await runIntentLoop(
+      plan: (step, fb) async => _outcome(IntentGoal.writeText),
+      commit: (o) async => throw StateError('落笔炸了'),
+      trace: (m, _) => traces.add(m),
+      isCancelled: () => false,
+    );
+    expect(r.stopReason, 'error');
+    expect(traces.any((t) => t.contains('落笔失败')), isTrue);
   });
 
   test('取消：停止后续步骤', () async {
     final r = await runIntentLoop(
       plan: (step, fb) async => _outcome(IntentGoal.writeText),
-      commit: (o) async => 1,
+      commit: (o) async => const StepCommit(strokes: 1, changed: true),
       trace: (_, __) {},
       isCancelled: () => true,
     );
@@ -134,7 +180,7 @@ void main() {
   test('坏计划：IntentRejected 终止且不落笔', () async {
     final r = await runIntentLoop(
       plan: (step, fb) async => throw const IntentRejected('计划不自洽'),
-      commit: (o) async => 1,
+      commit: (o) async => const StepCommit(strokes: 1, changed: true),
       trace: (_, __) {},
       isCancelled: () => false,
     );
@@ -150,7 +196,7 @@ void main() {
         t = t.add(const Duration(seconds: 50)); // 每步耗时 50 秒
         return _outcome(IntentGoal.writeText);
       },
-      commit: (o) async => 1,
+      commit: (o) async => const StepCommit(strokes: 1, changed: true),
       trace: (_, __) {},
       isCancelled: () => false,
       now: () => t,

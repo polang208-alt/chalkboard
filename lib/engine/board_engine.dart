@@ -45,6 +45,7 @@ class BoardEngine extends ChangeNotifier {
   void endImport() {
     if (!_importing) return;
     _importing = false;
+    if (_disposed) return;
     if (useRaster && doc.strokes.isNotEmpty) {
       _rebuildRaster();
       notifyListeners();

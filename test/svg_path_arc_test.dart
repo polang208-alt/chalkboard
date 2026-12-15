@@ -32,6 +32,16 @@ void main() {
     expect(() => SvgPathParser.parse('M 10 10 C 1 2 3'), returnsNormally);
   });
 
+  test('Z 后紧跟数字不死循环（r10 回归：曾原地打转卡死 UI）', () {
+    expect(() => SvgPathParser.parse('M 0 0 L 10 10 Z 5 5'), returnsNormally);
+    final ps = SvgPathParser.parse('M 0 0 L 10 10 Z 5 5 Z', sampleStep: 4);
+    expect(ps, isNotEmpty);
+    // 大量垃圾 token 也必须在有界步数内返回
+    expect(() => SvgPathParser.parse('M 0 0 Z ${'1 ' * 5000}'), returnsNormally);
+    expect(() => SvgPathParser.parse('M 0 0 L 5 5 Z ${'9 ' * 50} L 1 1'),
+        returnsNormally);
+  });
+
   test('真实模型常见输出：逗号/负号/多子路径', () {
     final ps = SvgPathParser.parse(
       'M100,200 C120,150 180,150 200,200 L200,250 L100,250 Z '

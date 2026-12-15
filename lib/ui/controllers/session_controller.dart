@@ -32,9 +32,16 @@ class StartupInk {
 /// 项目会话生命周期：打开仓库 → bootstrap → 恢复合并 → 重试。
 /// 不持有引擎；恢复动作由 Home 注入的回调执行。
 class SessionController {
+  SessionController({this.retryDelay = const Duration(seconds: 2)});
+
+  /// 启动失败后的重试间隔（可注入便于测试）。
+  final Duration retryDelay;
+
   ProjectSession? session;
   bool _initializing = false;
+  bool _disposed = false;
   int _attempts = 0;
+  Timer? _retryTimer;
 
   Future<void> start({
     required Future<ProjectRepo> Function() openRepo,
@@ -43,7 +50,7 @@ class SessionController {
     required void Function(ProjectRecord rec, StartupInk ink) onRestore,
     required void Function(String message) onError,
   }) async {
-    if (session != null || _initializing) return;
+    if (_disposed || session != null || _initializing) return;
     _initializing = true;
     try {
       final ProjectRepo repo;
@@ -54,9 +61,14 @@ class SessionController {
         _retry(openRepo, onSaved, snapshotInk, onRestore, onError);
         return;
       }
+      if (_disposed) return;
       final s = ProjectSession(repo);
       s.onSaved = onSaved;
       final rec = await s.bootstrap(newBoardCount: 5);
+      if (_disposed) {
+        s.dispose();
+        return;
+      }
       if (rec == null) {
         debugPrint('[session] 启动恢复失败，稍后重试');
         _retry(openRepo, onSaved, snapshotInk, onRestore, onError);
@@ -71,7 +83,7 @@ class SessionController {
       }
     } catch (e) {
       debugPrint('[session] 启动异常: $e');
-      _retry(openRepo, onSaved, snapshotInk, onRestore, onError);
+      if (!_disposed) _retry(openRepo, onSaved, snapshotInk, onRestore, onError);
     } finally {
       _initializing = false;
     }
@@ -84,21 +96,23 @@ class SessionController {
     void Function(ProjectRecord, StartupInk) onRestore,
     void Function(String) onError,
   ) {
+    if (_disposed) return;
     if (_attempts >= 3) {
       onError('项目保存暂不可用（多次恢复失败），请重启 App');
       return;
     }
     _attempts++;
-    Future<void>.delayed(const Duration(seconds: 2), () {
-      if (session == null) {
-        unawaited(start(
-          openRepo: openRepo,
-          onSaved: onSaved,
-          snapshotInk: snapshotInk,
-          onRestore: onRestore,
-          onError: onError,
-        ));
-      }
+    _retryTimer?.cancel();
+    _retryTimer = Timer(retryDelay, () {
+      _retryTimer = null;
+      if (_disposed || session != null) return;
+      unawaited(start(
+        openRepo: openRepo,
+        onSaved: onSaved,
+        snapshotInk: snapshotInk,
+        onRestore: onRestore,
+        onError: onError,
+      ));
     });
   }
 
@@ -106,5 +120,12 @@ class SessionController {
     await session?.flush(full: full);
   }
 
-  void dispose() => session?.dispose();
+  /// 页面销毁时调用：停掉重试定时器并取消进行中的启动回调，
+  /// 避免销毁后仍触发 onRestore/onError 或重新拉起会话。
+  void dispose() {
+    _disposed = true;
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    session?.dispose();
+  }
 }

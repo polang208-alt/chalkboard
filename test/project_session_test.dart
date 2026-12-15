@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data' show Uint8List;
 import 'dart:ui' as ui;
 
@@ -123,6 +124,28 @@ Stroke chalkStroke(double x0, double y0) => Stroke(
       StrokePoint(ui.Offset(x0 + 40, y0), .6)
     ],
     true);
+
+/// 可在 save 中途挂起的仓库：验证「落盘 await 期间的新编辑」不被丢掉。
+class BlockingRepo extends FakeRepo {
+  Completer<void>? gate;
+
+  @override
+  Future<void> save(ProjectRecord rec) async {
+    final g = gate;
+    if (g != null) {
+      gate = null;
+      await g.future;
+    }
+    await super.save(rec);
+  }
+}
+
+Future<void> _waitUntil(bool Function() cond) async {
+  final sw = Stopwatch()..start();
+  while (!cond() && sw.elapsedMilliseconds < 1000) {
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+}
 
 void main() {
   test('文档变化 → 去抖后自动落盘（含提交笔，不含进行中 active）', () async {
@@ -340,6 +363,47 @@ void main() {
     expect(repo.appends[0], hasLength(1));
     expect(repo.appends[1], hasLength(1),
         reason: '第二次只追加新事件，不能把上一次的再追加一遍');
+    s.dispose();
+  });
+
+  test('落盘 await 期间的新编辑不丢：保存完成后保持脏并继续落盘', () async {
+    final repo = BlockingRepo();
+    final s = ProjectSession(repo,
+        autosaveDelay: const Duration(milliseconds: 20),
+        retryDelay: const Duration(milliseconds: 20));
+    final d = BoardDocument();
+    await s.bootstrap(newBoardCount: 1);
+    s.watch(boards: [d]);
+    final g = Completer<void>();
+    repo.gate = g;
+    _strokeAt(d, 5);
+    // 等到自动保存进入 save 并挂起（gate 被消费）
+    await _waitUntil(() => repo.gate == null);
+    expect(repo.gate, isNull, reason: '第一次保存应已进入 save 并挂起');
+    _strokeAt(d, 7); // 落盘期间再落一笔
+    g.complete(); // 放行第一次保存（快照里只有 1 笔）
+    // 第二次落盘由 dirty 保留 + 去抖定时器接续
+    await _waitUntil(() =>
+        repo.store[s.currentId]!.boards.first.strokes.length == 2);
+    final saved = repo.store[s.currentId]!;
+    expect(saved.boards.first.strokes.length, 2,
+        reason: 'await 期间的第二笔不能被 _dirty=false 吞掉');
+    s.dispose();
+  });
+
+  test('保存失败后按 retryDelay 自动重试（无需再编辑）', () async {
+    final repo = FakeRepo()..failSaveAt = 2;
+    final s = ProjectSession(repo,
+        autosaveDelay: const Duration(milliseconds: 20),
+        retryDelay: const Duration(milliseconds: 40));
+    final d = BoardDocument();
+    await s.bootstrap(newBoardCount: 1);
+    s.watch(boards: [d]);
+    _strokeAt(d, 5);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(repo.saveCount, greaterThanOrEqualTo(3),
+        reason: '失败后自动重试，不依赖下一次编辑');
+    expect(repo.store[s.currentId]!.boards.first.strokes.length, 1);
     s.dispose();
   });
 

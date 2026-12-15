@@ -84,6 +84,20 @@ void main() {
       // 修复前：回调里 notifyListeners() 会抛 used-after-dispose
       await tester.pump();
     });
+
+    testWidgets('引擎已销毁后调用 endImport 不抛（导入收尾不碰已销毁引擎）',
+        (tester) async {
+      final e = BoardEngine(id: 0, useRaster: true);
+      e.setViewport(const Size(400, 800), 1.0);
+      e.beginStroke(const Offset(10, 10), .5, style, simulatedPressure: true);
+      e.extendStroke(const Offset(120, 80), .5);
+      e.endStroke();
+      e.beginImport();
+      e.dispose();
+      // 修复前：_rebuildRaster 后 notifyListeners() 会抛 used-after-dispose
+      expect(e.endImport, returnsNormally);
+      await tester.pump();
+    });
   });
 
   group('StrokeStyle', () {

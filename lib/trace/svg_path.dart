@@ -96,7 +96,12 @@ class SvgPathParser {
       return p2;
     }
 
+    // 防御性上限：正常情况下 i 单调前进，至多 O(tokens) 轮；任何未预料的
+    // 分支组合都不能让解析器把 UI 线程卡死。
+    final maxIter = tokens.length * 8 + 1024;
+    var iter = 0;
     while (i < tokens.length) {
+      if (++iter > maxIter) break;
       final t = tokens[i];
       // tokens 混有命令字符串与数字；数字不是命令。
       final isCmd = t is String && _isCommand(t);
@@ -282,8 +287,10 @@ class SvgPathParser {
             addPt(cosP * xr - sinP * yr + cxArc, sinP * xr + cosP * yr + cyArc);
           }
         default:
-          // 未知命令：尽量吃掉参数后跳过，不抛异常
-          i += _argCount(C);
+          // 未知命令（含 `Z` 后紧跟数字：Z 不消费参数，cmd 仍为 Z）：
+          // 必须至少消费一个 token，否则 i 原地不动 → 死循环卡死 UI。
+          final step = _argCount(C);
+          i += step > 0 ? step : 1;
           continue;
       }
     }

@@ -107,6 +107,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _test() async {
+    if (!mounted) return;
     final cfg = _draft();
     if (!cfg.isUsable) {
       setState(() => _testResult = '❌ 请先填写端点和模型');
@@ -118,12 +119,14 @@ class _SettingsPageState extends State<SettingsPage> {
     });
     try {
       final reply = (await HttpAiTransport(cfg).ping()).trim();
+      if (!mounted) return;
       setState(() {
         _testResult = reply.isEmpty
             ? '✅ 连接成功（模型返回了空内容）'
             : '✅ 连接成功：${reply.length > 60 ? reply.substring(0, 60) : reply}';
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() => _testResult = '❌ $e');
     } finally {
       if (mounted) setState(() => _testing = false);

@@ -1,6 +1,9 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chalkboard_mvp/document/board_document.dart';
 import 'package:chalkboard_mvp/infinite/chunk_cache.dart';
+import 'package:chalkboard_mvp/infinite/infinite_engine.dart';
 
 void main() {
   group('ChunkCache 纯逻辑', () {
@@ -35,6 +38,24 @@ void main() {
       expect(r.left, -256);
       expect(r.top, -512);
       expect(r.width, 256);
+    });
+
+    test('InfiniteEngine：dpr 变化重建缓存并释放旧 chunk 位图', () {
+      final eng = InfiniteEngine();
+      eng.setViewport(const ui.Size(390, 844), 2.0);
+      final old = eng.cache!;
+      final img = old.acquire(0, 0, 0);
+      expect(img, isNotNull);
+      expect(old.cachedCount, 1);
+      // 同 dpr 不重建
+      eng.setViewport(const ui.Size(400, 800), 2.0);
+      expect(identical(eng.cache, old), isTrue);
+      // dpr 变化 → 新 cache；旧 cache 的位图必须先释放（否则最多 48 张泄漏）
+      eng.setViewport(const ui.Size(400, 800), 3.0);
+      expect(identical(eng.cache, old), isFalse);
+      expect(old.cachedCount, 0, reason: '旧 chunk 图必须在替换前释放');
+      expect(eng.cache!.renderDpr, 3.0);
+      eng.dispose();
     });
   });
 }

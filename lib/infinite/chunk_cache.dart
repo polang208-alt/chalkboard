@@ -131,6 +131,9 @@ class ChunkCache {
     }
   }
 
+  /// 释放全部缓存位图（引擎销毁 / dpr 变化重建缓存时用）。
+  void dispose() => invalidateAll();
+
   void _evict() {
     while (_cache.length > maxChunks) {
       final k = _cache.keys.first;

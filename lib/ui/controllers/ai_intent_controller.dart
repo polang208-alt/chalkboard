@@ -14,7 +14,12 @@ class AiIntentController {
   bool writing = false;
 
   /// 用户点过取消：即使请求刚好返回，也不再落笔。
+  /// 复位只发生在下一轮 [beginPlanning]/run 开场；clear() 不会把它清掉。
   bool cancelRequested = false;
+
+  /// 运行代次：每次 run/runLoop 自增；clear() 也自增——旧闭包（含
+  /// 重试/二阶段回调和迟到的规划结果）全部失效。
+  int _runId = 0;
 
   bool get busy => planning || writing;
 
@@ -45,6 +50,7 @@ class AiIntentController {
     required void Function(String message, int holdSeconds) trace,
   }) async {
     if (busy) return;
+    final run = ++_runId;
     beginPlanning();
     trace('AI 正在看板面…（点此取消）', 60);
 
@@ -52,22 +58,24 @@ class AiIntentController {
     try {
       outcome = await plan(text);
     } on IntentCancelled {
-      endPlanning();
+      if (_runId == run) endPlanning();
       trace('已取消', 2);
       return;
     } on IntentRejected catch (e) {
-      endPlanning();
+      if (_runId == run) endPlanning();
       trace('${e.reason}，未落笔；可以再说一次或换个说法', 8);
       return;
     } on IntentNeedsModel catch (e) {
-      endPlanning();
+      if (_runId == run) endPlanning();
       trace('「${e.goalLabel}」需要模型读板面，本地做不了', 8);
       return;
     } catch (e) {
-      endPlanning();
+      if (_runId == run) endPlanning();
       trace('AI 失败：$e', 6);
       return;
     }
+    // clear() 之后迟到的规划结果：不得落笔。
+    if (_runId != run) return;
 
     // 规划结束：此后取消按钮改为「停笔」。
     endPlanning();
@@ -90,7 +98,11 @@ class AiIntentController {
       );
       return;
     }
-    await commit(outcome);
+    try {
+      await commit(outcome);
+    } catch (e) {
+      trace('落笔失败：$e', 8);
+    }
   }
 
   /// 有界多步循环：每步「规划 → 落笔 → 回传」，最多 6 步 / 90 秒。
@@ -100,39 +112,52 @@ class AiIntentController {
   Future<void> runLoop(
     String text, {
     required Future<IntentOutcome> Function(int step, String? feedback) plan,
-    required Future<int> Function(IntentOutcome) commit,
+    required Future<StepCommit> Function(IntentOutcome) commit,
     required void Function(String message, int holdSeconds) trace,
     IntentLoopConfig config = const IntentLoopConfig(),
   }) async {
     if (busy) return;
-    cancelRequested = false;
-    planning = true;
-    final result = await runIntentLoop(
-      plan: (step, feedback) async {
-        planning = true;
-        writing = false;
-        try {
-          return await plan(step, feedback);
-        } finally {
-          planning = false;
-        }
-      },
-      commit: (outcome) async {
-        if (cancelRequested) return 0;
-        // writing 由 _commitIntent 自己置位（它靠 busy 防止并发落笔）；
-        // 这里不能提前设 true，否则 _commitIntent 会把自己挡在门外。
-        try {
-          return await commit(outcome);
-        } finally {
+    final run = ++_runId;
+    beginPlanning();
+    IntentLoopResult result;
+    try {
+      result = await runIntentLoop(
+        plan: (step, feedback) async {
+          if (_runId != run) throw const IntentCancelled();
+          planning = true;
           writing = false;
-        }
-      },
-      trace: trace,
-      isCancelled: () => cancelRequested,
-      config: config,
-    );
-    planning = false;
-    writing = false;
+          try {
+            return await plan(step, feedback);
+          } finally {
+            if (_runId == run) planning = false;
+          }
+        },
+        commit: (outcome) async {
+          if (cancelRequested || _runId != run) return StepCommit.none;
+          // writing 由 _commitIntent 自己置位（它靠 busy 防止并发落笔）；
+          // 这里不能提前设 true，否则 _commitIntent 会把自己挡在门外。
+          try {
+            return await commit(outcome);
+          } finally {
+            if (_runId == run) writing = false;
+          }
+        },
+        trace: trace,
+        isCancelled: () => cancelRequested || _runId != run,
+        config: config,
+      );
+    } catch (e) {
+      // runIntentLoop 内部已兜住 plan/commit 异常；这里再兜一层未预料的
+      // 错误，保证控制器状态一定复位（Home 用 unawaited 调用它）。
+      trace('AI 失败：$e', 6);
+      result = const IntentLoopResult([], 'error');
+    } finally {
+      if (_runId == run) {
+        planning = false;
+        writing = false;
+      }
+    }
+    if (_runId != run) return;
     if (result.stopReason == 'cancelled') trace('已取消', 2);
   }
 
@@ -142,10 +167,14 @@ class AiIntentController {
     transport = null;
   }
 
+  /// 强制清空：先断开传输并置取消位（正在跑的循环/落笔立刻停），
+  /// 再递增代次让旧闭包全部失效。**不复位** cancelRequested——
+  /// 直到下一轮开场才清掉，避免运行中的循环读到 false 继续跑。
   void clear() {
+    requestCancel();
+    _runId++;
     transport = null;
     planning = false;
     writing = false;
-    cancelRequested = false;
   }
 }

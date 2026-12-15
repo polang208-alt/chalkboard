@@ -136,6 +136,27 @@ void main() {
       expect(p.actions.single.category, 'cat');
     });
 
+    test('repairJson 字符串感知：不破坏字符串内部的中文引号与逗号', () {
+      final p = parse('{"goal":"correct","actions":[{"type":"write",'
+          '"text":"他说“你好”，然后走了","rect":[0,0,80,40],},],'
+          '"readback":"“你好”，世界",}');
+      expect(p.actions.single.kind, IntentKind.write);
+      expect(p.actions.single.text, '他说“你好”，然后走了');
+      expect(p.readback, '“你好”，世界');
+    });
+
+    test('非法动作不静默丢弃：缺字段的动作留告警', () {
+      final p = parse('{"goal":"reorganize","actions":['
+          '"不是对象",'
+          '{"type":"move","from":[0,0,40],"to":[80,80]},'
+          '{"type":"box","around":[1,2,30]},'
+          '{"type":"arrow","from":[0,0]},'
+          '{"type":"divide"}]}');
+      expect(p.actions, isEmpty);
+      expect(p.warnings.length, greaterThanOrEqualTo(5),
+          reason: '非对象 + 4 个缺字段动作都要有告警');
+    });
+
     test('understanding 缺失时有人话兜底', () {
       final p = parse('{"goal":"unclear","actions":[]}');
       expect(p.understanding, isNotEmpty);

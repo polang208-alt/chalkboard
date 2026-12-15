@@ -40,6 +40,9 @@ class InfiniteEngine extends ChangeNotifier {
   void setViewport(ui.Size s, double dpr) {
     viewport = s;
     if (cache == null || cache!.renderDpr != dpr) {
+      // dpr 变化要重建缓存：旧 chunk 位图必须先释放，否则旧 cache 被直接
+      // 丢弃后最多 48 张 ui.Image 泄漏（没有任何引用再去 dispose 它们）。
+      cache?.dispose();
       cache = ChunkCache(doc, renderDpr: dpr);
     }
   }
@@ -157,7 +160,7 @@ class InfiniteEngine extends ChangeNotifier {
     doc.onStrokesTransformed = null;
     doc.onStrokesReplaced = null;
     doc.onCleared = null;
-    cache?.invalidateAll();
+    cache?.dispose();
     doc.dispose();
     camera.dispose();
     super.dispose();

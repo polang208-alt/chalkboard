@@ -294,6 +294,38 @@ void main() {
     await expectLater(t.planFor(req), throwsA(isA<AiHttpException>()));
   });
 
+  test('HTTP 200 但响应不是 JSON（代理 HTML）→ AiHttpException，不算模型格式错', () async {
+    final t = HttpIntentTransport(cfg,
+        clientFactory: () => _FakeClient((_) async =>
+            _json('<html><body>502 Bad Gateway</body></html>', status: 200)));
+    await expectLater(t.planFor(req), throwsA(isA<AiHttpException>()));
+  });
+
+  test('取消是黏性的：cancel 后同一 transport 再 planFor 直接 IntentCancelled（不发请求）',
+      () async {
+    var sent = 0;
+    final t = HttpIntentTransport(cfg,
+        clientFactory: () => _FakeClient((_) async {
+              sent++;
+              return _json(jsonEncode({
+                'choices': [
+                  {
+                    'message': {
+                      'content':
+                          '{"goal":"draw_object","actions":[{"type":"draw","category":"cat","rect":[0,0,50,50]}]}'
+                    }
+                  }
+                ]
+              }));
+            }));
+    final plan = await t.planFor(req);
+    expect(plan.actions.single.kind, IntentKind.draw);
+    expect(sent, 1);
+    t.cancel();
+    await expectLater(t.planFor(req), throwsA(isA<IntentCancelled>()));
+    expect(sent, 1, reason: '取消后的 transport 不得再发请求');
+  });
+
   test('取消：进行中的请求抛 IntentCancelled', () async {
     final gate = Completer<void>();
     final t = HttpIntentTransport(cfg,

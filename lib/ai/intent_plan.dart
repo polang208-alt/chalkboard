@@ -494,7 +494,10 @@ IntentPlan parseIntentPlan(String raw, CapturedBoard? img,
       warnings.add('动作超过 $kMaxIntentActions 条，多余的已忽略');
       break;
     }
-    if (e is! Map) continue;
+    if (e is! Map) {
+      warnings.add('有一个动作不是 JSON 对象，已跳过');
+      continue;
+    }
     final a = _parseIntentAction(e, bounds, warnings, palette);
     if (a == null) continue;
     actions.add(img == null ? a : _mapToWorld(a, img));
@@ -613,13 +616,17 @@ IntentAction? _parseIntentAction(
 
     case IntentKind.move:
       if (rect == null || to == null || rect.width < 4 || rect.height < 4) {
+        warnings.add('移动动作缺少区域或目标位置（或区域太小），已跳过');
         return null;
       }
       return IntentAction(kind: kind, rect: rect, to: to, label: label, color: color, colorName: colorName);
 
     case IntentKind.box:
     case IntentKind.underline:
-      if (rect == null || rect.width < 4 || rect.height < 2) return null;
+      if (rect == null || rect.width < 4 || rect.height < 2) {
+        warnings.add('${kind == IntentKind.box ? '画框' : '下划线'}动作缺少有效区域，已跳过');
+        return null;
+      }
       return IntentAction(kind: kind, rect: rect, label: label, color: color, colorName: colorName);
 
     case IntentKind.arrow:
@@ -627,6 +634,7 @@ IntentAction? _parseIntentAction(
         if (rect != null && arrowTo != null) {
           arrowFrom = rect.center;
         } else {
+          warnings.add('箭头动作缺少起点或终点，已跳过');
           return null;
         }
       }
@@ -634,7 +642,10 @@ IntentAction? _parseIntentAction(
           kind: kind, arrowFrom: arrowFrom, arrowTo: arrowTo, label: label, color: color, colorName: colorName);
 
     case IntentKind.divide:
-      if (at == null) return null;
+      if (at == null) {
+        warnings.add('分隔线动作缺少位置（at），已跳过');
+        return null;
+      }
       return IntentAction(kind: kind, at: at, label: label, color: color, colorName: colorName);
 
     case IntentKind.switchBoard:
@@ -683,15 +694,75 @@ IntentAction _mapToWorld(IntentAction a, CapturedBoard img) {
   );
 }
 
-/// 轻量 JSON 修复：去掉 `}`/`]` 前的尾随逗号，中文引号换英文。
+/// 轻量 JSON 修复（字符串感知）：字符串外的中文引号换成英文引号、
+/// 去掉 `}`/`]` 前的尾随逗号；**字符串内部原样保留**——
+/// readback/note/text 里的 “…” 不能被篡改（否则文本被改坏或二次解析仍失败）。
 String _repairJson(String s) {
-  var out = s
-      .replaceAll('\u201c', '"')
-      .replaceAll('\u201d', '"')
-      .replaceAll('\u2018', "'")
-      .replaceAll('\u2019', "'");
-  out = out.replaceAllMapped(RegExp(r',\s*([}\]])'), (m) => m.group(1) ?? '');
-  return out;
+  final out = StringBuffer();
+  // null = 字符串外；`"` = ASCII 引号开启的字符串；`cjk` = 中文引号开启的字符串。
+  String? quote;
+  var i = 0;
+  while (i < s.length) {
+    final c = s[i];
+    if (quote != null) {
+      if (c == '\\' && i + 1 < s.length) {
+        out.write(c);
+        out.write(s[i + 1]);
+        i += 2;
+        continue;
+      }
+      if (quote == '"') {
+        if (c == '"') quote = null;
+        out.write(c); // 字符串内的中文引号/逗号原样保留
+      } else {
+        // 中文引号开启的字符串：对应中文引号识别为结束，内部其它字符原样保留。
+        if (c == '\u201d' || c == '\u201c') {
+          quote = null;
+          out.write('"');
+        } else {
+          out.write(c);
+        }
+      }
+      i++;
+      continue;
+    }
+    if (c == '"') {
+      quote = '"';
+      out.write(c);
+      i++;
+      continue;
+    }
+    if (c == '\u201c' || c == '\u201d') {
+      quote = 'cjk';
+      out.write('"');
+      i++;
+      continue;
+    }
+    if (c == '\u2018' || c == '\u2019') {
+      out.write("'");
+      i++;
+      continue;
+    }
+    if (c == ',') {
+      // 字符串外：后随（可含空白）`}` 或 `]` → 尾逗号，丢弃。
+      var j = i + 1;
+      while (j < s.length) {
+        final n = s[j];
+        if (n == ' ' || n == '\n' || n == '\r' || n == '\t') {
+          j++;
+        } else {
+          break;
+        }
+      }
+      if (j < s.length && (s[j] == '}' || s[j] == ']')) {
+        i++;
+        continue;
+      }
+    }
+    out.write(c);
+    i++;
+  }
+  return out.toString();
 }
 
 String _excerpt(String s) {

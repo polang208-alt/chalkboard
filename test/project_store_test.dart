@@ -205,6 +205,21 @@ void main() {
     expect((await reopened.listAll()).length, 1);
   });
 
+  test('对账：损坏的孤儿目录被跳过，不影响打开与其他项目', () async {
+    final ok = await store.create('正常的');
+    // 伪造孤儿目录：有 project.json 但内容损坏，且不在索引里
+    final badDir = Directory('${tmp.path}/pbad_0000')
+      ..createSync(recursive: true);
+    await File('${badDir.path}/project.json').writeAsString('{broken');
+    final reopened = await ProjectStore.open(tmp);
+    final ids = (await reopened.listAll()).map((m) => m.id).toSet();
+    expect(ids, {ok.id});
+    // 原项目仍可正常读取
+    expect((await reopened.load(ok.id)).meta.id, ok.id);
+    // 损坏目录保留现场（不删用户数据）
+    expect(File('${badDir.path}/project.json').existsSync(), isTrue);
+  });
+
   test('load：缺失/损坏给出 ProjectStoreException', () async {
     expect(() => store.load('nonexistent'), throwsA(isA<ProjectStoreException>()));
     final meta = await store.create('坏');

@@ -42,6 +42,30 @@ class StepReport {
   }
 }
 
+/// 一步提交的返回：实际落笔数 + 是否产生了有效进展。
+///
+/// 之前 commit 只返回落笔数，「纯移动 / 视图动作生效」都没法区分，
+/// 循环只能靠 `navigation.isNotEmpty` 猜——板组被忽略的 focus/fit、越界切板
+/// 会被误算成进展，纯 move 又被误算成无进展。改由 Home 如实报告。
+class StepCommit {
+  /// 实际落笔数。
+  final int strokes;
+
+  /// 是否产生了有效进展（落笔 / 移动已有内容 / 切板加板聚焦实际生效）。
+  final bool changed;
+
+  /// 是否发生了视图或板组变化（切板 / 加板 / 聚焦 / 适配画面生效）。
+  final bool viewChanged;
+
+  const StepCommit({
+    this.strokes = 0,
+    this.changed = false,
+    this.viewChanged = false,
+  });
+
+  static const none = StepCommit();
+}
+
 /// 循环预算：步数、总时长、连续无进展步数。
 class IntentLoopConfig {
   final int maxSteps;
@@ -72,7 +96,7 @@ class IntentLoopResult {
 /// `goal = done`（或空动作）时收工。每步独立提交（每步一个撤销单元）。
 Future<IntentLoopResult> runIntentLoop({
   required Future<IntentOutcome> Function(int step, String? feedback) plan,
-  required Future<int> Function(IntentOutcome outcome) commit,
+  required Future<StepCommit> Function(IntentOutcome outcome) commit,
   required void Function(String message, int holdSeconds) trace,
   required bool Function() isCancelled,
   IntentLoopConfig config = const IntentLoopConfig(),
@@ -132,7 +156,15 @@ Future<IntentLoopResult> runIntentLoop({
       return IntentLoopResult(steps, 'empty');
     }
 
-    final written = await commit(outcome);
+    StepCommit committed;
+    try {
+      committed = await commit(outcome);
+    } catch (e) {
+      // Home 用 unawaited 调 runLoop：commit 异常必须在这里收住并给出 trace，
+      // 不能变成未处理异步异常（状态条卡在「落笔中」）。
+      trace('落笔失败：$e', 8);
+      return IntentLoopResult(steps, 'error');
+    }
     final stepCancelled = isCancelled();
     final report = StepReport(
       step: step,
@@ -140,8 +172,8 @@ Future<IntentLoopResult> runIntentLoop({
       understanding: outcome.understanding,
       summary: outcome.summary,
       warnings: outcome.warnings,
-      strokesWritten: written,
-      viewChanged: outcome.execution.navigation.isNotEmpty,
+      strokesWritten: committed.strokes,
+      viewChanged: committed.viewChanged,
       cancelled: stepCancelled,
     );
     steps.add(report);
@@ -149,7 +181,7 @@ Future<IntentLoopResult> runIntentLoop({
     // 本地兜底（AI 不可用）：只跑这一轮，不再请求下一步。
     if (outcome.fromLocal) return IntentLoopResult(steps, 'local');
 
-    final progress = written > 0 || report.viewChanged;
+    final progress = committed.changed || committed.strokes > 0;
     noProgress = progress ? 0 : noProgress + 1;
     if (noProgress >= config.maxNoProgressSteps) {
       return IntentLoopResult(steps, 'noProgress');
