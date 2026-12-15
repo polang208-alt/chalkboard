@@ -55,4 +55,13 @@ void main() {
     // 长词先占位：「雨伞」不会被单字「雨」拆开。
     expect(router.resolveAll('雨伞和雨').map((e) => e.name), ['umbrella', 'rain']);
   });
+
+  test('resolveAll：否定词「不要/别画」里的词不画', () {
+    expect(router.resolveAll('画猫不要狗').map((e) => e.name), ['cat']);
+    expect(router.resolveAll('画一只猫，不要狗和鸟，谢谢').map((e) => e.name),
+        ['cat']);
+    expect(router.resolveAll('别画树，画房子').map((e) => e.name), ['house']);
+    // 全部被否定 → 空（交由调用方提示）
+    expect(router.resolveAll('不要猫'), isEmpty);
+  });
 }

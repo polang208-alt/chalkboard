@@ -133,6 +133,10 @@ class BoardDocument extends ChangeNotifier {
   /// 非 null 时表示正在批量导入；期间提交的 AI 笔画会合成一个撤销单元。
   List<Stroke>? _batchStrokes;
 
+  /// 批量嵌套深度：两处异步流程（AI 落笔 / 描摹导入）交错时，
+  /// 内层 beginBatch 不再覆盖外层已收集的批次状态，等最外层 endBatch 才结算。
+  int _batchDepth = 0;
+
   /// 批量期间的变换（移动前 / 移动后点位）；[endBatch] 时与批量笔画合成一个撤销单元。
   Map<Stroke, List<StrokePoint>>? _batchOld;
   Map<Stroke, List<StrokePoint>>? _batchNew;
@@ -257,7 +261,14 @@ class BoardDocument extends ChangeNotifier {
   /// 把接下来提交的若干 AI 笔画合并成一个撤销单元（AI 一轮落笔 = 一次撤销）。
   /// 期间人类自己的落笔仍各自成单元。调用方必须 try/finally 收口。
   void beginBatch() {
+    if (_batchDepth > 0) {
+      // 嵌套：沿用外层批次（不能清空已收集的笔画/变换，否则先提交的
+      // AI 笔画会失去撤销记录），等最外层 endBatch 统一结算。
+      _batchDepth++;
+      return;
+    }
     if (_erase != null) _settleErase();
+    _batchDepth = 1;
     _batchStrokes = <Stroke>[];
     _batchOld = null;
     _batchNew = null;
@@ -265,6 +276,12 @@ class BoardDocument extends ChangeNotifier {
   }
 
   void endBatch() {
+    if (_batchDepth == 0) return;
+    if (_batchDepth > 1) {
+      _batchDepth--;
+      return;
+    }
+    _batchDepth = 0;
     final b = _batchStrokes;
     final bo = _batchOld;
     final bn = _batchNew;
@@ -535,6 +552,7 @@ class BoardDocument extends ChangeNotifier {
     _batchOld = null;
     _batchNew = null;
     _batchEraseOps = null;
+    _batchDepth = 0;
     onCleared?.call();
     revision++;
     _pendingEvents.add(BoardCleared(revision));
@@ -565,6 +583,7 @@ class BoardDocument extends ChangeNotifier {
     _batchOld = null;
     _batchNew = null;
     _batchEraseOps = null;
+    _batchDepth = 0;
     for (final s in list) {
       strokes.add(s);
       _register(s);
@@ -683,6 +702,11 @@ class BoardDocument extends ChangeNotifier {
       _register(s);
     }
     revision = maxRev;
+    // 全量替换后必须通知引擎（与 restoreStrokes 同口径）：先清位图/缓存
+    // （覆盖被移除的旧笔画区域），再按新笔画集合重建；否则位图/ChunkCache
+    // 会停留在旧内容上。
+    onCleared?.call();
+    if (strokes.isNotEmpty) onStrokesRestored?.call(List<Stroke>.of(strokes));
     notifyListeners();
   }
 

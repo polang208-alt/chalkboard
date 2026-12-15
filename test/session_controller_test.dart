@@ -36,6 +36,21 @@ void main() {
     expect(ctl.session, isNull);
   });
 
+  test('StartupInk：只切模式/翻板也算现场状态（无笔画也要保留）', () {
+    const ink = StartupInk(
+      boards: [],
+      boardRevisions: [],
+      infinite: [],
+      infiniteRevision: 0,
+      page: 2,
+      mode: StudioMode.infinite,
+      stateChanged: true,
+    );
+    expect(ink.hasInk, isFalse);
+    expect(ink.hasLiveState, isTrue);
+    expect(_emptyInk().hasLiveState, isFalse);
+  });
+
   test('dispose 取消重试定时器：不再重复 openRepo', () async {
     var calls = 0;
     final ctl = SessionController(retryDelay: const Duration(milliseconds: 20));

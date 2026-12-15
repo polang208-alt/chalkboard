@@ -17,6 +17,10 @@ class StartupInk {
   final int page;
   final StudioMode mode;
 
+  /// 启动窗口内用户是否改过现场状态（切模式 / 翻板），即便还没落笔。
+  /// 只看笔画会把「只切了模式或翻了板」的现场动作当没发生，恢复时被磁盘记录盖掉。
+  final bool stateChanged;
+
   const StartupInk({
     required this.boards,
     required this.boardRevisions,
@@ -24,9 +28,13 @@ class StartupInk {
     required this.infiniteRevision,
     required this.page,
     required this.mode,
+    this.stateChanged = false,
   });
 
   bool get hasInk => infinite.isNotEmpty || boards.any((b) => b.isNotEmpty);
+
+  /// 有现场状态需要在恢复时保留（落过笔，或切过模式/翻过板）。
+  bool get hasLiveState => hasInk || stateChanged;
 }
 
 /// 项目会话生命周期：打开仓库 → bootstrap → 恢复合并 → 重试。

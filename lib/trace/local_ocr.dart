@@ -411,28 +411,47 @@ class LocalOcr {
   static Future<Uint8List> _transformRgba(Uint8List rgba, int w, int h,
       double sx0, double sy0, double sx1, double sy1, int nw, int nh) async {
     final src = await _imageFromRgba(rgba, w, h);
-    final rec = ui.PictureRecorder();
-    final cv = ui.Canvas(rec);
-    cv.drawImageRect(
-      src,
-      ui.Rect.fromLTRB(sx0, sy0, sx1, sy1),
-      ui.Rect.fromLTWH(0, 0, nw.toDouble(), nh.toDouble()),
-      ui.Paint()..filterQuality = ui.FilterQuality.medium,
-    );
-    final dst = await rec.endRecording().toImage(nw, nh);
-    src.dispose();
-    final bd = await dst.toByteData(format: ui.ImageByteFormat.rawRgba);
-    dst.dispose();
-    return bd!.buffer.asUint8List();
+    ui.Image? dst;
+    try {
+      final rec = ui.PictureRecorder();
+      final cv = ui.Canvas(rec);
+      cv.drawImageRect(
+        src,
+        ui.Rect.fromLTRB(sx0, sy0, sx1, sy1),
+        ui.Rect.fromLTWH(0, 0, nw.toDouble(), nh.toDouble()),
+        ui.Paint()..filterQuality = ui.FilterQuality.medium,
+      );
+      final pic = rec.endRecording();
+      try {
+        dst = await pic.toImage(nw, nh);
+      } finally {
+        pic.dispose();
+      }
+      final bd = await dst.toByteData(format: ui.ImageByteFormat.rawRgba);
+      if (bd == null) throw StateError('toByteData 返回空');
+      return bd.buffer.asUint8List();
+    } finally {
+      src.dispose();
+      dst?.dispose();
+    }
   }
 
   static Future<ui.Image> _imageFromRgba(Uint8List rgba, int w, int h) async {
     final buf = await ui.ImmutableBuffer.fromUint8List(rgba);
-    final desc = ui.ImageDescriptor.raw(buf,
-        width: w, height: h, pixelFormat: ui.PixelFormat.rgba8888);
-    final codec = await desc.instantiateCodec();
-    final frame = await codec.getNextFrame();
-    return frame.image;
+    ui.ImageDescriptor? desc;
+    ui.Codec? codec;
+    try {
+      desc = ui.ImageDescriptor.raw(buf,
+          width: w, height: h, pixelFormat: ui.PixelFormat.rgba8888);
+      codec = await desc.instantiateCodec();
+      final frame = await codec.getNextFrame();
+      return frame.image;
+    } finally {
+      // 原生句柄逐级释放：每次识别都会调用多次，不释放会逐行累计。
+      codec?.dispose();
+      desc?.dispose();
+      buf.dispose();
+    }
   }
 }
 

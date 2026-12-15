@@ -63,6 +63,26 @@ void main() {
     expect(d.removeLast(), isNull);
   });
 
+  test('beginBatch 嵌套：内层结束不结算，最外层结束才结算（不丢已收集的批次）', () {
+    final d = BoardDocument();
+    void aiStroke(double x) {
+      d.beginStroke(ui.Offset(x, 100), 0.5, style,
+          simulatedPressure: false, author: StrokeAuthor.ai);
+      d.extendStroke(ui.Offset(x + 5, 120), 0.5);
+      d.endStroke();
+    }
+
+    d.beginBatch(); // 外层（如 AI 一轮落笔）
+    aiStroke(0);
+    d.beginBatch(); // 嵌套（另一条异步流程交错）
+    aiStroke(20);
+    d.endBatch(); // 内层结束：不结算
+    expect(d.removeLast(), isNull, reason: '外层还没结束，不应有可撤销单元');
+    d.endBatch(); // 最外层：两笔合成一个撤销单元
+    expect(d.removeLast(), isNotNull);
+    expect(d.strokes, isEmpty, reason: '一次撤销应撤掉嵌套期间的整批笔画');
+  });
+
   test('AI 一轮 = 移动 + 落笔：一次撤销全部还原', () {
     final d = BoardDocument();
     d.beginStroke(const ui.Offset(0, 0), 0.5, style, simulatedPressure: false);

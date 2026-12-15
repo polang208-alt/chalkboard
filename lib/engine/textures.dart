@@ -2,11 +2,20 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/scheduler.dart';
+
 /// 粉笔质感纹理：128x128 可平铺颗粒图 + ImageShader。
 /// 每个颜色一份缓存，beginStroke（事件上下文）里预热，画布上零生成成本。
 class ChalkTextures {
   static final Map<int, ui.Image> _speckles = {};
   static final Map<int, ui.ImageShader> _shaders = {};
+
+  /// 颜色 shader 缓存上限：HSL 滑条每拖出一个唯一颜色就会生成一张
+  /// 128×128 纹理 + ImageShader，不设上限会永久累积原生内存。
+  static const int _maxColorCache = 32;
+
+  /// 测试用：当前缓存的颜色 shader 数量。
+  static int get debugCachedColorCount => _shaders.length;
   static ui.Image? _bgNoise;
   static ui.Image? _tooth;
   static ui.ImageShader? _toothShader;
@@ -33,21 +42,44 @@ class ChalkTextures {
     });
   }
 
-  /// 每个颜色只建一个 ImageShader。
+  /// 每个颜色只建一个 ImageShader（LRU 上限 [_maxColorCache]，超出淘汰最久未用的）。
   /// 活跃笔画每帧都会走 paintStroke，重复创建 shader 在真机/CanvasKit 上
   /// 都是白白的原生对象分配；颜色是有限预设，缓存不会膨胀。
   static ui.ImageShader shaderFor(ui.Color color) {
-    return _shaders.putIfAbsent(
-      color.toARGB32(),
-      () => ui.ImageShader(
-        speckleFor(color),
-        ui.TileMode.repeated,
-        ui.TileMode.repeated,
-        Float64List.fromList(
-          [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
-        ),
+    final argb = color.toARGB32();
+    final hit = _shaders.remove(argb);
+    if (hit != null) {
+      _shaders[argb] = hit; // 触碰 LRU：挪到队尾
+      return hit;
+    }
+    final shader = ui.ImageShader(
+      speckleFor(color),
+      ui.TileMode.repeated,
+      ui.TileMode.repeated,
+      Float64List.fromList(
+        [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
       ),
     );
+    _shaders[argb] = shader;
+    while (_shaders.length > _maxColorCache) {
+      final oldest = _shaders.keys.first;
+      final oldShader = _shaders.remove(oldest);
+      final oldSpeckle = _speckles.remove(oldest);
+      _disposeLater(() {
+        oldShader?.dispose();
+        oldSpeckle?.dispose();
+      });
+    }
+    return shader;
+  }
+
+  /// 延后一帧释放：当前帧的 picture 可能仍引用旧 shader/纹理。
+  static void _disposeLater(void Function() fn) {
+    try {
+      SchedulerBinding.instance.addPostFrameCallback((_) => fn());
+    } catch (_) {
+      fn();
+    }
   }
 
   /// 黑板底噪（磨砂石板感）：明暗微尘，只生成一次。

@@ -17,11 +17,18 @@ class InfiniteEngine extends ChangeNotifier {
   final CanvasCamera camera;
   ChunkCache? cache;
 
+  /// 自建对象才由本引擎销毁：外部注入的共享文档/相机不能被连带 dispose
+  /// （与 BoardEngine 只摘钩子的所有权语义一致）。
+  final bool _ownsDoc;
+  final bool _ownsCamera;
+
   ui.Size viewport = ui.Size.zero;
 
   InfiniteEngine({BoardDocument? document, CanvasCamera? cam})
       : doc = document ?? BoardDocument(),
-        camera = cam ?? CanvasCamera() {
+        camera = cam ?? CanvasCamera(),
+        _ownsDoc = document == null,
+        _ownsCamera = cam == null {
     doc.addListener(notifyListeners);
     camera.addListener(notifyListeners);
     doc.onStrokeCommitted = _onCommitted;
@@ -161,8 +168,8 @@ class InfiniteEngine extends ChangeNotifier {
     doc.onStrokesReplaced = null;
     doc.onCleared = null;
     cache?.dispose();
-    doc.dispose();
-    camera.dispose();
+    if (_ownsDoc) doc.dispose();
+    if (_ownsCamera) camera.dispose();
     super.dispose();
   }
 }

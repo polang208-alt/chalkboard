@@ -84,12 +84,16 @@ class WebProjectStore implements ProjectRepo {
     }
     if (raw.length > _budget) {
       debugPrint('[webstore] 超出 localStorage 预算(${raw.length})，本次放弃保存');
-      return;
+      // 必须抛出：静默返回会让会话以为已落盘而清掉 dirty/pendingJournal，
+      // 刷新后这次及后续保存全部丢失且无提示。
+      throw ProjectStoreException(
+          '浏览器本地存储空间不足（超出预算 ${raw.length}/$_budget），本次保存未完成');
     }
     try {
       kv.write(_key, raw);
     } catch (e) {
       debugPrint('[webstore] localStorage 写入失败: $e');
+      throw ProjectStoreException('浏览器本地存储写入失败：$e');
     }
   }
 

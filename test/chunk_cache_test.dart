@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chalkboard_mvp/document/board_document.dart';
+import 'package:chalkboard_mvp/document/camera.dart';
 import 'package:chalkboard_mvp/infinite/chunk_cache.dart';
 import 'package:chalkboard_mvp/infinite/infinite_engine.dart';
 
@@ -56,6 +57,18 @@ void main() {
       expect(old.cachedCount, 0, reason: '旧 chunk 图必须在替换前释放');
       expect(eng.cache!.renderDpr, 3.0);
       eng.dispose();
+    });
+
+    test('InfiniteEngine 不 dispose 外部注入的 doc / camera', () {
+      final doc = BoardDocument();
+      final cam = CanvasCamera();
+      final eng = InfiniteEngine(document: doc, cam: cam);
+      eng.dispose();
+      // 注入对象仍可用：若被连带 dispose，addListener 会抛 used-after-dispose
+      expect(() => doc.addListener(() {}), returnsNormally);
+      expect(() => cam.addListener(() {}), returnsNormally);
+      doc.dispose();
+      cam.dispose();
     });
   });
 }

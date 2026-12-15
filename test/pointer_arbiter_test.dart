@@ -21,6 +21,7 @@ class _Log {
   int navUpdates = 0;
   int navEnds = 0;
   int assistMoves = 0;
+  int assistDowns = 0;
   Offset? navStartPair;
   bool defer = true;
   bool assist = false;
@@ -54,7 +55,10 @@ class _Log {
           events.add('navEnd');
         },
         assistArmed: () => assist,
-        onAssistDown: (_) => assistTakes,
+        onAssistDown: (_) {
+          assistDowns++;
+          return assistTakes;
+        },
         onAssistMove: (_) {
           assistMoves++;
           events.add('assistMove');
@@ -194,6 +198,19 @@ void main() {
     a.down(_down(1, const Offset(100, 100)));
     expect(log.begins, 0);
     a.move(_move(1, const Offset(120, 100)));
+    expect(log.assistMoves, 1);
+    expect(log.assistDowns, 1);
+  });
+
+  test('手势助手：接管后第二指落下不再触发 onAssistDown（拖动基线不被重置）', () {
+    final log = _Log()..assist = true;
+    final a = log.build();
+
+    a.down(_down(1, const Offset(100, 100)));
+    expect(log.assistDowns, 1);
+    a.down(_down(2, const Offset(200, 100)));
+    expect(log.assistDowns, 1, reason: '第二指不应再次接管并重置宿主拖板基线');
+    a.move(_move(1, const Offset(130, 100)));
     expect(log.assistMoves, 1);
   });
 }

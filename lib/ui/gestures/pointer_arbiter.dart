@@ -179,6 +179,10 @@ class PointerArbiter {
     // 导航中加指 / 笔在写时手掌 = 忽略。
     if (_navigating || stylusBusy) return;
 
+    // 助手接管期间的新触点一律忽略：否则第二指落下会再次 onAssistDown，
+    // 把宿主的拖动基线（起始 x / 起始板）重置，拖动会跳回起始位置。
+    if (_assistActive) return;
+
     // 手势助手优先：按住专注把手时，画布上的触点交给宿主。
     if ((assistArmed?.call() ?? false) && _strokePtr == null) {
       if (onAssistDown?.call(e) ?? false) {

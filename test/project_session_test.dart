@@ -309,6 +309,49 @@ void main() {
     s.dispose();
   });
 
+  test('switchTo：当前项目落盘失败 → 不切换（返回 null，不丢旧项目编辑）', () async {
+    final repo = FakeRepo();
+    final a = await repo.create('a');
+    final b = await repo.create('b');
+    final s = ProjectSession(repo,
+        retryDelay: const Duration(milliseconds: 2000));
+    await s.bootstrap(lastId: a.id);
+    final d = BoardDocument();
+    s.watch(boards: [d], infinite: d);
+    _strokeAt(d, 5);
+    repo.failSaveAt = repo.saveCount + 1; // 下一次 save 注入失败
+    final rec = await s.switchTo(b.id);
+    expect(rec, isNull);
+    expect(s.currentId, a.id, reason: '旧项目还没存好，不能切走');
+    s.dispose();
+  });
+
+  test('watch 清掉未落盘的待写事件时标脏：下一次 flush 写全量快照', () async {
+    final repo = FakeRepo();
+    final s = ProjectSession(repo,
+        autosaveDelay: const Duration(milliseconds: 40),
+        retryDelay: const Duration(milliseconds: 40));
+    final d = BoardDocument();
+    final rec = await s.bootstrap(newBoardCount: 1);
+    s.watch(boards: [d]);
+    _strokeAt(d, 5);
+    expect(await s.flush(), isTrue);
+    // 再落一笔，并让这次落盘失败：事件被 drain 进 pendingJournal 等重试
+    _strokeAt(d, 7);
+    repo.failSaveAt = repo.saveCount + 1;
+    expect(await s.flush(), isFalse);
+    expect(repo.store[s.currentId]!.boards.first.strokes.length, 1);
+    // adopt 会清掉 dirty —— 此时 pendingJournal 仍有未落盘事件
+    s.adopt(rec!);
+    // 结构变化重新 watch：pendingJournal 被清空，但必须同时标脏
+    s.watch(boards: [d, BoardDocument()]);
+    expect(await s.flush(), isTrue);
+    final saved = repo.store[s.currentId]!;
+    expect(saved.boards.first.strokes.length, 2,
+        reason: 'watch 丢弃的待写事件必须靠下一次全量快照补回');
+    s.dispose();
+  });
+
   test('模式是项目数据：capture 带 infiniteMode，切换后跟着变', () {
     final s = ProjectSession(FakeRepo());
     final d = BoardDocument();

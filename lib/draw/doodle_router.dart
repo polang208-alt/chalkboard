@@ -142,6 +142,12 @@ class DoodleRouter {
     final q = _normalize(query);
     if (q.isEmpty) return const [];
     final lower = q.toLowerCase();
+    // 否定片段（「画猫不要狗」→「不要狗」）：其中出现的类别不参与匹配。
+    // 否则 _normalize 删掉否定词后，会把用户明确不要的东西也画出来。
+    final negated = <String>[
+      for (final seg in _negatedSegments(query))
+        _normalize(seg).toLowerCase(),
+    ].where((s) => s.isNotEmpty).toList();
     final keys = _byTerm.keys.toList()
       ..sort((a, b) => b.length.compareTo(a.length));
     final claimed = <int>{}; // 已被占用的字符下标
@@ -150,6 +156,7 @@ class DoodleRouter {
       // 单字别名（猫/狗/树/花…）在场景规划里必须生效——「小猫和房子」这种句子
       // 大量依赖它们；误命中由落笔前的清单卡片兜住，用户能看见并取消。
       final needle = k.toLowerCase();
+      if (negated.any((s) => s.contains(needle))) continue; // 被否定的类别不画
       var from = 0;
       while (from <= lower.length - needle.length) {
         final at = lower.indexOf(needle, from);
@@ -180,6 +187,40 @@ class DoodleRouter {
   }
 
   String zhOf(String name) => _zhByName[name] ?? name;
+
+  static const List<String> _negations = [
+    '不要',
+    '别画',
+    '别要',
+    '没有',
+    '去掉',
+    '不用',
+  ];
+
+  /// 否定片段：从否定词之后到标点/转折词/下一个否定词之前。
+  static List<String> _negatedSegments(String query) {
+    final out = <String>[];
+    final stop =
+        RegExp(r'[，,。.;；!！?？\n]|然后|但是|但|改画|换成|只要|只画');
+    for (final neg in _negations) {
+      var from = 0;
+      while (true) {
+        final at = query.indexOf(neg, from);
+        if (at < 0) break;
+        final end = at + neg.length;
+        var tail = query.substring(end);
+        final cut = stop.firstMatch(tail);
+        if (cut != null) tail = tail.substring(0, cut.start);
+        for (final n in _negations) {
+          final p = tail.indexOf(n);
+          if (p >= 0) tail = tail.substring(0, p);
+        }
+        if (tail.trim().isNotEmpty) out.add(tail);
+        from = end;
+      }
+    }
+    return out;
+  }
 
   static String _normalize(String s) {
     var out = s.trim();

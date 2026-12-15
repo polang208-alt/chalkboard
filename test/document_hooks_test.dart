@@ -2,6 +2,7 @@ import 'dart:ui' show Color, Offset, Rect;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chalkboard_mvp/document/board_document.dart';
+import 'package:chalkboard_mvp/document/board_event.dart';
 import 'package:chalkboard_mvp/engine/stroke.dart';
 
 void main() {
@@ -34,6 +35,23 @@ void main() {
       expect(cleared, 1);
       expect(d.strokes, isEmpty);
       expect(d.isEmpty, isTrue);
+    });
+
+    test('applyEvents 全量替换后触发 onCleared / onStrokesRestored（引擎缓存不残留）',
+        () {
+      final d = BoardDocument();
+      var cleared = 0;
+      var restored = -1;
+      d.onCleared = () => cleared++;
+      d.onStrokesRestored = (list) => restored = list.length;
+      final s = Stroke(
+          const StrokeStyle(color: Color(0xFFFFFFFF), size: 6),
+          const [StrokePoint(Offset(0, 0), .5), StrokePoint(Offset(10, 0), .5)],
+          true);
+      d.applyEvents([StrokesAdded(1, s)]);
+      expect(d.strokes, hasLength(1));
+      expect(cleared, 1, reason: '全量替换必须先清引擎位图/缓存');
+      expect(restored, 1, reason: '替换后的笔画要通知引擎重建');
     });
 
     test('cancelActive 丢弃未提交笔画', () {

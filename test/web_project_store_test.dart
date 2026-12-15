@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chalkboard_mvp/ai/ai_storage.dart' as kv;
+import 'package:chalkboard_mvp/storage/project_repo.dart';
 import 'package:chalkboard_mvp/storage/web_project_store.dart';
 
 void main() {
@@ -36,5 +37,14 @@ void main() {
     await s.destroy(a.id);
     expect(await s.listTrashed(), isEmpty);
     expect((await s.listAll()).any((m) => m.id == b.id), isTrue);
+  });
+
+  test('WebProjectStore：超预算写入抛 ProjectStoreException（不再静默完成）',
+      () async {
+    kv.write('chalkboard.webstore.v2', '');
+    final store = WebProjectStore();
+    final huge = List<String>.filled(3000 * 1024, 'x').join();
+    await expectLater(
+        store.create(huge), throwsA(isA<ProjectStoreException>()));
   });
 }

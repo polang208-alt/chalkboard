@@ -136,6 +136,10 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   late List<ChalkPreset> _presets = loadChalkPresets();
 
   StudioMode _mode = StudioMode.paged;
+
+  /// 启动时的模式快照：用于判断启动窗口里用户是否手动切过模式
+  /// （`_switchMode` 会同时写全局偏好，不能拿 loadStudioMode() 当基准）。
+  StudioMode _bootMode = StudioMode.paged;
   Tool _tool = Tool.chalk;
   int _chalk = 1; // 默认白·中
   int _page = 0;
@@ -177,6 +181,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       _engines.add(BoardEngine(id: i));
     }
     _mode = loadStudioMode();
+    _bootMode = _mode;
     _pages.addListener(() {
       if (!_pages.hasClients) return;
       final p = _pages.page;
@@ -636,15 +641,20 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         onClose: () => Navigator.of(ctx).pop(),
         onAskAi: aiReady
             ? () {
-                final q = '$_doodleLastQuery';
+                // 回落路径也统一由下面等面板退场后再开下一个 sheet——
+                // 不能在 pop 后立刻 push（两层 modal 叠在一起）。
+                askAi = true;
                 Navigator.of(ctx).pop();
-                unawaited(_openIntentSheet(initialText: q));
               }
             : null,
       ),
     );
-    // 「让 AI 排场景」：等这张面板退场再开下一张（UIKit 不在退场动画里叠新面板）。
-    if (askAi && mounted) await _openIntentSheet(initialText: _doodleLastQuery);
+    // 「让 AI 排场景」：等这张面板退场再开下一张（UIKit 不在退场动画里叠新面板；
+    // 回落路径的 Flutter sheet 同样需要等退场动画走完）。
+    if (askAi && mounted) {
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      if (mounted) await _openIntentSheet(initialText: _doodleLastQuery);
+    }
   }
 
   /// 语义路由 → 抽样 → 生成笔画 → 复用描摹写入管线。
@@ -1067,6 +1077,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     HapticFeedback.lightImpact();
     setState(() => _engines.add(BoardEngine(id: _engines.length)));
     _rewatchSession();
+    // 板数变了：watch() 会清待落盘索引并置 _needsFullSnapshot，这里显式标脏
+    // 让新板数尽快落盘（否则要等下一次落笔才保存）。
+    _session?.markDirty();
   }
 
   // ---- 会话持久化（M2）----
@@ -1097,6 +1110,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         infiniteRevision: _infinite.doc.revision,
         page: _page,
         mode: _mode,
+        stateChanged: _mode != _bootMode || _page != 0,
       );
 
   /// 把磁盘记录应用到引擎集：重建板组（数量以记录为准，≥1 块），
@@ -1108,6 +1122,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     _regionOcr.reset();
     _intentHistory.clear();
     final keep = (pending != null && pending.hasInk) ? pending : null;
+    // 现场状态（模式/页码）：启动窗口里用户切的模式、翻的板也算数，即便还没落笔。
+    final live = (pending != null && pending.hasLiveState) ? pending : null;
     for (final e in _engines) {
       e.dispose();
     }
@@ -1139,13 +1155,13 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       _infinite.camera.restore(inf.pan, inf.scale);
     }
     // 旧记录没有 mode：沿用全局偏好；新记录以项目自己的模式为准。
-    // 启动窗口里用户切过模式/翻过板：以用户的现场状态为准。
-    _mode = keep?.mode ??
+    // 启动窗口里用户切过模式/翻过板（即便没落笔）：以用户的现场状态为准。
+    _mode = live?.mode ??
         ((rec.infiniteMode ?? (loadStudioMode() == StudioMode.infinite))
             ? StudioMode.infinite
             : StudioMode.paged);
     saveStudioMode(_mode);
-    _page = (keep?.page ?? rec.page).clamp(0, n - 1);
+    _page = (live?.page ?? rec.page).clamp(0, n - 1);
     if (_pages.hasClients) {
       _pages.jumpToPage(_page);
     } else {
@@ -1623,9 +1639,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         // web 无原生 ONNX 插件，才走远程（双尺度：原图优先、放大重试）。
         if (!kIsWeb) {
           final ocrLang = loadOcrLanguage();
-          if (kIsWeb && ocrLang == OcrLanguage.korean) {
-            _setTrace('web 端暂不支持韩文 OCR，请用 iOS/Android', holdSeconds: 6);
-          }
           final localLines =
               await LocalOcr.instance.recognize(workRgba, w, h, lang: ocrLang);
           if (localLines == null) {
@@ -1636,8 +1649,12 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                 localLines.where((l) => l.text.trim().isNotEmpty).toList());
             debugPrint('[trace] OCR 本地: ${ocr.length} 行');
           }
-        }
-        if (kIsWeb) {
+        } else if (loadOcrLanguage() == OcrLanguage.korean) {
+          // web 端没有本地 OCR 插件、远程 OCR 也不支持韩文：明确提示并降级临摹。
+          // （此前这个判断误写在 !kIsWeb 分支里，是永不执行的死分支。）
+          _setTrace('web 端暂不支持韩文 OCR，请用 iOS/Android', holdSeconds: 6);
+          ocrFailed = true;
+        } else {
           var res = await fetchOcrBoxes(
                   (originalBytes != null && identical(workRgba, rgba))
                       ? originalBytes
@@ -1936,6 +1953,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       });
     }
     final host = ready ? Uri.tryParse(cfg.endpoint)?.host : null;
+    var openSettings = false;
     await showChromeNativeSheet<void>(
       context,
       entrypoint: chromeSheetEntrypoint,
@@ -1949,7 +1967,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           case 'intent.submit':
             unawaited(_runIntent((args! as Map)['text'] as String));
           case 'intent.openSettings':
-            _openSettings();
+            // 不在面板仍呈现时 push 设置页（路由交错）：记下意图，
+            // 等下面 showChromeNativeSheet 返回（面板退场）后再打开。
+            openSettings = true;
         }
         return null;
       },
@@ -1963,11 +1983,17 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         onSubmit: (q) => unawaited(_runIntent(q)),
         onClose: () => Navigator.of(ctx).pop(),
         onOpenSettings: () {
+          // 回落路径同样先 pop 再由下面统一打开（与原生路径一致）。
+          openSettings = true;
           Navigator.of(ctx).pop();
-          _openSettings();
         },
       ),
     );
+    // 「打开设置」：等面板退场动画走完再 push。
+    if (openSettings && mounted) {
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      if (mounted) _openSettings();
+    }
   }
 
   /// 取消：规划中放弃请求；落笔中立刻停笔（已写的那部分仍算一次可撤销的 AI 编辑）。

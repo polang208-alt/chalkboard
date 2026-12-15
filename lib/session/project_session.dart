@@ -49,7 +49,7 @@ class ProjectSession {
   /// 代次变化 → 不能把 `_dirty` 清掉（否则新编辑永远不会再落盘）。
   int _changeSeq = 0;
   bool _infiniteMode = false;
-  Future<void> _flushChain = Future<void>.value();
+  Future<bool> _flushChain = Future<bool>.value(true);
   final List<JournalEntry> _pendingJournal = [];
   int _journalSaves = 0;
   bool _needsFullSnapshot = false;
@@ -73,6 +73,7 @@ class ProjectSession {
     for (final d in _followed()) {
       d.removeListener(_onDocChange);
     }
+    final hadPending = _pendingJournal.isNotEmpty;
     _boards = boards;
     _infiniteDoc = infinite;
     _camera = camera;
@@ -86,6 +87,9 @@ class ProjectSession {
     for (final d in _followed()) {
       d.addListener(_onDocChange);
     }
+    // 被丢弃的待落盘事件必须重存（下一次写全量快照）；不标脏的话
+    // 下一次 _doFlush 会因 `!_dirty && _pendingJournal.isEmpty` 直接跳过。
+    if (hadPending) _markDirty();
   }
 
   List<BoardDocument> _followed() => <BoardDocument>[
@@ -197,10 +201,16 @@ class ProjectSession {
     kv.write(_lastIdKey, currentId!);
   }
 
-  /// 切换项目：flush 当前 → 载入目标。失败（不存在/损坏）返回 null 且
-  /// 当前项目不变。成功后调用方应把记录恢复到引擎并重调 [watch]。
+  /// 切换项目：flush 当前 → 载入目标。失败（不存在/损坏/当前项目没落盘成功）
+  /// 返回 null 且当前项目不变。成功后调用方应把记录恢复到引擎并重调 [watch]。
   Future<ProjectRecord?> switchTo(String id) async {
-    await flush();
+    // flush 失败或被推迟（板擦手势进行中）→ 不切：切走后 watch() 会清掉
+    // 旧项目未落盘的 pending 事件，这些编辑就丢了。
+    final saved = await flush();
+    if (!saved) {
+      debugPrint('[session] 切换取消：当前项目尚未落盘');
+      return null;
+    }
     try {
       final rec = await repo.load(id);
       currentId = rec.meta.id;
@@ -248,7 +258,9 @@ class ProjectSession {
   }
 
   /// 立即落盘（生命周期 pause / 切项目 / dispose 用）。串行化防重入。
-  Future<void> flush({bool full = false}) {
+  /// 返回 true = 本次数据已写盘（或没有需要写的变化）；false = 失败/被推迟
+  /// （`_dirty` 与 `_pendingJournal` 保留，稍后自动重试）。
+  Future<bool> flush({bool full = false}) {
     _flushChain = _flushChain.then((_) => _doFlush(full: full));
     return _flushChain;
   }
@@ -268,16 +280,16 @@ class ProjectSession {
     return out;
   }
 
-  Future<void> _doFlush({bool full = false}) async {
+  Future<bool> _doFlush({bool full = false}) async {
     _timer?.cancel();
-    if (_disposed || currentId == null) return;
+    if (_disposed || currentId == null) return false;
     // 板擦手势进行中：文档正被实时改写，而替换事件要等抬笔才产生。
     // 此时落盘会让「快照 + journal」错位（重启回放多出重复保留段），推迟到手势结束。
     if (_followed().any((d) => d.erasing)) {
       _timer = Timer(const Duration(milliseconds: 200), _fireFlush);
-      return;
+      return false;
     }
-    if (!full && !_dirty && _pendingJournal.isEmpty) return;
+    if (!full && !_dirty && _pendingJournal.isEmpty) return true;
     final rec = capture();
     final seqAtWrite = _changeSeq;
     _pendingJournal.addAll(_drainAll());
@@ -311,6 +323,7 @@ class ProjectSession {
         _dirty = true;
       }
       onSaved?.call(rec);
+      return true;
     } catch (e) {
       // 事件已从文档取走：留在 session 里等下次重试，不能丢。
       _dirty = true;
@@ -320,6 +333,7 @@ class ProjectSession {
         _timer?.cancel();
         _timer = Timer(retryDelay, _fireFlush);
       }
+      return false;
     }
   }
 

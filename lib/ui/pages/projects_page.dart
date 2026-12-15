@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:typed_data' show Uint8List;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../../storage/project_record.dart';
@@ -88,13 +89,21 @@ class _ProjectsPageState extends State<ProjectsPage> {
   }
 
   Future<void> _reload() async {
-    final results = await Future.wait([widget.loadList(), widget.loadTrash()]);
-    if (!mounted) return;
-    setState(() {
-      _projects = results[0] as List<ProjectMeta>;
-      _trashCount = (results[1] as List<TrashedProject>).length;
-      _loading = false;
-    });
+    try {
+      final results = await Future.wait([widget.loadList(), widget.loadTrash()]);
+      if (!mounted) return;
+      setState(() {
+        _projects = results[0] as List<ProjectMeta>;
+        _trashCount = (results[1] as List<TrashedProject>).length;
+        _loading = false;
+      });
+    } catch (e) {
+      // 磁盘异常不能让页面永远停在 loading，也不能变成未捕获异步异常。
+      debugPrint('[projects] 列表加载失败: $e');
+      if (!mounted) return;
+      setState(() => _loading = false);
+      _toast('项目列表加载失败，请稍后重试');
+    }
   }
 
   Future<void> _open(ProjectMeta m) async {
