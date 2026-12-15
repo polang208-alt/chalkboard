@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 /// 一条子路径的采样折线。
@@ -123,7 +124,15 @@ class SvgPathParser {
       final rel = cmd == cmd.toLowerCase();
       final C = cmd.toUpperCase();
 
-      double num() => tokens[i++] as double;
+      double num() {
+        if (i >= tokens.length) return 0;
+        final v = tokens[i];
+        if (v is double) {
+          i++;
+          return v;
+        }
+        return 0; // 下一个是命令（数字不够）：不消费，交给外层
+      }
       (double, double) pair({double? dx, double? dy}) {
         final x = num();
         final y = num();
@@ -206,8 +215,74 @@ class SvgPathParser {
           hadQuad = true;
           final np = sampleQuad(p0, ui.Offset(x1, y1), ui.Offset(x, y));
           addPt(np.dx, np.dy);
+        case 'A':
+          // A rx ry x-axis-rotation large-arc-flag sweep-flag x y
+          final rx = num().abs();
+          final ry = num().abs();
+          final rot = num();
+          final largeArc = num() != 0;
+          final sweep = num() != 0;
+          final (x, y) = pair(dx: rel ? cx : null, dy: rel ? cy : null);
+          final p0 = ui.Offset(cx, cy);
+          final p1 = ui.Offset(x, y);
+          cx = x;
+          cy = y;
+          if (rx <= 1e-6 || ry <= 1e-6 || (p0 - p1).distance <= 1e-6) {
+            addPt(x, y); // 半径为零 → 退化成直线
+            break;
+          }
+          final phi = rot * math.pi / 180.0;
+          final cosP = math.cos(phi), sinP = math.sin(phi);
+          final dx2 = (p0.dx - p1.dx) / 2, dy2 = (p0.dy - p1.dy) / 2;
+          var x1p = cosP * dx2 + sinP * dy2;
+          var y1p = -sinP * dx2 + cosP * dy2;
+          var rx2 = rx * rx, ry2 = ry * ry;
+          final x1p2 = x1p * x1p, y1p2 = y1p * y1p;
+          final lambda = x1p2 / rx2 + y1p2 / ry2;
+          if (lambda > 1) {
+            final f = math.sqrt(lambda);
+            rx2 *= lambda;
+            ry2 *= lambda;
+            x1p *= f;
+            y1p *= f;
+          }
+          final numr = rx2 * ry2 - rx2 * y1p2 - ry2 * x1p2;
+          final den = rx2 * y1p2 + ry2 * x1p2;
+          final coef = den == 0
+              ? 0.0
+              : (largeArc == sweep ? -1 : 1) *
+                  math.sqrt(math.max(0.0, numr) / den);
+          final cxp = coef * (math.sqrt(rx2) * y1p / math.sqrt(ry2));
+          final cyp = coef * (-math.sqrt(ry2) * x1p / math.sqrt(rx2));
+          final cxArc = cosP * cxp - sinP * cyp + (p0.dx + p1.dx) / 2;
+          final cyArc = sinP * cxp + cosP * cyp + (p0.dy + p1.dy) / 2;
+          double angleBetween(double ux, double uy, double vx, double vy) {
+            final dot = ux * vx + uy * vy;
+            final len = math.sqrt((ux * ux + uy * uy) * (vx * vx + vy * vy));
+            if (len <= 1e-12) return 0;
+            var a = math.acos((dot / len).clamp(-1.0, 1.0));
+            if (ux * vy - uy * vx < 0) a = -a;
+            return a;
+          }
+
+          final ux = (x1p - cxp) / math.sqrt(rx2);
+          final uy = (y1p - cyp) / math.sqrt(ry2);
+          final vx = (-x1p - cxp) / math.sqrt(rx2);
+          final vy = (-y1p - cyp) / math.sqrt(ry2);
+          final theta1 = angleBetween(1, 0, ux, uy);
+          var dTheta = angleBetween(ux, uy, vx, vy);
+          if (!sweep && dTheta > 0) dTheta -= 2 * math.pi;
+          if (sweep && dTheta < 0) dTheta += 2 * math.pi;
+          final rMax = math.max(math.sqrt(rx2), math.sqrt(ry2));
+          final n = (dTheta.abs() * rMax / sampleStep).ceil().clamp(4, 96);
+          for (var sIdx = 1; sIdx <= n; sIdx++) {
+            final t = theta1 + dTheta * sIdx / n;
+            final ct = math.cos(t), st = math.sin(t);
+            final xr = math.sqrt(rx2) * ct, yr = math.sqrt(ry2) * st;
+            addPt(cosP * xr - sinP * yr + cxArc, sinP * xr + cosP * yr + cyArc);
+          }
         default:
-          // A 等不支持的命令：吃掉参数（近似个数）后跳过
+          // 未知命令：尽量吃掉参数后跳过，不抛异常
           i += _argCount(C);
           continue;
       }

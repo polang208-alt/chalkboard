@@ -20,7 +20,9 @@ import 'package:chalkboard_mvp/ui/chalk_theme.dart';
 import 'package:chalkboard_mvp/ui/chrome/chrome.dart';
 import 'package:chalkboard_mvp/ui/pages/board_sheet.dart';
 import 'package:chalkboard_mvp/ui/pages/intent_sheet.dart';
+import 'package:chalkboard_mvp/ui/pages/trace_sheet.dart';
 import 'package:chalkboard_mvp/ui/sheets/sheet_app.dart';
+import 'package:chalkboard_mvp/trace/trace_mode.dart';
 
 final _png1x1 = base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=');
@@ -165,6 +167,25 @@ void main() {
     expect(find.text('黑板与模式'), findsOneWidget);
     final sheet = tester.widget<BoardSheet>(find.byType(BoardSheet));
     expect(sheet.docs.single.strokes.single.points.length, 2);
+  });
+
+  testWidgets('照片描摹：payload mode=transcribe 时初始为誊写', (tester) async {
+    reply = {
+      'ok': true,
+      'token': 1,
+      'strokes': encodeTraceStrokes(const []),
+      'modeLabel': '誊写模式',
+      'emptyHint': null,
+    };
+    await pumpPanel(tester, {
+      'sheet': 'trace',
+      'image': _png1x1,
+      'mode': 'transcribe',
+    });
+    await tester.pump();
+    final sheet = tester.widget<TraceSheet>(find.byType(TraceSheet));
+    expect(sheet.initialMode, TraceMode.transcribe);
+    expect((requests.first.$2 as Map)['mode'], 'transcribe');
   });
 
   testWidgets('照片描摹：识别请求换回预览，放置凭 token 发回主 app', (tester) async {

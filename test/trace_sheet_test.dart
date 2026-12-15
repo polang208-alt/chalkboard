@@ -64,6 +64,24 @@ void main() {
     expect(placed!.strokes.length, 2);
   });
 
+  testWidgets('誊写档位：初始即按誊写生成（不被默认临摹覆盖）', (tester) async {
+    final modes = <TraceMode>[];
+    await _pump(
+        tester,
+        TraceSheet(
+          imageBytes: _png1x1,
+          initialMode: TraceMode.transcribe,
+          process: (m) async {
+            modes.add(m);
+            return _result(label: m == TraceMode.transcribe ? '誊写' : '临摹');
+          },
+          onPlace: (_) {},
+          onClose: () {},
+        ));
+    expect(modes, [TraceMode.transcribe]);
+    expect(find.text('誊写 · 2 笔'), findsOneWidget);
+  });
+
   testWidgets('切到誊写会按新档位重新生成', (tester) async {
     final modes = <TraceMode>[];
     await _pump(

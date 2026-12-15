@@ -91,4 +91,33 @@ void main() {
        "actions":[{"type":"switch_board","index":0}]}''', null);
     expect(validateIntentPlan(plan), isNull);
   });
+
+  test('switch_board 也接受字符串 index（模型常把数字写成字符串）', () {
+    final plan = parseIntentPlan('''
+      {"goal":"navigate","understanding":"u","note":"n",
+       "actions":[{"type":"switch_board","index":"1"}]}''', null);
+    expect(plan.actions.single.kind, IntentKind.switchBoard);
+    expect(plan.actions.single.board, 1);
+  });
+
+  test('提示词包含视图导航与 draw_svg 说明（此前漏掉过）', () {
+    final p = intentSystemPrompt(
+      userText: '切到第 2 块板',
+      categories: const [('cat', '猫')],
+    );
+    expect(p, contains('navigate'));
+    expect(p, contains('switch_board'));
+    expect(p, contains('focus_region'));
+    expect(p, contains('done'));
+    expect(p, contains('index 从 0 开始'));
+    expect(p, contains('draw_svg'));
+    expect(p, contains('不要用 A/a 弧命令'));
+    expect(p, contains('绝对不要**用 write / draw_svg 去代替'));
+  });
+
+  test('本地粗分类：切板/聚焦类话术猜为 navigate', () {
+    expect(localGoalGuess('切到第 2 块板'), IntentGoal.navigate);
+    expect(localGoalGuess('放大画面'), IntentGoal.navigate);
+    expect(localGoalGuess('新建一块板'), IntentGoal.navigate);
+  });
 }

@@ -360,6 +360,24 @@ IntentGoal? localGoalGuess(String text) {
     return IntentGoal.answer;
   }
   if (has(['改错', '纠错', '错了', '不对'])) return IntentGoal.correct;
+  if (has([
+    '切到第',
+    '切换到第',
+    '换到第',
+    '切板',
+    '切换黑板',
+    '第几块板',
+    '下一块板',
+    '上一块板',
+    '新建一块板',
+    '新增黑板',
+    '聚焦',
+    '放大画面',
+    '适配画面',
+    '适合画面',
+  ])) {
+    return IntentGoal.navigate;
+  }
   if (has(['框', '重点', '强调', '下划线', '箭头'])) return IntentGoal.emphasize;
   if (has(['整理', '排版', '分区', '对齐', '挪'])) return IntentGoal.reorganize;
   if (has(['写', '补一句', '加一句'])) return IntentGoal.writeText;
@@ -620,12 +638,13 @@ IntentAction? _parseIntentAction(
       return IntentAction(kind: kind, at: at, label: label, color: color, colorName: colorName);
 
     case IntentKind.switchBoard:
-      final b = e['index'] ?? e['board'];
-      if (b is! num) {
+      final raw = e['index'] ?? e['board'];
+      final b = raw is num ? raw.toInt() : int.tryParse('${raw ?? ''}');
+      if (b == null) {
         warnings.add('切换黑板缺少 index，已跳过');
         return null;
       }
-      return IntentAction(kind: kind, board: b.toInt(), label: label);
+      return IntentAction(kind: kind, board: b, label: label);
 
     case IntentKind.addBoard:
       return IntentAction(kind: kind, label: label);
@@ -750,22 +769,34 @@ String intentSystemPrompt({
   return '$opening$coord$zoomNote$enhanceNote\n'
       '你要**接过画笔**帮用户完成这件事，但只输出【语义动作 JSON】——'
       '实际笔画与几何全部由应用在本地执行（文字用真实笔顺字形，物体用真实手绘笔顺）。\n'
+      '**先判断用户要什么**：如果用户是在要求切换黑板、新建黑板、聚焦/放大某块区域、或适配画面'
+      '（例如「切到第 2 块」「看下一块板」「新建一块板」「放大这一块」「把画面适配一下」），'
+      'goal 必须是 navigate，只输出 switch_board / add_board / focus_region / fit_board，'
+      '**绝对不要**用 write / draw_svg 去代替，也不要去画东西。\n'
       'goal 只能是：draw_object（画物体｜draw_svg）、write_text（写文字｜只能 write）、'
       'continue_work（续写/补全｜write+装饰，必须 readback）、'
       'answer（解答板上问题｜write+装饰，必须 readback）、'
       'emphasize（强调｜box/underline/arrow）、'
       'reorganize（整理｜move/divide+装饰）、'
       'correct（纠错｜write+装饰，必须 readback）、'
+      'navigate（视图导航｜switch_board/add_board/focus_region/fit_board）、'
       'unclear（读不清板面｜actions 必须为空，用 question 反问）、'
-      'enhance（智能完善｜全部动作可用，必须 readback）。\n'
+      'enhance（智能完善｜全部动作可用，必须 readback）、'
+      'done（完成｜actions 必须为空，多步任务收工）。\n'
       '动作：write{text,rect}、draw_svg{svg,rect,label}、move{from,to}、box{around,label}、'
-      'underline{around}、arrow{from,to}、divide{at}；rect=[x,y,宽,高]；'
-      '每个动作都可以加一个 color 字段。\n'
+      'underline{around}、arrow{from,to}、divide{at}、switch_board{index}、add_board、'
+      'focus_region{rect}、fit_board；rect=[x,y,宽,高]；每个动作都可以加一个 color 字段。\n'
+      'switch_board 的 index 从 0 开始（第 1 块是 0，第 2 块是 1）；'
+      'focus_region/fit_board 只在无限画布有效（板组会忽略）；'
+      '视图动作在同一轮里先执行，再落笔——可以先 switch_board 再 write/draw_svg。\n'
       '颜色：color 只能从这些粉笔色名里选：${palette.names.join('、')}'
       '（用户粉笔盒里的粉笔；黑板是深色底，只有这些浅色）。'
       '不写或写了色板之外的颜色就用默认色。同一份内容的不同部分可以用不同颜色'
       '（例如标题用黄、过程用白、答案用绿、强调框用红）。\n'
-      '可画物体（只能用这些英文名）：$catalog\n'
+      '画任何东西（物体、场景、图形）都用 draw_svg：svg 是标准 SVG path 的 d 字符串，'
+      '只用 M/L/H/V/C/Q/Z 命令（不要用 A/a 弧命令），坐标 0~100 即可；'
+      'rect=[x,y,宽,高] 是目标区域；已停用的 draw（Quick Draw）不要输出。\n'
+      '常见物体名（供理解用户要画什么；draw_svg 不限于这些）：$catalog\n'
       '写数学式用 \$...\$，只支持 \\frac{}{}、^{}、_{}、\\sqrt{}、\\sqrt[n]{} 与 '
       '\\times \\div \\pm \\le \\ge \\ne \\approx \\pi \\sum \\int \\infty。\n'
       '列竖式用 \\vadd{123}{45}、\\vsub{123}{45}、\\vmul{123}{45}、'
@@ -787,5 +818,8 @@ String intentSystemPrompt({
       '并在 understanding 里写明假设直接画。\n'
       '示例（照这个形状输出）：\n'
       '$example'
+      '视图操作示例：{"goal":"navigate","understanding":"用户要切到第 2 块黑板",'
+      '"actions":[{"type":"switch_board","index":1}],'
+      '"note":"切到第 2 块黑板","warnings":[]}\n'
       '现在只输出这个 JSON 对象本身：不要 markdown 围栏、不要解释、不要任何前后缀。';
 }

@@ -40,8 +40,15 @@ class LocalOcr {
   List<String>? _charsetKo; // [blank, ...11945, ' '] = 11947 类
   ort.OrtSession? _activeRec;
   List<String>? _activeCharset;
-  bool? _failed;
+  /// 上次失败的时间；冷却一段时间后允许重试（不再永久锁死）。
+  DateTime? _failedAt;
   bool _busy = false;
+
+  static const _failCooldown = Duration(seconds: 15);
+  bool get _recentlyFailed {
+    final t = _failedAt;
+    return t != null && DateTime.now().difference(t) < _failCooldown;
+  }
 
   /// 指定语言的模型是否已经加载好（用于决定 AI 请求要不要现等 OCR）。
   bool isLoadedFor(OcrLanguage lang) =>
@@ -49,13 +56,14 @@ class LocalOcr {
 
   /// 预加载模型（打开 AI 输入框时调用）：把首次推理的会话创建挪出请求路径。
   Future<void> warmUp({OcrLanguage lang = OcrLanguage.general}) async {
-    if (kIsWeb || _failed == true || _busy || isLoadedFor(lang)) return;
+    if (kIsWeb || _recentlyFailed || _busy || isLoadedFor(lang)) return;
     _busy = true;
     try {
       await _ensureLoaded(lang);
+      _failedAt = null;
     } catch (e) {
       debugPrint('[ocr] 预加载失败: $e');
-      _failed = true;
+      _failedAt = DateTime.now();
     } finally {
       _busy = false;
     }
@@ -65,10 +73,19 @@ class LocalOcr {
   /// 返回行列表（坐标在输入图坐标系）；失败/不可用返回 null。
   Future<List<OcrLine>?> recognize(Uint8List rgba, int w, int h,
       {OcrLanguage lang = OcrLanguage.general}) async {
-    if (kIsWeb || _failed == true || _busy) return null;
+    if (kIsWeb) return null;
+    // 另一轮识别正在进行：等它结束（最多 ~10 秒），不要把「忙」当成「不可用」
+    // 让调用方静默降级成临摹。
+    var waited = 0;
+    while (_busy && waited < 200) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      waited++;
+    }
+    if (_busy || _recentlyFailed) return null;
     _busy = true;
     try {
       await _ensureLoaded(lang);
+      _failedAt = null;
       final boxes = await _detectLines(rgba, w, h);
       if (boxes.isEmpty) return const [];
       final lines = <OcrLine>[];
@@ -87,7 +104,7 @@ class LocalOcr {
       return lines;
     } catch (e) {
       debugPrint('[ocr] 本地不可用: $e');
-      _failed = true;
+      _failedAt = DateTime.now();
       return null;
     } finally {
       _busy = false;
