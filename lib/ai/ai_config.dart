@@ -10,8 +10,9 @@ enum ThinkingMode {
   /// 不干预（默认）：不发任何思考相关字段。
   auto('自动'),
 
-  /// 关闭思考：按常见约定发 `reasoning.enabled=false`，
-  /// 并同时带 `chat_template_kwargs.enable_thinking=false`（vLLM/Qwen 系）。
+  /// 关闭思考：按常见约定发 `thinking.type=disabled`（DeepSeek 系）、
+  /// `reasoning.enabled=false`（OpenRouter）、
+  /// `chat_template_kwargs.enable_thinking=false`（vLLM/Qwen 系）。
   off('关闭'),
 
   /// 显式开启：`reasoning.enabled=true`。
@@ -29,16 +30,20 @@ enum ThinkingMode {
 
 /// 思考开关对应的请求字段（两条通道共用）。
 ///
-/// 不同端点约定不同：OpenRouter 用 `reasoning.enabled`，vLLM/Qwen 系用
-/// `chat_template_kwargs.enable_thinking`。两个都带，端点忽略未知字段即可；
-/// 若端点直接 400，由调用方去掉后重试。
+/// 不同端点约定不同：
+/// - DeepSeek（官方 / 方舟 / 腾讯云等）与部分国产模型：`thinking.type = enabled|disabled`
+/// - OpenRouter：`reasoning.enabled`
+/// - vLLM/Qwen 系：`chat_template_kwargs.enable_thinking`
+/// 三个都带，端点忽略未知字段即可；若端点直接 400，由调用方去掉后重试。
 Map<String, dynamic> thinkingRequestFields(ThinkingMode mode) => switch (mode) {
       ThinkingMode.auto => const {},
       ThinkingMode.off => const {
+          'thinking': {'type': 'disabled'},
           'reasoning': {'enabled': false},
           'chat_template_kwargs': {'enable_thinking': false},
         },
       ThinkingMode.on => const {
+          'thinking': {'type': 'enabled'},
           'reasoning': {'enabled': true},
         },
     };

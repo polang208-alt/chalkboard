@@ -166,6 +166,56 @@ void main() {
     expect(traces.any((t) => t.contains('落笔失败')), isTrue);
   });
 
+  test('空结果带告警：显示真正原因（不吞成「AI 没给出可落笔的动作」）', () async {
+    final traces = <String>[];
+    const empty = IntentOutcome(
+      goal: IntentGoal.drawObject,
+      understanding: '画山',
+      note: 'n',
+      summary: [],
+      warnings: ['「山」的 SVG 路径无法绘制，已跳过'],
+      execution: IntentExecution(
+        strokes: [],
+        transform: TransformPlan(understanding: 'u', actions: [], note: 'n'),
+        warnings: [],
+        summary: [],
+      ),
+    );
+    final r = await runIntentLoop(
+      plan: (step, fb) async => empty,
+      commit: (o) async => StepCommit.none,
+      trace: (m, _) => traces.add(m),
+      isCancelled: () => false,
+    );
+    expect(r.stopReason, 'empty');
+    expect(traces.any((t) => t.contains('SVG 路径无法绘制')), isTrue);
+  });
+
+  test('空结果带 note（智能完善无需改动）：显示模型说明', () async {
+    final traces = <String>[];
+    const empty = IntentOutcome(
+      goal: IntentGoal.enhance,
+      understanding: '板面已完整',
+      note: '黑板内容已经完整，无需改动',
+      summary: [],
+      warnings: [],
+      execution: IntentExecution(
+        strokes: [],
+        transform: TransformPlan(understanding: 'u', actions: [], note: 'n'),
+        warnings: [],
+        summary: [],
+      ),
+    );
+    final r = await runIntentLoop(
+      plan: (step, fb) async => empty,
+      commit: (o) async => StepCommit.none,
+      trace: (m, _) => traces.add(m),
+      isCancelled: () => false,
+    );
+    expect(r.stopReason, 'empty');
+    expect(traces.any((t) => t.contains('无需改动')), isTrue);
+  });
+
   test('取消：停止后续步骤', () async {
     final r = await runIntentLoop(
       plan: (step, fb) async => _outcome(IntentGoal.writeText),

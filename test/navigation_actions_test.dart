@@ -111,7 +111,8 @@ void main() {
     expect(p, contains('done'));
     expect(p, contains('index 从 0 开始'));
     expect(p, contains('draw_svg'));
-    expect(p, contains('不要用 A/a 弧命令'));
+    expect(p, contains('A/a 弧线已支持'));
+    expect(p, contains('actions 字段始终是数组'));
     expect(p, contains('绝对不要**用 write / draw_svg 去代替'));
   });
 

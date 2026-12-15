@@ -5,6 +5,7 @@ import 'dart:ui' show Color, Rect;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:chalkboard_mvp/ai/ai_config.dart';
+import 'package:chalkboard_mvp/ai/ai_dialect.dart';
 import 'package:chalkboard_mvp/ai/board_capture.dart';
 import 'package:chalkboard_mvp/ai/board_observation.dart' show BoardRegion, BoardSnapshot;
 import 'package:chalkboard_mvp/ai/chalk_palette.dart';
@@ -40,6 +41,9 @@ void main() {
     userText: '画只猫',
     categories: [('cat', '猫')],
   );
+
+  // 方言缓存是静态的：每个用例从「未探测」状态开始，避免相互影响。
+  setUp(AiDialectCache.resetForTest);
 
   test('成功：解析模型 JSON 为意图计划', () async {
     late Map<String, dynamic> body;
@@ -178,15 +182,18 @@ void main() {
     expect(off.containsKey('response_format'), isFalse);
   });
 
-  test('思考开关：off 带 reasoning/chat_template_kwargs，auto 不带', () {
+  test('思考开关：off 带 thinking/reasoning/chat_template_kwargs，auto 不带', () {
     const off = AiConfig(
         endpoint: 'e', apiKey: '', model: 'm', thinking: ThinkingMode.off);
     final b1 = buildIntentBody(off, req);
+    // DeepSeek 系（官方/方舟/腾讯云）用 thinking.type = disabled
+    expect((b1['thinking'] as Map)['type'], 'disabled');
     expect((b1['reasoning'] as Map)['enabled'], false);
     expect((b1['chat_template_kwargs'] as Map)['enable_thinking'], false);
 
     const auto = AiConfig(endpoint: 'e', apiKey: '', model: 'm');
     final b2 = buildIntentBody(auto, req);
+    expect(b2.containsKey('thinking'), isFalse);
     expect(b2.containsKey('reasoning'), isFalse);
     expect(b2.containsKey('chat_template_kwargs'), isFalse);
   });
@@ -198,14 +205,22 @@ void main() {
     expect((b['reasoning'] as Map)['enabled'], false);
   });
 
-  test('开启思考时给足 token 预算（避免正文被推理吃光）', () {
+  test('输出预算：思考与正文共用 max_tokens，思考模式给足（截断重试可再加大）', () {
     const on = AiConfig(
         endpoint: 'e', apiKey: '', model: 'm', thinking: ThinkingMode.on);
-    expect(buildIntentBody(on, req)['max_tokens'], 4096);
+    expect(buildIntentBody(on, req)['max_tokens'], 8192);
+    // auto（默认）也可能在思考：不能只给 3072
     expect(
         buildIntentBody(const AiConfig(endpoint: 'e', apiKey: '', model: 'm'),
             req)['max_tokens'],
-        3072);
+        8192);
+    const off = AiConfig(
+        endpoint: 'e', apiKey: '', model: 'm', thinking: ThinkingMode.off);
+    expect(buildIntentBody(off, req)['max_tokens'], 4096);
+    expect(
+        buildIntentBody(const AiConfig(endpoint: 'e', apiKey: '', model: 'm'),
+            req.copyWith(maxTokensOverride: 16384))['max_tokens'],
+        16384);
   });
 
   test('端点拒绝思考字段（400）→ 去掉后仍能成功', () async {
@@ -233,7 +248,39 @@ void main() {
     expect(plan.actions.single.kind, IntentKind.draw);
   });
 
-  test('端点拒绝 response_format（400）→ 去掉后重试一次，仍失败则抛', () async {
+  test('方言字段：json_schema / max_completion_tokens / 去 temperature / 去思考字段', () {
+    const base = AiConfig(
+        endpoint: 'e', apiKey: '', model: 'm', thinking: ThinkingMode.off);
+    final schema = buildIntentBody(base, req,
+        dialect: const AiDialect(json: JsonResponseMode.schema));
+    final rf = schema['response_format'] as Map;
+    expect(rf['type'], 'json_schema');
+    final js = (rf['json_schema'] as Map)['schema'] as Map;
+    expect(js['required'], containsAll(['goal', 'actions']));
+
+    final comp = buildIntentBody(base, req,
+        dialect: const AiDialect(
+            json: JsonResponseMode.none,
+            maxTokens: MaxTokensField.maxCompletionTokens));
+    expect(comp.containsKey('max_tokens'), isFalse);
+    expect(comp['max_completion_tokens'], 4096);
+
+    final stripped = buildIntentBody(base, req,
+        dialect: const AiDialect(
+            json: JsonResponseMode.none,
+            thinkingFields: false,
+            temperature: false,
+            maxTokens: MaxTokensField.none));
+    expect(stripped.containsKey('temperature'), isFalse);
+    expect(stripped.containsKey('thinking'), isFalse);
+    expect(stripped.containsKey('reasoning'), isFalse);
+    expect(stripped.containsKey('chat_template_kwargs'), isFalse);
+    expect(stripped.containsKey('response_format'), isFalse);
+    expect(stripped.containsKey('max_tokens'), isFalse);
+    expect(stripped.containsKey('max_completion_tokens'), isFalse);
+  });
+
+  test('端点拒绝 response_format（400）→ 沿降级链 json_schema → json_object → 无', () async {
     var calls = 0;
     final t = HttpIntentTransport(cfg,
         clientFactory: () => _FakeClient((r) async {
@@ -255,8 +302,134 @@ void main() {
               }));
             }));
     final plan = await t.planFor(req);
-    expect(calls, 2);
+    expect(calls, 3, reason: 'json_schema → json_object → 不带 response_format');
     expect(plan.actions.single.kind, IntentKind.draw);
+  });
+
+  test('学到的方言会缓存：第二次请求直接命中可用组合，不再重复试错', () async {
+    var calls = 0;
+    final sentTypes = <String?>[];
+    final t = HttpIntentTransport(cfg,
+        clientFactory: () => _FakeClient((r) async {
+              calls++;
+              final body =
+                  jsonDecode((r as http.Request).body) as Map<String, dynamic>;
+              final rf = body['response_format'] as Map?;
+              sentTypes.add(rf?['type'] as String?);
+              if (rf != null && rf['type'] == 'json_schema') {
+                return _json('schema not supported', status: 400);
+              }
+              return _json(jsonEncode({
+                'choices': [
+                  {
+                    'message': {
+                      'content':
+                          '{"goal":"draw_object","actions":[{"type":"draw","category":"cat","rect":[0,0,50,50]}]}'
+                    }
+                  }
+                ]
+              }));
+            }));
+    await t.planFor(req);
+    expect(calls, 2, reason: '首次：schema 400 → object 成功');
+    expect(AiDialectCache.get(cfg.endpoint, cfg.model)?.json,
+        JsonResponseMode.object);
+    await t.planFor(req);
+    expect(calls, 3, reason: '第二次直接用缓存的 object，不再先撞 schema');
+    expect(sentTypes, ['json_schema', 'json_object', 'json_object']);
+  });
+
+  test('端点要求 max_completion_tokens：max_tokens 被 400 → 自动换字段并记住', () async {
+    // 预置一个已探明其余维度的方言，专注验证预算字段降级一步。
+    AiDialectCache.put(
+        cfg.endpoint,
+        cfg.model,
+        const AiDialect(
+            json: JsonResponseMode.none,
+            thinkingFields: false,
+            temperature: false,
+            maxTokens: MaxTokensField.maxTokens));
+    var calls = 0;
+    var sawCompletionTokens = false;
+    final t = HttpIntentTransport(cfg,
+        clientFactory: () => _FakeClient((r) async {
+              calls++;
+              final body =
+                  jsonDecode((r as http.Request).body) as Map<String, dynamic>;
+              if (body.containsKey('max_tokens')) {
+                return _json('max_tokens not supported', status: 400);
+              }
+              sawCompletionTokens =
+                  body['max_completion_tokens'] == 8192;
+              return _json(jsonEncode({
+                'choices': [
+                  {
+                    'message': {
+                      'content':
+                          '{"goal":"draw_object","actions":[{"type":"draw","category":"cat","rect":[0,0,50,50]}]}'
+                    }
+                  }
+                ]
+              }));
+            }));
+    final plan = await t.planFor(req);
+    expect(plan.actions.single.kind, IntentKind.draw);
+    expect(calls, 2);
+    expect(sawCompletionTokens, isTrue);
+    expect(AiDialectCache.get(cfg.endpoint, cfg.model)?.maxTokens,
+        MaxTokensField.maxCompletionTokens,
+        reason: '成功的预算字段应写回缓存');
+  });
+
+  test('端点拒绝 temperature（400）→ 去掉后成功并记住', () async {
+    AiDialectCache.put(
+        cfg.endpoint,
+        cfg.model,
+        const AiDialect(
+            json: JsonResponseMode.none,
+            thinkingFields: false,
+            temperature: true,
+            maxTokens: MaxTokensField.none));
+    var calls = 0;
+    final t = HttpIntentTransport(cfg,
+        clientFactory: () => _FakeClient((r) async {
+              calls++;
+              final body =
+                  jsonDecode((r as http.Request).body) as Map<String, dynamic>;
+              if (body.containsKey('temperature')) {
+                return _json('temperature unsupported', status: 400);
+              }
+              return _json(jsonEncode({
+                'choices': [
+                  {
+                    'message': {
+                      'content':
+                          '{"goal":"draw_object","actions":[{"type":"draw","category":"cat","rect":[0,0,50,50]}]}'
+                    }
+                  }
+                ]
+              }));
+            }));
+    await t.planFor(req);
+    expect(calls, 2);
+    expect(AiDialectCache.get(cfg.endpoint, cfg.model)?.temperature, isFalse);
+  });
+
+  test('所有变体都被 400 拒绝 → AiHttpException 且清掉过时缓存', () async {
+    AiDialectCache.put(
+        cfg.endpoint,
+        cfg.model,
+        const AiDialect(
+            json: JsonResponseMode.none,
+            thinkingFields: false,
+            temperature: false,
+            maxTokens: MaxTokensField.none));
+    final t = HttpIntentTransport(cfg,
+        clientFactory: () =>
+            _FakeClient((_) async => _json('always bad', status: 400)));
+    await expectLater(t.planFor(req), throwsA(isA<AiHttpException>()));
+    expect(AiDialectCache.get(cfg.endpoint, cfg.model), isNull,
+        reason: '缓存方言全部失败 → 清掉，下次从头探测');
   });
 
   test('重述模式在 user 文本里明确「只输出 JSON」', () {
@@ -273,6 +446,7 @@ void main() {
               return _json(jsonEncode({
                 'choices': [
                   {
+                    'finish_reason': 'stop',
                     'message': {
                       'content': '',
                       'reasoning_content': '用户在让我续写，我应该先算 10^22…',
@@ -285,6 +459,48 @@ void main() {
         t.planFor(req),
         throwsA(isA<IntentOutputError>()
             .having((e) => e.kind, 'kind', IntentOutputKind.reasoningOnly)));
+  });
+
+  test('finish_reason=length + 正文为空 → reasoningOnly（思考耗尽输出预算）', () async {
+    final t = HttpIntentTransport(cfg,
+        clientFactory: () => _FakeClient((_) async {
+              return _json(jsonEncode({
+                'choices': [
+                  {
+                    'finish_reason': 'length',
+                    'message': {
+                      'content': '',
+                      'reasoning_content': '想了很多但预算不够……',
+                    }
+                  }
+                ]
+              }));
+            }));
+    await expectLater(
+        t.planFor(req),
+        throwsA(isA<IntentOutputError>()
+            .having((e) => e.kind, 'kind', IntentOutputKind.reasoningOnly)));
+  });
+
+  test('finish_reason=length + 半截 JSON → truncated（不是泛化 badJson）', () async {
+    final t = HttpIntentTransport(cfg,
+        clientFactory: () => _FakeClient((_) async {
+              return _json(jsonEncode({
+                'choices': [
+                  {
+                    'finish_reason': 'length',
+                    'message': {
+                      'content':
+                          '{"goal":"draw_object","actions":[{"type":"draw_svg","svg":"M 0 0 L 10',
+                    }
+                  }
+                ]
+              }));
+            }));
+    await expectLater(
+        t.planFor(req),
+        throwsA(isA<IntentOutputError>()
+            .having((e) => e.kind, 'kind', IntentOutputKind.truncated)));
   });
 
   test('非 200 → AiHttpException（调用方据此落本地，不重试远程）', () async {

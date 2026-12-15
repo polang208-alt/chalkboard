@@ -46,14 +46,16 @@ void main() {
       expect(thinkingRequestFields(ThinkingMode.auto), isEmpty);
     });
 
-    test('off 同时带 reasoning 与 chat_template_kwargs', () {
+    test('off 同时带 thinking.type=disabled / reasoning / chat_template_kwargs', () {
       final f = thinkingRequestFields(ThinkingMode.off);
+      expect((f['thinking'] as Map)['type'], 'disabled');
       expect((f['reasoning'] as Map)['enabled'], false);
       expect((f['chat_template_kwargs'] as Map)['enable_thinking'], false);
     });
 
     test('on 显式开启', () {
       final f = thinkingRequestFields(ThinkingMode.on);
+      expect((f['thinking'] as Map)['type'], 'enabled');
       expect((f['reasoning'] as Map)['enabled'], true);
     });
   });

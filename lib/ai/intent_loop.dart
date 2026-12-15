@@ -150,7 +150,8 @@ Future<IntentLoopResult> runIntentLoop({
     }
     if (outcome.isEmpty) {
       trace(
-        outcome.fromLocal ? 'AI 不可用，本地规则也没认出可画的东西' : 'AI 没给出可落笔的动作',
+        emptyOutcomeDetail(outcome) ??
+            (outcome.fromLocal ? 'AI 不可用，本地规则也没认出可画的东西' : 'AI 没给出可落笔的动作'),
         6,
       );
       return IntentLoopResult(steps, 'empty');
@@ -195,4 +196,18 @@ Future<IntentLoopResult> runIntentLoop({
 String _clip(String s, int max) {
   final t = s.replaceAll(RegExp(r'\s+'), ' ').trim();
   return t.length > max ? '${t.substring(0, max)}…' : t;
+}
+
+/// 空结果（execution.isEmpty）时给用户看的那句话：
+/// 若模型给了告警（动作都被本地跳过，如 SVG 无法绘制/字形缺失）或 note 说明
+/// （例如「智能完善」认为无需改动），显示真正原因，不要只吞成一句
+/// 「AI 没给出可落笔的动作」。返回 null = 没有更多信息，由调用方用默认文案。
+String? emptyOutcomeDetail(IntentOutcome outcome) {
+  final w = outcome.warnings.where((s) => s.trim().isNotEmpty).toList();
+  if (w.isNotEmpty) {
+    return 'AI 没给出可落笔的动作：${_clip(w.take(3).join('；'), 120)}';
+  }
+  final n = outcome.note.trim();
+  if (n.isNotEmpty && n != '（模型未说明操作）') return 'AI：${_clip(n, 120)}';
+  return null;
 }

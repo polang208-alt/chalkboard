@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:http/http.dart' as http;
 
 import 'ai_config.dart';
+import 'ai_dialect.dart';
 import 'board_capture.dart';
 import 'board_observation.dart' show BoardSnapshot;
 import 'chalk_palette.dart';
@@ -54,6 +55,9 @@ class IntentRequest {
   /// 多步循环：之前各步的结果摘要（第一轮为 null）。
   final String? stepFeedback;
 
+  /// 覆盖本次请求的 max_tokens（截断重试时加大输出预算用；null = 用默认）。
+  final int? maxTokensOverride;
+
   const IntentRequest({
     required this.userText,
     required this.categories,
@@ -70,9 +74,11 @@ class IntentRequest {
     this.history = const [],
     this.projectSummary,
     this.stepFeedback,
+    this.maxTokensOverride,
   });
 
-  IntentRequest copyWith({bool? repair, ThinkingMode? thinkingOverride}) =>
+  IntentRequest copyWith(
+          {bool? repair, ThinkingMode? thinkingOverride, int? maxTokensOverride}) =>
       IntentRequest(
         userText: userText,
         categories: categories,
@@ -89,6 +95,7 @@ class IntentRequest {
         history: history,
         projectSummary: projectSummary,
         stepFeedback: stepFeedback,
+        maxTokensOverride: maxTokensOverride ?? this.maxTokensOverride,
       );
 }
 
@@ -161,38 +168,32 @@ class HttpIntentTransport implements IntentTransport {
     if (_cancelled) throw const IntentCancelled();
     final client = _client = clientFactory();
     try {
-      // 端点能力不一：依次退让（每次只在 400/415/422/501 时继续）：
-      // 1) json + 思考字段  2) 去掉 response_format  3) 再去掉思考字段
       final mode = request.thinkingOverride ?? config.thinking;
-      final variants = <(bool json, ThinkingMode thinking)>[
-        (true, mode),
-        (false, mode),
-        (false, ThinkingMode.auto),
-      ];
-      (bool, ThinkingMode)? last;
+      // 端点能力不一：从「学到的方言」开始（没学过则从最完整的 json_schema
+      // 试起），每次只在 400/415/422/501（字段不被接受）时沿降级链退一档，
+      // 成功后把实际能用的组合写进缓存，下次不再反复试错。
+      final cached = AiDialectCache.get(config.endpoint, config.model);
+      final base = cached ?? const AiDialect(json: JsonResponseMode.schema);
+      final variants = dialectFallbacks(base);
+      AiHttpException? lastErr;
       try {
-        try {
-          AiHttpException? lastErr;
-          for (final v in variants) {
-            if (last == v) continue;
-            last = v;
-            if (_cancelled) throw const IntentCancelled();
-            try {
-              return await _attempt(client, request,
-                  jsonMode: v.$1, thinking: v.$2);
-            } on AiHttpException catch (e) {
-              final bad = e.status == 400 ||
-                  e.status == 415 ||
-                  e.status == 422 ||
-                  e.status == 501;
-              if (!bad) rethrow;
-              lastErr = e;
-            }
+        for (final d in variants) {
+          if (_cancelled) throw const IntentCancelled();
+          try {
+            return await _attempt(client, request, dialect: d, thinking: mode);
+          } on AiHttpException catch (e) {
+            final bad = e.status == 400 ||
+                e.status == 415 ||
+                e.status == 422 ||
+                e.status == 501;
+            if (!bad) rethrow;
+            lastErr = e;
           }
-          throw lastErr ?? const AiHttpException(-1, '端点拒绝了所有请求变体');
-        } on AiHttpException {
-          rethrow;
         }
+        // 所有变体都被 4xx 拒绝：清掉学到的方言，下次从头探测
+        // （端点/代理可能换了实现；缓存也可能已过时）。
+        AiDialectCache.remove(config.endpoint, config.model);
+        throw lastErr ?? const AiHttpException(-1, '端点拒绝了所有请求变体');
       } on TimeoutException {
         if (_cancelled) throw const IntentCancelled();
         throw const AiHttpException(-1, '请求超时（模型或网络无响应）');
@@ -209,7 +210,7 @@ class HttpIntentTransport implements IntentTransport {
   Future<IntentPlan> _attempt(
     http.Client client,
     IntentRequest request, {
-    required bool jsonMode,
+    required AiDialect dialect,
     required ThinkingMode thinking,
   }) async {
     final res = await client
@@ -217,7 +218,7 @@ class HttpIntentTransport implements IntentTransport {
           Uri.parse(normalizeChatUrl(config.endpoint)),
           headers: _headers,
           body: jsonEncode(buildIntentBody(config, request,
-              jsonMode: jsonMode, thinking: thinking)),
+              thinking: thinking, dialect: dialect)),
         )
         .timeout(timeout);
     if (_cancelled) throw const IntentCancelled();
@@ -235,8 +236,17 @@ class HttpIntentTransport implements IntentTransport {
       throw AiHttpException(
           res.statusCode, '响应不是有效的 chat/completions JSON：${e.message}');
     }
+    // 端点在协议层接受了这套方言（HTTP 200 且响应体可读）：记住它。
+    // 即使模型内容格式之后还要重述，请求字段本身已经验证可用。
+    AiDialectCache.put(config.endpoint, config.model, dialect);
     if (text.reasoningOnly) {
-      throw IntentOutputError(IntentOutputKind.reasoningOnly);
+      throw IntentOutputError(IntentOutputKind.reasoningOnly,
+          text.truncated ? 'finish_reason=length：思考耗尽输出预算，正文为空' : null);
+    }
+    // 有正文但 finish_reason=length：JSON 很可能被截断，直接归为 truncated
+    // （比走 parse 后的泛化 badJson 更可诊断：重试会加大预算而不是原样重述）。
+    if (text.truncated) {
+      throw IntentOutputError(IntentOutputKind.truncated);
     }
     return parseIntentPlan(text.content, request.image,
         palette: request.palette);
@@ -251,15 +261,44 @@ class HttpIntentTransport implements IntentTransport {
   }
 }
 
+/// 宽松的意图计划 JSON Schema：只约束顶层必需字段与类型；actions 内部
+/// 保持开放（模型给的字段形状多样，由本地解析器归一化，不强加枚举）。
+const Map<String, dynamic> intentPlanJsonSchema = <String, dynamic>{
+  'type': 'object',
+  'properties': <String, dynamic>{
+    'goal': <String, dynamic>{'type': 'string'},
+    'understanding': <String, dynamic>{'type': 'string'},
+    'note': <String, dynamic>{'type': 'string'},
+    'readback': <String, dynamic>{'type': 'string'},
+    'question': <String, dynamic>{'type': 'string'},
+    'targets': <String, dynamic>{
+      'type': 'array',
+      'items': <String, dynamic>{'type': 'object'},
+    },
+    'actions': <String, dynamic>{
+      'type': 'array',
+      'items': <String, dynamic>{'type': 'object'},
+    },
+    'warnings': <String, dynamic>{
+      'type': 'array',
+      'items': <String, dynamic>{'type': 'string'},
+    },
+  },
+  'required': <String>['goal', 'actions'],
+  'additionalProperties': true,
+};
+
 /// 组装意图请求体（纯函数，便于单测）。
 ///
-/// [jsonMode] = true 时带 `response_format: json_object`——没有它模型很容易
-/// 回散文而不是 JSON。端点不支持时由调用方去掉后重试一次。
+/// [jsonMode] = false 强制不带 response_format；true 时按 [dialect].json 决定
+/// json_schema / json_object / 不带。[dialect] 是端点上「学到的方言」：
+/// 控制 response_format、temperature、思考字段、max_tokens 字段名。
 Map<String, dynamic> buildIntentBody(
   AiConfig config,
   IntentRequest request, {
   bool jsonMode = true,
   ThinkingMode? thinking,
+  AiDialect dialect = const AiDialect(),
 }) {
   final img = request.image;
   final userText = StringBuffer()
@@ -311,13 +350,14 @@ Map<String, dynamic> buildIntentBody(
         ]
       : userText.toString();
   final mode = thinking ?? request.thinkingOverride ?? config.thinking;
-  return <String, dynamic>{
+  // 推理型模型的思维链也计入输出预算（DeepSeek V4.1 Flash 的 max_tokens 同时
+  // 控制回答+思维链，默认 128K；Gemini 3.8 Flash 的 thinking token 按输出计费）：
+  // 3072 会让思考把预算吃光、正文为空 → 被判成「只有推理」。默认给足，
+  // 截断重试时通过 maxTokensOverride 再加大。
+  final maxTokens =
+      request.maxTokensOverride ?? (mode == ThinkingMode.off ? 4096 : 8192);
+  final body = <String, dynamic>{
     'model': config.model,
-    // 推理型模型会把 token 全吃在推理上：留足预算，否则正文为空。
-    'max_tokens': mode == ThinkingMode.on ? 4096 : 3072,
-    'temperature': request.repair ? 0.0 : 0.2,
-    if (jsonMode) 'response_format': <String, String>{'type': 'json_object'},
-    ...thinkingRequestFields(mode),
     'messages': <Map<String, dynamic>>[
       {
         'role': 'system',
@@ -336,4 +376,31 @@ Map<String, dynamic> buildIntentBody(
       {'role': 'user', 'content': userContent},
     ],
   };
+  // 输出预算字段名按方言：max_tokens（经典）→ max_completion_tokens（新推理模型）
+  // → 不带（用端点默认）。
+  if (dialect.maxTokens == MaxTokensField.maxTokens) {
+    body['max_tokens'] = maxTokens;
+  } else if (dialect.maxTokens == MaxTokensField.maxCompletionTokens) {
+    body['max_completion_tokens'] = maxTokens;
+  }
+  if (dialect.temperature) {
+    body['temperature'] = request.repair ? 0.0 : 0.2;
+  }
+  final json = jsonMode ? dialect.json : JsonResponseMode.none;
+  if (json == JsonResponseMode.schema) {
+    body['response_format'] = <String, dynamic>{
+      'type': 'json_schema',
+      'json_schema': <String, dynamic>{
+        'name': 'intent_plan',
+        'strict': false,
+        'schema': intentPlanJsonSchema,
+      },
+    };
+  } else if (json == JsonResponseMode.object) {
+    body['response_format'] = <String, String>{'type': 'json_object'};
+  }
+  if (dialect.thinkingFields) {
+    body.addAll(thinkingRequestFields(mode));
+  }
+  return body;
 }

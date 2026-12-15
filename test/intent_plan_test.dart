@@ -113,6 +113,29 @@ void main() {
       expect(() => parse('{"goal":"draw_object"}'), throwsFormatException);
     });
 
+    test('done / unclear / enhance 省略 actions：容错为空数组', () {
+      expect(parse('{"goal":"done"}').actions, isEmpty);
+      expect(parse('{"goal":"unclear","question":"哪一道？"}').actions, isEmpty);
+      expect(parse('{"goal":"enhance","note":"已经很完整"}').actions, isEmpty);
+    });
+
+    test('goal / 动作类型别名：draw_svg、write_text、带 svg 的 draw', () {
+      final g = parse('{"goal":"draw_svg","actions":['
+          '{"type":"draw_svg","svg":"M 0 0 L 10 10","rect":[0,0,40,40]}]}');
+      expect(g.goal, IntentGoal.drawObject);
+      expect(g.actions.single.kind, IntentKind.drawSvg);
+
+      final w = parse('{"goal":"write_text","actions":['
+          '{"type":"write_text","text":"你好","rect":[0,0,80,40]}]}');
+      expect(w.goal, IntentGoal.writeText);
+      expect(w.actions.single.kind, IntentKind.write);
+
+      final d = parse('{"goal":"draw_object","actions":['
+          '{"type":"draw","svg":"M 0 0 L 20 20","rect":[0,0,40,40]}]}');
+      expect(d.actions.single.kind, IntentKind.drawSvg,
+          reason: '模型把类型写成 draw 但带了 svg 路径 → 按 draw_svg 处理');
+    });
+
     test('格式失败分型：没 JSON / JSON 坏 / goal 不认识', () {
       expect(
           () => parse('不好意思我不太明白'),

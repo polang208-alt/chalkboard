@@ -2107,7 +2107,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           : null,
       contentBounds: doc.contentBounds,
     );
-    IntentRequest req({bool repair = false, ThinkingMode? thinking}) =>
+    IntentRequest req(
+            {bool repair = false, ThinkingMode? thinking, int? maxTokens}) =>
         IntentRequest(
           userText: text,
           categories: router.catalog,
@@ -2123,6 +2124,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           history: _intentHistory.turns,
           projectSummary: projectObs.summary,
           stepFeedback: stepFeedback,
+          maxTokensOverride: maxTokens,
         );
     try {
       IntentPlan plan;
@@ -2132,27 +2134,36 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         rethrow;
       } on FormatException catch (first) {
         debugPrint('[intent] 首次输出不合格式：$first');
-        final reasoningOnly = first is IntentOutputError &&
-            first.kind == IntentOutputKind.reasoningOnly;
+        final kind = first is IntentOutputError ? first.kind : null;
+        final reasoningOnly = kind == IntentOutputKind.reasoningOnly;
+        final truncated = kind == IntentOutputKind.truncated;
         if (reasoningOnly && cfg.thinking != ThinkingMode.off) {
-          // 推理型模型把 token 花在推理上：先关掉思考重试一次（同一端点）。
+          // 推理型模型把 token 花在推理上：先关掉思考重试一次（同一端点），
+          // 并把输出预算加大——思考与正文共用 max_tokens，重试也可能被截断。
           _setTrace('模型只给了推理，正在关闭思考重试…', holdSeconds: 30);
           try {
-            plan = await transport.planFor(req(thinking: ThinkingMode.off));
+            plan = await transport.planFor(
+                req(thinking: ThinkingMode.off, maxTokens: 16384));
           } on FormatException catch (second) {
             debugPrint('[intent] 关闭思考后仍不合格式：$second');
-            throw IntentRejected(_formatFailureText(second));
+            throw IntentRejected(_formatFailureText(second, thinkingOff: true));
           }
         } else {
-          // 其它格式问题 → 要求重述一次（同一端点，不是换服务）。
-          _setTrace('AI 没按格式回答，正在要求重述…', holdSeconds: 30);
+          // 被截断 / 已关思考仍只有推理 / 其它格式问题 → 加大输出预算重述一次
+          // （同一端点，不是换服务）。
+          final moreRoom = truncated || reasoningOnly;
+          _setTrace(
+              moreRoom ? 'AI 输出被截断，正在加大预算重试…' : 'AI 没按格式回答，正在要求重述…',
+              holdSeconds: 30);
           try {
-            plan = await transport.planFor(req(repair: true));
+            plan = await transport.planFor(
+                req(repair: true, maxTokens: moreRoom ? 16384 : 8192));
           } on FormatException catch (second) {
             debugPrint('[intent] 重述仍不合格式：$second');
             // 两次都不行 → 拒绝，**不落本地**：本地规则只会画物体，
             // 用它顶替「续写」等于画了用户没要求的东西。
-            throw IntentRejected(_formatFailureText(second));
+            throw IntentRejected(
+                _formatFailureText(second, thinkingOff: reasoningOnly));
           }
         }
       } catch (e) {
@@ -2274,12 +2285,15 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     );
   }
 
-  /// 把格式失败翻译成一句可操作的话（区分「只有推理」「没 JSON」「JSON 坏」）。
-  String _formatFailureText(Object e) {
+  /// 把格式失败翻译成一句可操作的话（区分「只有推理」「被截断」「没 JSON」「JSON 坏」）。
+  String _formatFailureText(Object e, {bool thinkingOff = false}) {
     if (e is IntentOutputError) {
       return switch (e.kind) {
-        IntentOutputKind.reasoningOnly => '模型只返回了推理过程、没有正文——在设置里把「思考」设为「关闭」，'
-            '或换个非推理模型（有的端点会忽略该开关）',
+        IntentOutputKind.reasoningOnly => thinkingOff
+            ? '模型只返回了推理过程、没有正文（已请求关闭思考但端点可能不支持）——请换一个非推理模型'
+            : '模型只返回了推理过程、没有正文——在设置里把「思考」设为「关闭」，'
+                '或换个非推理模型（有的端点会忽略该开关）',
+        IntentOutputKind.truncated => '模型输出被截断（输出预算被思考用尽）',
         IntentOutputKind.noJson => '模型没有输出 JSON',
         IntentOutputKind.badJson => '模型输出的 JSON 不合法',
         IntentOutputKind.badGoal => '模型没给出可识别的 goal',

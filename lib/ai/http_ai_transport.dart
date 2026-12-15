@@ -91,11 +91,18 @@ class AssistantText {
   /// 推理字段（reasoning / reasoning_content）。
   final String reasoning;
 
-  const AssistantText(this.content, this.reasoning);
+  /// choices[0].finish_reason（'length' = 输出预算用尽，正文被截断）。
+  final String? finishReason;
+
+  const AssistantText(this.content, this.reasoning, {this.finishReason});
 
   /// content 为空、只有推理内容——JSON 契约必然不满足，需要明确报出来。
   bool get reasoningOnly =>
       content.trim().isEmpty && reasoning.trim().isNotEmpty;
+
+  /// 输出被长度上限截断：推理与正文共用 max_tokens 的模型（DeepSeek V4.1 /
+  /// Gemini 3.8 Flash）预算被思考用尽时正文为空或 JSON 不完整。
+  bool get truncated => finishReason == 'length';
 }
 
 /// 从 chat/completions 响应提取 assistant 正文与推理文本。
@@ -115,8 +122,9 @@ AssistantText extractAssistantText(http.Response res) {
   if (first is! Map) {
     throw const FormatException('响应 choices[0] 不是 JSON 对象');
   }
+  final finishReason = first['finish_reason']?.toString();
   final msg = first['message'];
-  if (msg is! Map) return const AssistantText('', '');
+  if (msg is! Map) return AssistantText('', '', finishReason: finishReason);
   final content = msg['content'];
   if (content is List) {
     return AssistantText(
@@ -125,12 +133,14 @@ AssistantText extractAssistantText(http.Response res) {
           if (p is Map && p['text'] != null) p['text'].toString()
       ].join(),
       _reasoningOf(msg),
+      finishReason: finishReason,
     );
   }
   if (content != null && content.toString().trim().isNotEmpty) {
-    return AssistantText(content.toString(), _reasoningOf(msg));
+    return AssistantText(content.toString(), _reasoningOf(msg),
+        finishReason: finishReason);
   }
-  return AssistantText('', _reasoningOf(msg));
+  return AssistantText('', _reasoningOf(msg), finishReason: finishReason);
 }
 
 String _reasoningOf(Map msg) {

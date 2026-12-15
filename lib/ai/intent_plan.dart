@@ -117,7 +117,7 @@ enum IntentGoal {
   static IntentGoal? parse(String raw) {
     final t = raw.toLowerCase().trim().replaceAll('_', '').replaceAll('-', '');
     return switch (t) {
-      'drawobject' || 'draw' || '画物体' || '画' => IntentGoal.drawObject,
+      'drawobject' || 'draw' || 'drawsvg' || '画物体' || '画' => IntentGoal.drawObject,
       'writetext' || 'write' || '写文字' || '写' => IntentGoal.writeText,
       'continuework' || 'continue' || '续写' => IntentGoal.continueWork,
       'answer' || '解答' || '回答' => IntentGoal.answer,
@@ -398,6 +398,10 @@ enum IntentOutputKind {
 
   /// goal 缺失/不认识。
   badGoal,
+
+  /// 输出被长度上限截断（finish_reason = length：思考/正文共用 max_tokens，
+  /// 预算被思考用尽时正文会是空串或不完整的 JSON）。
+  truncated,
 }
 
 class IntentOutputError extends FormatException {
@@ -452,7 +456,17 @@ IntentPlan parseIntentPlan(String raw, CapturedBoard? img,
   final readbackRaw = (decoded['readback'] ?? '').toString().trim();
   final questionRaw = (decoded['question'] ?? '').toString().trim();
   final rawActions = decoded['actions'];
-  if (rawActions is! List) {
+  final List rawActionList;
+  if (rawActions is List) {
+    rawActionList = rawActions;
+  } else if (rawActions == null &&
+      (goal == IntentGoal.done ||
+          goal == IntentGoal.unclear ||
+          goal == IntentGoal.enhance)) {
+    // 模型常把「空数组」直接省略：这三个目标本来就允许 0 动作，
+    // 容错为空列表（否则整份计划被当成 badJson，白白要求重述）。
+    rawActionList = const [];
+  } else {
     throw IntentOutputError(
         IntentOutputKind.badJson, '缺少 actions 数组：${_excerpt(block)}');
   }
@@ -489,7 +503,7 @@ IntentPlan parseIntentPlan(String raw, CapturedBoard? img,
   }
 
   final actions = <IntentAction>[];
-  for (final e in rawActions) {
+  for (final e in rawActionList) {
     if (actions.length >= kMaxIntentActions) {
       warnings.add('动作超过 $kMaxIntentActions 条，多余的已忽略');
       break;
@@ -518,9 +532,13 @@ IntentPlan parseIntentPlan(String raw, CapturedBoard? img,
 IntentAction? _parseIntentAction(
     Map e, ui.Rect? bounds, List<String> warnings, ChalkPalette palette) {
   final typeRaw = (e['type'] ?? '').toString().toLowerCase().trim();
+  final svgRaw = e['svg'] ?? e['path'] ?? e['d'];
+  final hasSvg = svgRaw is String && svgRaw.trim().isNotEmpty;
   final kind = switch (typeRaw) {
-    'write' || 'text' || '写' => IntentKind.write,
-    'draw' || 'doodle' || 'object' || '画' => IntentKind.draw,
+    'write' || 'text' || '写' || 'write_text' => IntentKind.write,
+    // 模型有时把画图动作的类型写成 draw / draw_object，但带了 svg 路径 → 按 draw_svg 处理
+    'draw' || 'doodle' || 'object' || '画' || 'draw_object' || 'drawobject' =>
+      hasSvg ? IntentKind.drawSvg : IntentKind.draw,
     'draw_svg' || 'drawsvg' || 'svg' || 'sketch' || 'svg_draw' => IntentKind.drawSvg,
     'move' || 'group' => IntentKind.move,
     'box' || 'rect' || '框' => IntentKind.box,
@@ -854,9 +872,11 @@ String intentSystemPrompt({
       'unclear（读不清板面｜actions 必须为空，用 question 反问）、'
       'enhance（智能完善｜全部动作可用，必须 readback）、'
       'done（完成｜actions 必须为空，多步任务收工）。\n'
+      'goal 的取值必须是上面列出的英文名之一（画东西写 draw_object，不要写成动作名 draw_svg / draw）。\n'
       '动作：write{text,rect}、draw_svg{svg,rect,label}、move{from,to}、box{around,label}、'
       'underline{around}、arrow{from,to}、divide{at}、switch_board{index}、add_board、'
       'focus_region{rect}、fit_board；rect=[x,y,宽,高]；每个动作都可以加一个 color 字段。\n'
+      'actions 字段始终是数组（没有动作也要写 "actions":[]）；warnings 写 []。\n'
       'switch_board 的 index 从 0 开始（第 1 块是 0，第 2 块是 1）；'
       'focus_region/fit_board 只在无限画布有效（板组会忽略）；'
       '视图动作在同一轮里先执行，再落笔——可以先 switch_board 再 write/draw_svg。\n'
@@ -865,7 +885,7 @@ String intentSystemPrompt({
       '不写或写了色板之外的颜色就用默认色。同一份内容的不同部分可以用不同颜色'
       '（例如标题用黄、过程用白、答案用绿、强调框用红）。\n'
       '画任何东西（物体、场景、图形）都用 draw_svg：svg 是标准 SVG path 的 d 字符串，'
-      '只用 M/L/H/V/C/Q/Z 命令（不要用 A/a 弧命令），坐标 0~100 即可；'
+      '可用 M/L/H/V/C/Q/T/S/A/Z 命令（A/a 弧线已支持），坐标 0~100 即可；'
       'rect=[x,y,宽,高] 是目标区域；已停用的 draw（Quick Draw）不要输出。\n'
       '常见物体名（供理解用户要画什么；draw_svg 不限于这些）：$catalog\n'
       '写数学式用 \$...\$，只支持 \\frac{}{}、^{}、_{}、\\sqrt{}、\\sqrt[n]{} 与 '

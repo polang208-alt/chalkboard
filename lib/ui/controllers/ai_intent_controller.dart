@@ -93,7 +93,8 @@ class AiIntentController {
     }
     if (outcome.isEmpty) {
       trace(
-        outcome.fromLocal ? 'AI 不可用，本地规则也没认出可画的东西' : 'AI 没给出可落笔的动作',
+        emptyOutcomeDetail(outcome) ??
+            (outcome.fromLocal ? 'AI 不可用，本地规则也没认出可画的东西' : 'AI 没给出可落笔的动作'),
         6,
       );
       return;
