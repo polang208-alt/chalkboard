@@ -18,7 +18,7 @@ import 'http_ai_transport.dart'
 /// （[allowedKinds]）、AI 不可用时本地能不能兜底（[hasLocalFallback]）。
 enum IntentGoal {
   /// 画一个/多个物体（Quick Draw 真实笔顺）。
-  drawObject('画物体', allowed: {IntentKind.draw}),
+  drawObject('画物体', allowed: {IntentKind.draw, IntentKind.drawSvg}),
 
   /// 写一段文字。
   writeText('写文字', allowed: {IntentKind.write}),
@@ -73,16 +73,32 @@ enum IntentGoal {
       allowed: {
         IntentKind.write,
         IntentKind.draw,
+        IntentKind.drawSvg,
         IntentKind.move,
         IntentKind.box,
         IntentKind.underline,
         IntentKind.arrow,
         IntentKind.divide,
+        IntentKind.switchBoard,
+        IntentKind.addBoard,
+        IntentKind.focusRegion,
+        IntentKind.fitBoard,
       },
       needsReadback: true),
 
+  /// 切换/调整视图：切板、加板、聚焦、适配画面。
+  navigate('视图导航', allowed: {
+    IntentKind.switchBoard,
+    IntentKind.addBoard,
+    IntentKind.focusRegion,
+    IntentKind.fitBoard,
+  }),
+
   /// 没看懂/信息不足：不落笔，反问一句。
-  unclear('没看懂', allowed: const {});
+  unclear('没看懂', allowed: const {}),
+
+  /// 完成：多步任务收工，actions 必须为空。
+  done('完成', allowed: const {});
 
   final String label;
   final Set<IntentKind> allowed;
@@ -110,6 +126,8 @@ enum IntentGoal {
       'correct' || '纠错' || '改错' => IntentGoal.correct,
       'unclear' || '没看懂' || 'clarify' => IntentGoal.unclear,
       'enhance' || '智能完善' || '完善' => IntentGoal.enhance,
+      'navigate' || '导航' || '视图' || '视图导航' => IntentGoal.navigate,
+      'done' || '完成' || 'finished' || '结束' => IntentGoal.done,
       _ => null,
     };
   }
@@ -127,8 +145,11 @@ enum IntentKind {
   /// 在指定区域写一段文字（本地走 TextStrokes 字形）。
   write,
 
-  /// 在指定区域画一个物体（本地走 Quick Draw 真实笔顺）。
+  /// 在指定区域画一个物体（本地走 Quick Draw 真实笔顺；仅离线兜底用）。
   draw,
+
+  /// 在指定区域画一个物体/图形：模型出 SVG path，本地采样成粉笔笔画。
+  drawSvg,
 
   /// 板面整理/美化沿用既有变换语义。
   move,
@@ -136,6 +157,18 @@ enum IntentKind {
   underline,
   arrow,
   divide,
+
+  /// 切换当前板（0-based，见 [IntentAction.board]）。
+  switchBoard,
+
+  /// 新增一块空板并切过去。
+  addBoard,
+
+  /// 无限画布：把区域聚焦到视野（板组 no-op）。
+  focusRegion,
+
+  /// 无限画布：适配当前内容到视野（板组 no-op）。
+  fitBoard,
 }
 
 class IntentAction {
@@ -164,12 +197,20 @@ class IntentAction {
   /// 模型写的色名（状态条展示用）；null = 没给或色板外。
   final String? colorName;
 
+  /// draw_svg：标准 SVG path 的 `d` 字符串（M/L/H/V/C/Q/Z 等命令）。
+  final String? svg;
+
+  /// switch_board：目标板下标（0-based）。
+  final int? board;
+
   const IntentAction({
     required this.kind,
     this.rect,
     this.to,
     this.text,
     this.category,
+    this.svg,
+    this.board,
     this.label,
     this.arrowFrom,
     this.arrowTo,
@@ -183,11 +224,16 @@ class IntentAction {
     final base = switch (kind) {
       IntentKind.write => '写：${_clip(text ?? '')}',
       IntentKind.draw => '画：${_clip(category ?? '')}',
+      IntentKind.drawSvg => '画：${_clip(label ?? '图形')}',
       IntentKind.move => '移动一块内容${label == null ? '' : '（$label）'}',
       IntentKind.box => '加框${label == null ? '' : '（$label）'}',
       IntentKind.underline => '加下划线',
       IntentKind.arrow => '画箭头',
       IntentKind.divide => '加分隔线',
+      IntentKind.switchBoard => '切到第 ${(board ?? 0) + 1} 块',
+      IntentKind.addBoard => '新增一块黑板',
+      IntentKind.focusRegion => '聚焦一块区域',
+      IntentKind.fitBoard => '适配画面',
     };
     final n = colorName;
     return n == null ? base : '$base · $n';
@@ -258,6 +304,12 @@ class IntentPlan {
 /// 2. 需要读板的目标必须带 readback（没读清就不许编）；
 /// 3. unclear 不许带动作（该反问而不是乱画）。
 String? validateIntentPlan(IntentPlan plan, {bool boardEmpty = false}) {
+  if (plan.goal == IntentGoal.done) {
+    if (plan.actions.isNotEmpty) {
+      return '模型说完成了，却仍给了动作';
+    }
+    return null;
+  }
   if (plan.goal == IntentGoal.unclear) {
     if (plan.actions.isNotEmpty) {
       return '模型说没看懂，却仍给了动作';
@@ -340,6 +392,9 @@ const int kMaxIntentActions = 8;
 
 /// 单个 write 动作的字符上限（超出截断并告警，不静默丢）。
 const int kMaxWriteChars = 60;
+
+/// 单个 draw_svg 动作的路径长度上限（超出截断并告警）。
+const int kMaxSvgChars = 8192;
 
 /// 解析模型输出为 [IntentPlan]。
 ///
@@ -445,11 +500,18 @@ IntentAction? _parseIntentAction(
   final kind = switch (typeRaw) {
     'write' || 'text' || '写' => IntentKind.write,
     'draw' || 'doodle' || 'object' || '画' => IntentKind.draw,
+    'draw_svg' || 'drawsvg' || 'svg' || 'sketch' || 'svg_draw' => IntentKind.drawSvg,
     'move' || 'group' => IntentKind.move,
     'box' || 'rect' || '框' => IntentKind.box,
     'underline' || 'line' => IntentKind.underline,
     'arrow' => IntentKind.arrow,
     'divide' || 'separator' || 'divider' => IntentKind.divide,
+    'switch_board' || 'switchboard' || 'goto_board' || '切板' =>
+      IntentKind.switchBoard,
+    'add_board' || 'addboard' || 'new_board' => IntentKind.addBoard,
+    'focus_region' || 'focusregion' || 'focus' || 'zoom_to' =>
+      IntentKind.focusRegion,
+    'fit_board' || 'fitboard' || 'fit' => IntentKind.fitBoard,
     _ => null,
   };
   if (kind == null) {
@@ -497,6 +559,28 @@ IntentAction? _parseIntentAction(
       }
       return IntentAction(kind: kind, rect: rect, text: text, label: label, color: color, colorName: colorName);
 
+    case IntentKind.drawSvg:
+      var svg = (e['svg'] ?? e['path'] ?? e['d'] ?? '').toString().trim();
+      if (svg.isEmpty) {
+        warnings.add('画图动作缺少 svg 路径，已跳过');
+        return null;
+      }
+      if (svg.length > kMaxSvgChars) {
+        svg = svg.substring(0, kMaxSvgChars);
+        warnings.add('SVG 路径超过 $kMaxSvgChars 字符，已截断');
+      }
+      if (rect == null || rect.width < 8 || rect.height < 8) {
+        warnings.add('画图动作缺少有效区域，已跳过');
+        return null;
+      }
+      return IntentAction(
+          kind: kind,
+          rect: rect,
+          svg: svg,
+          label: label,
+          color: color,
+          colorName: colorName);
+
     case IntentKind.draw:
       final cat = (e['category'] ?? e['object'] ?? '').toString().trim();
       if (cat.isEmpty) {
@@ -534,6 +618,27 @@ IntentAction? _parseIntentAction(
     case IntentKind.divide:
       if (at == null) return null;
       return IntentAction(kind: kind, at: at, label: label, color: color, colorName: colorName);
+
+    case IntentKind.switchBoard:
+      final b = e['index'] ?? e['board'];
+      if (b is! num) {
+        warnings.add('切换黑板缺少 index，已跳过');
+        return null;
+      }
+      return IntentAction(kind: kind, board: b.toInt(), label: label);
+
+    case IntentKind.addBoard:
+      return IntentAction(kind: kind, label: label);
+
+    case IntentKind.focusRegion:
+      if (rect == null || rect.width < 8 || rect.height < 8) {
+        warnings.add('聚焦动作缺少有效区域，已跳过');
+        return null;
+      }
+      return IntentAction(kind: kind, rect: rect, label: label);
+
+    case IntentKind.fitBoard:
+      return IntentAction(kind: kind, label: label);
   }
 }
 
@@ -548,6 +653,8 @@ IntentAction _mapToWorld(IntentAction a, CapturedBoard img) {
     to: point(a.to),
     text: a.text,
     category: a.category,
+    svg: a.svg,
+    board: a.board,
     label: a.label,
     color: a.color,
     colorName: a.colorName,
@@ -632,7 +739,8 @@ String intentSystemPrompt({
       ? '{"goal":"enhance","readback":"关键词：猫、房子","targets":[],'
           '"understanding":"板上是零散关键词，补充成一组有联系的内容",'
           '"actions":[{"type":"write","text":"猫住在房子里","rect":[40,60,320,90],"color":"黄"},'
-          '{"type":"draw","category":"cat","rect":[60,180,180,180],"color":"白"}],'
+          '{"type":"draw_svg","svg":"M 10 90 L 50 10 L 90 90 Z",'
+          '"rect":[60,180,180,180],"label":"山","color":"白"}],'
           '"note":"补了一句联系并画了只猫","warnings":[]}\n'
       : '{"goal":"continue_work","readback":"10^{22} + 3^4",'
           '"targets":[{"rect":[20,30,300,120]}],'
@@ -642,7 +750,7 @@ String intentSystemPrompt({
   return '$opening$coord$zoomNote$enhanceNote\n'
       '你要**接过画笔**帮用户完成这件事，但只输出【语义动作 JSON】——'
       '实际笔画与几何全部由应用在本地执行（文字用真实笔顺字形，物体用真实手绘笔顺）。\n'
-      'goal 只能是：draw_object（画物体｜只能 draw）、write_text（写文字｜只能 write）、'
+      'goal 只能是：draw_object（画物体｜draw_svg）、write_text（写文字｜只能 write）、'
       'continue_work（续写/补全｜write+装饰，必须 readback）、'
       'answer（解答板上问题｜write+装饰，必须 readback）、'
       'emphasize（强调｜box/underline/arrow）、'
@@ -650,7 +758,7 @@ String intentSystemPrompt({
       'correct（纠错｜write+装饰，必须 readback）、'
       'unclear（读不清板面｜actions 必须为空，用 question 反问）、'
       'enhance（智能完善｜全部动作可用，必须 readback）。\n'
-      '动作：write{text,rect}、draw{category,rect}、move{from,to}、box{around,label}、'
+      '动作：write{text,rect}、draw_svg{svg,rect,label}、move{from,to}、box{around,label}、'
       'underline{around}、arrow{from,to}、divide{at}；rect=[x,y,宽,高]；'
       '每个动作都可以加一个 color 字段。\n'
       '颜色：color 只能从这些粉笔色名里选：${palette.names.join('、')}'
@@ -669,6 +777,8 @@ String intentSystemPrompt({
       '看不清的字符写 ? 并在 question 里说明。\n'
       '画场景（多个物体）时：天空类靠上、地面类靠下，近处大、远处小，'
       '物体之间留出空隙；最多 6 个主要元素，不要把细节拆成十几个动作。\n'
+      '任务需要多步（换板、补画、聚焦…）时可以只给当前一步：应用执行后会把结果附在下一轮开头，'
+      '再让你决定下一步；全部完成时输出 {"goal":"done","actions":[]}。\n'
       '约束：绝不输出 strokes/points 笔画坐标；不要为了谨慎而反问——读不清才反问；'
       '摘要若列出「已擦除区域」，那是用户主动擦掉的内容，不要主动复原，'
       '除非用户明确要求重写；'

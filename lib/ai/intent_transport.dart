@@ -48,6 +48,12 @@ class IntentRequest {
   /// 最近几轮操作摘要（会话上下文，最多 3 轮）。
   final List<IntentTurn> history;
 
+  /// 项目级观察摘要（几块板、当前页、模式、相机/可见区域）。
+  final String? projectSummary;
+
+  /// 多步循环：之前各步的结果摘要（第一轮为 null）。
+  final String? stepFeedback;
+
   const IntentRequest({
     required this.userText,
     required this.categories,
@@ -62,6 +68,8 @@ class IntentRequest {
     this.emptyDirective,
     this.palette = ChalkPalette.builtin,
     this.history = const [],
+    this.projectSummary,
+    this.stepFeedback,
   });
 
   IntentRequest copyWith({bool? repair, ThinkingMode? thinkingOverride}) =>
@@ -79,6 +87,8 @@ class IntentRequest {
         emptyDirective: emptyDirective,
         palette: palette,
         history: history,
+        projectSummary: projectSummary,
+        stepFeedback: stepFeedback,
       );
 }
 
@@ -251,11 +261,22 @@ Map<String, dynamic> buildIntentBody(
             : '当前黑板截图见附图（已有内容请避开）。')
         : '本次没有截图。')
     ..writeln(request.structure ?? '板面结构：未提供');
+  if (request.stepFeedback != null &&
+      request.stepFeedback!.trim().isNotEmpty) {
+    userText.writeln('上一轮结果（供参考）：');
+    userText.writeln(request.stepFeedback!.trim());
+    userText.writeln(
+        '如果还有下一步，请给出下一步的语义动作 JSON；全部完成时输出 {"goal":"done","actions":[]}。');
+  }
   if (request.history.isNotEmpty) {
     userText.writeln('最近几轮操作（供参考：用户说「再改一下 / 大一点」时指的就是这些）：');
     for (var i = 0; i < request.history.length; i++) {
       userText.writeln('${i + 1}. ${request.history[i].promptLine}');
     }
+  }
+  if (request.projectSummary != null &&
+      request.projectSummary!.trim().isNotEmpty) {
+    userText.writeln(request.projectSummary!.trim());
   }
   if (request.board != null) {
     userText.writeln('板面快照：rev ${request.board!.revision}，'

@@ -14,6 +14,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../ai/ai_config.dart';
+import '../ai/ai_task.dart' show TransformPlan;
 import '../ai/board_capture.dart';
 import '../ai/board_annotations.dart';
 import '../ai/board_observation.dart';
@@ -28,6 +29,7 @@ import '../ai/intent_history.dart';
 import '../ai/intent_layout.dart';
 import '../ai/intent_plan.dart';
 import '../ai/intent_transport.dart';
+import '../ai/project_observation.dart';
 import '../document/board_document.dart';
 import '../engine/board_engine.dart';
 import '../engine/stroke.dart';
@@ -1887,9 +1889,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   /// 一步式意图流程：规划 → 避让 → 落笔 → 状态条说明。
   /// 全程在弹窗关闭后进行，用户不用在弹窗里等。
-  Future<void> _runIntent(String text) => _aiIntent.run(
+  Future<void> _runIntent(String text) => _aiIntent.runLoop(
         text,
-        plan: _planIntent,
+        plan: (step, feedback) => _planIntent(text, stepFeedback: feedback),
         commit: _commitIntent,
         trace: (m, s) => _setTrace(m, holdSeconds: s),
       );
@@ -1961,7 +1963,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   }
 
   /// 规划：AI 看整板截图给语义动作；失败**只**落本地规则，不换服务再试。
-  Future<IntentOutcome> _planIntent(String text, {bool enhance = false}) async {
+  Future<IntentOutcome> _planIntent(String text,
+      {bool enhance = false, String? stepFeedback}) async {
     // 同一句话每次执行都换一批涂鸦样本与姿态（不再固定成一张）；
     // 单次请求内 planner 与 executor 共用这个种子，场景本身仍然自洽。
     final sceneSeed =
@@ -2032,6 +2035,27 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final palette = ChalkPalette.fromChalks([
       for (final p in _presets) (chalkColorWord(p.color), p.color),
     ]);
+    final projectObs = ProjectObservation(
+      mode: _mode == StudioMode.infinite ? 'infinite' : 'paged',
+      boardCount: _engines.length,
+      currentBoard: _page.clamp(0, _engines.length - 1),
+      boards: [
+        for (var i = 0; i < _engines.length; i++)
+          BoardBrief(
+            index: i,
+            strokes: _engines[i].doc.strokes.where((s) => !s.style.eraser).length,
+            hasAi: _engines[i].doc.strokes.any((s) => s.author == StrokeAuthor.ai),
+            preview: i == _page ? _ocrPreview(obs.snapshot) : null,
+          ),
+      ],
+      board: obs,
+      zoom: _mode == StudioMode.infinite ? _infinite.scale : 1.0,
+      visibleWorld: _mode == StudioMode.infinite &&
+              _infinite.viewport != ui.Size.zero
+          ? _infinite.camera.visibleWorld(_infinite.viewport)
+          : null,
+      contentBounds: doc.contentBounds,
+    );
     IntentRequest req({bool repair = false, ThinkingMode? thinking}) =>
         IntentRequest(
           userText: text,
@@ -2046,6 +2070,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           emptyDirective: emptyDirective,
           palette: palette,
           history: _intentHistory.turns,
+          projectSummary: projectObs.summary,
+          stepFeedback: stepFeedback,
         );
     try {
       IntentPlan plan;
@@ -2107,6 +2133,28 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
       // readback 与本地 OCR 交叉验证：不一致只提示、不阻断（OCR 也可能错）。
       plan = _checkReadback(plan, obs.snapshot);
+
+      if (plan.goal == IntentGoal.done) {
+        // 多步循环收工：不落笔。
+        return IntentOutcome(
+          goal: plan.goal,
+          understanding: plan.understanding,
+          note: plan.note,
+          summary: const [],
+          warnings: plan.warnings,
+          execution: IntentExecution(
+            strokes: const [],
+            transform: TransformPlan(
+                understanding: plan.understanding,
+                actions: const [],
+                note: plan.note),
+            warnings: const [],
+            summary: const [],
+          ),
+          readback: plan.readback,
+          userText: text,
+        );
+      }
 
       if (plan.goal == IntentGoal.unclear) {
         return IntentOutcome(
@@ -2304,6 +2352,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       library: lib,
       seed: seed,
       recentSamples: _doodleRecent,
+      allowQuickDraw: true,
     );
     return IntentOutcome(
       goal: IntentGoal.drawObject,
@@ -2384,7 +2433,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final desired = <ui.Rect>[];
     for (var i = 0; i < plan.actions.length; i++) {
       final a = plan.actions[i];
-      if ((a.kind == IntentKind.write || a.kind == IntentKind.draw) &&
+      if ((a.kind == IntentKind.write ||
+              a.kind == IntentKind.draw ||
+              a.kind == IntentKind.drawSvg) &&
           a.rect != null) {
         idx.add(i);
         desired.add(a.rect!);
@@ -2404,8 +2455,10 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         rect: res.rects[k],
         text: a.text,
         category: a.category,
+        svg: a.svg,
         label: a.label,
         color: a.color, // 避让只挪位置，模型挑的颜色要保留
+        colorName: a.colorName,
       );
     }
     final warnings = [...plan.warnings];
@@ -2419,31 +2472,37 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   Future<int> _commitIntent(IntentOutcome outcome) async {
     if (_aiIntent.writing) return 0;
     _aiIntent.writing = true;
-    final doc = _activeDoc;
     final exec = outcome.execution;
+    // 视图/板组动作先执行（切板/聚焦），再在最终板上落笔。
+    final navWarnings = _applyNavigation(exec.navigation);
+    final doc = _activeDoc;
     final boardBefore = doc.contentBounds;
+    final navNote = navWarnings.isEmpty
+        ? ''
+        : '\n${navWarnings.map((w) => '! $w').join('\n')}';
     doc.beginBatch(); // 移动与落笔并入同一个撤销单元（工具坞撤销一次撤掉整轮）
     try {
       final moved = BoardTransform.applyMoves(doc, exec.transform);
       final decorations = BoardTransform.decorationsFor(doc, exec.transform,
           boardBounds: boardBefore);
       final specs = [...exec.strokes, ...decorations];
-      if (specs.isEmpty && !moved) return 0;
+      if (specs.isEmpty && !moved && exec.navigation.isEmpty) return 0;
       // 记下这一轮（用户话 + 目标 + 做了什么），供下一轮请求当上下文。
       _intentHistory.add(IntentTurn(
         userText: outcome.userText,
         goal: outcome.goal,
         understanding: outcome.understanding,
         summary: outcome.summary,
-        warnings: outcome.warnings,
+        warnings: [...outcome.warnings, ...navWarnings],
         fromLocal: outcome.fromLocal,
       ));
-      final added = await _writeIntentStrokes(specs);
+      final added =
+          specs.isEmpty ? const <Stroke>[] : await _writeIntentStrokes(specs);
       // 停笔也要有明确收尾：已写的那部分仍是一次可撤销的编辑。
       _setTrace(
         _aiIntent.cancelRequested
             ? '已停笔：写入 ${added.length} 笔（可撤销）'
-            : outcome.statusText,
+            : '${outcome.statusText}$navNote',
         holdSeconds: 8,
       );
       HapticFeedback.selectionClick();
@@ -2455,6 +2514,70 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       // 否则工具坞的「AI 忙」会停在这一轮不消失。
       if (mounted) setState(() {});
     }
+  }
+
+  /// 执行视图/板组动作（按声明顺序）：切板、加板、聚焦、适配画面。
+  /// 板组模式没有相机能力：focus_region / fit_board 忽略并告警。
+  List<String> _applyNavigation(List<IntentAction> nav) {
+    final warnings = <String>[];
+    for (final a in nav) {
+      switch (a.kind) {
+        case IntentKind.switchBoard:
+          final idx = a.board ?? 0;
+          if (idx < 0 || idx >= _engines.length) {
+            warnings.add('没有第 ${idx + 1} 块黑板，已忽略切换');
+          } else {
+            _setBoardNow(idx);
+          }
+        case IntentKind.addBoard:
+          _addBoard();
+          _setBoardNow(_engines.length - 1);
+        case IntentKind.focusRegion:
+          if (_mode != StudioMode.infinite) {
+            warnings.add('板组模式没有缩放视图，已忽略聚焦');
+          } else if (a.rect != null) {
+            _focusInfinite(a.rect!);
+          }
+        case IntentKind.fitBoard:
+          if (_mode != StudioMode.infinite) {
+            warnings.add('板组模式没有缩放视图，已忽略适配画面');
+          } else {
+            final b = _infinite.doc.contentBounds;
+            if (b != null && !b.isEmpty) _focusInfinite(b);
+          }
+        default:
+          break;
+      }
+    }
+    warnings.addAll(const []);
+    return warnings;
+  }
+
+  /// AI 切板：立即跳页（不等 240ms 动画），后续落笔马上落在新板上。
+  void _setBoardNow(int index) {
+    final t = index.clamp(0, _engines.length - 1).toInt();
+    if (_pages.hasClients) _pages.jumpToPage(t);
+    if (_page != t) {
+      _page = t;
+      _session?.onPageChanged(t);
+      if (mounted) setState(() {});
+    }
+  }
+
+  /// 无限画布：把世界矩形聚焦到视野（留 40pt 边距）。
+  void _focusInfinite(ui.Rect r) {
+    final vp = _infinite.viewport;
+    if (vp == ui.Size.zero || r.isEmpty) return;
+    _infinite.camera.fit(r, vp, padding: 40);
+  }
+
+  /// 当前板第一条 OCR/标注文本（给项目摘要当预览）。
+  String? _ocrPreview(BoardSnapshot s) {
+    for (final a in s.annotations.values) {
+      final t = a.text ?? a.latex;
+      if (t != null && t.trim().isNotEmpty) return t.trim();
+    }
+    return null;
   }
 
   /// 逐笔写入（可取消、不抢笔、带进度），返回实际提交的笔画。

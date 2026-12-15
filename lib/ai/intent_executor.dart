@@ -4,6 +4,7 @@ import '../draw/doodle_library.dart' show DoodleLibrary;
 import '../draw/doodle_player.dart' show DoodlePlayer;
 import '../draw/doodle_router.dart' show DoodleRouter, DoodleSeed;
 import '../trace/hanzi_strokes.dart';
+import '../trace/svg_sketch.dart';
 import '../trace/japanese_strokes.dart';
 import '../trace/text_strokes.dart' show TextStrokes;
 import 'ai_task.dart' show TransformAction, TransformKind, TransformPlan;
@@ -17,6 +18,10 @@ class IntentExecution {
 
   /// 移动与装饰（复用既有 BoardTransform 执行与撤销）。
   final TransformPlan transform;
+
+  /// 视图/板组动作（switch_board / add_board / focus_region / fit_board），
+  /// 按声明顺序执行；同一轮里先执行它们，再落笔。
+  final List<IntentAction> navigation;
 
   final List<String> warnings;
 
@@ -32,9 +37,11 @@ class IntentExecution {
     required this.warnings,
     required this.summary,
     this.skippedChars = const {},
+    this.navigation = const [],
   });
 
-  bool get isEmpty => strokes.isEmpty && transform.isEmpty;
+  bool get isEmpty =>
+      strokes.isEmpty && transform.isEmpty && navigation.isEmpty;
 }
 
 /// 一次意图规划的结果（AI 或本地兜底），供状态条展示与落笔。
@@ -108,12 +115,15 @@ class IntentExecutor {
     required int seed,
     ui.Color color = aiColor,
     Map<String, Set<int>>? recentSamples,
+    // Quick Draw 只保留给本地兜底（AI 主路径画图走 draw_svg）。
+    bool allowQuickDraw = false,
   }) async {
     final warnings = <String>[...plan.warnings];
     final summary = <String>[];
     final strokes = <AiStrokeSpec>[];
     final skipped = <String>{};
     final transformActions = <TransformAction>[];
+    final navigation = <IntentAction>[];
 
     final needHanzi = plan.actions.any((a) => a.kind == IntentKind.write);
     final hanziLoaded = needHanzi && await HanziStrokes.ensureLoaded();
@@ -150,7 +160,30 @@ class IntentExecutor {
           }
           summary.add(a.summary);
 
+        case IntentKind.drawSvg:
+          final rect = a.rect!;
+          final res = SvgSketch.toSpecs(
+            a.svg ?? '',
+            target: rect,
+            color: a.color ?? color,
+            strokeSize: SvgSketch.strokeSizeFor(rect.shortestSide),
+          );
+          if (res.isEmpty) {
+            warnings.add('「${_clip(a.label ?? '图形')}」的 SVG 路径无法绘制，已跳过');
+          } else {
+            strokes.addAll(res.strokes);
+            summary.add(a.summary);
+          }
+          for (final w in res.warnings) {
+            if (!warnings.contains(w)) warnings.add(w);
+          }
+
         case IntentKind.draw:
+          if (!allowQuickDraw) {
+            warnings.add(
+                'AI 不再用 Quick Draw 画图（${_clip(a.category ?? '')}），已跳过；请改用 draw_svg');
+            continue;
+          }
           final word = a.category!;
           final match = router.resolve(word);
           if (match == null || !library.has(match.name)) {
@@ -220,6 +253,13 @@ class IntentExecutor {
           transformActions.add(TransformAction(
               kind: TransformKind.divide, at: a.at, color: a.color));
           summary.add(a.summary);
+
+        case IntentKind.switchBoard ||
+              IntentKind.addBoard ||
+              IntentKind.focusRegion ||
+              IntentKind.fitBoard:
+          navigation.add(a);
+          summary.add(a.summary);
       }
     }
 
@@ -237,6 +277,7 @@ class IntentExecutor {
       warnings: warnings.take(6).toList(),
       summary: summary,
       skippedChars: skipped,
+      navigation: navigation,
     );
   }
 

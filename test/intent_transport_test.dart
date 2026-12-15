@@ -140,6 +140,18 @@ void main() {
     expect(user.contains('最近几轮操作'), isFalse);
   });
 
+  test('带项目摘要：prompt 包含板数与当前页', () {
+    final body = buildIntentBody(
+        cfg,
+        const IntentRequest(
+          userText: '切到第二块',
+          categories: [('cat', '猫')],
+          projectSummary: '项目视图：板组，共 5 块板，当前第 2 块。',
+        ));
+    final user = ((body['messages'] as List)[1] as Map)['content'].toString();
+    expect(user.contains('共 5 块板，当前第 2 块'), isTrue);
+  });
+
   test('放大重读请求：提示与 user 文本都说明是局部放大', () {
     final body = buildIntentBody(
         cfg,

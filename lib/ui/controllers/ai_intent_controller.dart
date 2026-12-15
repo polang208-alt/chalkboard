@@ -1,4 +1,5 @@
 import '../../ai/intent_executor.dart' show IntentOutcome;
+import '../../ai/intent_loop.dart';
 import '../../ai/intent_plan.dart';
 import '../../ai/intent_transport.dart'
     show HttpIntentTransport, IntentCancelled, IntentNeedsModel, IntentRejected;
@@ -90,6 +91,49 @@ class AiIntentController {
       return;
     }
     await commit(outcome);
+  }
+
+  /// 有界多步循环：每步「规划 → 落笔 → 回传」，最多 6 步 / 90 秒。
+  ///
+  /// 与单轮 [run] 的区别：模型可以一步一步来（换板、补画、聚焦…），
+  /// 每步结果附在下一轮开头；输出 goal=done 时收工。
+  Future<void> runLoop(
+    String text, {
+    required Future<IntentOutcome> Function(int step, String? feedback) plan,
+    required Future<int> Function(IntentOutcome) commit,
+    required void Function(String message, int holdSeconds) trace,
+    IntentLoopConfig config = const IntentLoopConfig(),
+  }) async {
+    if (busy) return;
+    cancelRequested = false;
+    planning = true;
+    final result = await runIntentLoop(
+      plan: (step, feedback) async {
+        planning = true;
+        writing = false;
+        try {
+          return await plan(step, feedback);
+        } finally {
+          planning = false;
+        }
+      },
+      commit: (outcome) async {
+        if (cancelRequested) return 0;
+        // writing 由 _commitIntent 自己置位（它靠 busy 防止并发落笔）；
+        // 这里不能提前设 true，否则 _commitIntent 会把自己挡在门外。
+        try {
+          return await commit(outcome);
+        } finally {
+          writing = false;
+        }
+      },
+      trace: trace,
+      isCancelled: () => cancelRequested,
+      config: config,
+    );
+    planning = false;
+    writing = false;
+    if (result.stopReason == 'cancelled') trace('已取消', 2);
   }
 
   void requestCancel() {

@@ -21,11 +21,13 @@ void main() {
         DoodleLibrary.fromBytes(await rootBundle.load(DoodleLibrary.assetPath));
   });
 
-  Future<IntentExecution> run(IntentPlan plan) => IntentExecutor.resolve(
+  Future<IntentExecution> run(IntentPlan plan, {bool allowQuickDraw = true}) =>
+      IntentExecutor.resolve(
         plan: plan,
         router: router,
         library: lib,
         seed: 7,
+        allowQuickDraw: allowQuickDraw,
       );
 
   test('draw：真实笔顺笔画，落在给定区域内，AI 青色', () async {
@@ -75,13 +77,15 @@ void main() {
         router: router,
         library: lib,
         seed: 7,
-        recentSamples: recent);
+        recentSamples: recent,
+        allowQuickDraw: true);
     final b = await IntentExecutor.resolve(
         plan: plan,
         router: router,
         library: lib,
         seed: 7,
-        recentSamples: recent);
+        recentSamples: recent,
+        allowQuickDraw: true);
 
     expect(a.strokes, isNotEmpty);
     expect(b.strokes, isNotEmpty);
