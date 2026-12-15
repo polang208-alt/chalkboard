@@ -55,6 +55,9 @@ class IntentOutcome {
   /// true = AI 不可用，已改用本地规则规划（界面必须明示，不能假装是 AI）。
   final bool fromLocal;
 
+  /// 用户这一轮说的话（长按「智能完善」时为空串）。
+  final String userText;
+
   const IntentOutcome({
     required this.goal,
     required this.understanding,
@@ -65,6 +68,7 @@ class IntentOutcome {
     this.readback,
     this.question,
     this.fromLocal = false,
+    this.userText = '',
   });
 
   bool get isEmpty => execution.isEmpty;

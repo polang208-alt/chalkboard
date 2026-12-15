@@ -10,6 +10,7 @@ import 'board_observation.dart' show BoardSnapshot;
 import 'chalk_palette.dart';
 import 'http_ai_transport.dart'
     show AiHttpException, extractAssistantText, normalizeChatUrl;
+import 'intent_history.dart';
 import 'intent_plan.dart';
 
 /// 意图请求：用户一句话 + 板面截图（AI 的眼睛）+ 可用类别清单。
@@ -44,6 +45,9 @@ class IntentRequest {
   /// 本次可选的粉笔色板（用户粉笔盒里与底色有足够对比度的粉笔）。
   final ChalkPalette palette;
 
+  /// 最近几轮操作摘要（会话上下文，最多 3 轮）。
+  final List<IntentTurn> history;
+
   const IntentRequest({
     required this.userText,
     required this.categories,
@@ -57,6 +61,7 @@ class IntentRequest {
     this.enhance = false,
     this.emptyDirective,
     this.palette = ChalkPalette.builtin,
+    this.history = const [],
   });
 
   IntentRequest copyWith({bool? repair, ThinkingMode? thinkingOverride}) =>
@@ -73,6 +78,7 @@ class IntentRequest {
         enhance: enhance,
         emptyDirective: emptyDirective,
         palette: palette,
+        history: history,
       );
 }
 
@@ -245,6 +251,12 @@ Map<String, dynamic> buildIntentBody(
             : '当前黑板截图见附图（已有内容请避开）。')
         : '本次没有截图。')
     ..writeln(request.structure ?? '板面结构：未提供');
+  if (request.history.isNotEmpty) {
+    userText.writeln('最近几轮操作（供参考：用户说「再改一下 / 大一点」时指的就是这些）：');
+    for (var i = 0; i < request.history.length; i++) {
+      userText.writeln('${i + 1}. ${request.history[i].promptLine}');
+    }
+  }
   if (request.board != null) {
     userText.writeln('板面快照：rev ${request.board!.revision}，'
         '${request.board!.regions.length} 个区域（id 见上方摘要）');

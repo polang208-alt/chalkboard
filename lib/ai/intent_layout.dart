@@ -9,7 +9,10 @@ import 'dart:ui' as ui;
 ///
 /// 规则：
 /// - 已有笔迹（**含 AI 自己上一轮的笔迹**）按包围盒占位，四周留 [margin]；
-/// - 依次为每个区域找空位：优先零重叠，同等条件下离原位置最近；
+/// - 多元素且元素之间互不重叠时，先尝试**整体平移**（保持动作间的相对位置，
+///   优先零重叠、其次位移最小）——模型给的布局关系比绝对坐标更可信；
+/// - 整体放不下或元素本身重叠时，回退逐个放置：大块优先，优先零重叠、
+///   同等条件离原位置最近；
 /// - 找不到就缩小（1.0 → 0.8 → 0.62）再找；
 /// - 实在放不下也不静默叠——返回 `overlapped` 标记，由调用方告警。
 /// - 全程确定性（无随机），同一输入必得同一结果。
@@ -36,16 +39,92 @@ class IntentLayout {
   }) {
     if (desired.isEmpty) return const LayoutResult([], []);
     final occ = <ui.Rect>[for (final r in occupied) r.inflate(margin)];
-    final placed = <ui.Rect>[];
-    final overlapped = <bool>[];
-    for (final want in desired) {
-      final best = _placeOne(want, area, occ, margin);
-      placed.add(best.rect);
-      overlapped.add(best.overlap > 0);
+    if (desired.length > 1) {
+      final group = _placeGroup(desired, area, occ);
+      if (group != null) return group;
+    }
+    final order = List<int>.generate(desired.length, (i) => i)
+      ..sort((a, b) {
+        final aa = desired[a].width * desired[a].height;
+        final bb = desired[b].width * desired[b].height;
+        final c = bb.compareTo(aa);
+        return c != 0 ? c : a.compareTo(b);
+      });
+    final placed = List<ui.Rect>.filled(desired.length, ui.Rect.zero);
+    final overlapped = List<bool>.filled(desired.length, false);
+    for (final i in order) {
+      final best = _placeOne(desired[i], area, occ, margin);
+      placed[i] = best.rect;
+      overlapped[i] = best.overlap > 0;
       // 后续元素也要避开刚放下的这个。
       occ.add(best.rect.inflate(math.max(margin, gap)));
     }
     return LayoutResult(placed, overlapped);
+  }
+
+  /// 整体平移：保持所有元素之间的相对位置，把整组挪到零重叠且位移最小的位置。
+  ///
+  /// 返回 null 表示整体放不下（或元素本身互相重叠），由调用方回退逐个放置。
+  static LayoutResult? _placeGroup(
+      List<ui.Rect> desired, ui.Rect area, List<ui.Rect> occ) {
+    if (_anyOverlap(desired)) return null;
+    var bounds = desired.first;
+    for (final r in desired.skip(1)) {
+      bounds = bounds.expandToInclude(r);
+    }
+    if (bounds.width > area.width + 0.01 ||
+        bounds.height > area.height + 0.01) {
+      return null;
+    }
+    final minDx = area.left - bounds.left;
+    final maxDx = area.right - bounds.width - bounds.left;
+    final minDy = area.top - bounds.top;
+    final maxDy = area.bottom - bounds.height - bounds.top;
+
+    double? bestDx, bestDy, bestDist;
+    void consider(double dx, double dy) {
+      final moved = [for (final r in desired) r.shift(ui.Offset(dx, dy))];
+      if (_overlapAll(moved, occ) > 1.0) return; // 只要零重叠
+      final dist = math.sqrt(dx * dx + dy * dy);
+      if (bestDx == null || dist < bestDist! - 0.5) {
+        bestDx = dx;
+        bestDy = dy;
+        bestDist = dist;
+      }
+    }
+
+    // 原位优先：本来就零重叠时不该挪走。
+    if (minDx <= 0 && maxDx >= 0 && minDy <= 0 && maxDy >= 0) consider(0, 0);
+    for (var iy = 0; iy < _steps; iy++) {
+      final dy = minDy + (maxDy - minDy) * (iy / (_steps - 1));
+      for (var ix = 0; ix < _steps; ix++) {
+        final dx = minDx + (maxDx - minDx) * (ix / (_steps - 1));
+        consider(dx, dy);
+      }
+    }
+    if (bestDx == null) return null;
+    final moved = [
+      for (final r in desired) r.shift(ui.Offset(bestDx!, bestDy!)),
+    ];
+    return LayoutResult(moved, List<bool>.filled(desired.length, false));
+  }
+
+  static bool _anyOverlap(List<ui.Rect> rects) {
+    for (var i = 0; i < rects.length; i++) {
+      for (var j = i + 1; j < rects.length; j++) {
+        final hit = rects[i].intersect(rects[j]);
+        if (hit.width > 0 && hit.height > 0) return true;
+      }
+    }
+    return false;
+  }
+
+  static double _overlapAll(List<ui.Rect> rects, List<ui.Rect> occ) {
+    var sum = 0.0;
+    for (final r in rects) {
+      sum += _overlapArea(r, occ);
+    }
+    return sum;
   }
 
   static _Best _placeOne(

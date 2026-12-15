@@ -18,11 +18,13 @@ import '../ai/board_capture.dart';
 import '../ai/board_annotations.dart';
 import '../ai/board_observation.dart';
 import '../ai/readback_guard.dart';
+import '../ai/readback_check.dart';
 import '../ai/region_ocr.dart';
 import '../perf/perf_trace.dart';
 import '../ai/board_transform.dart';
 import '../ai/chalk_palette.dart';
 import '../ai/intent_executor.dart';
+import '../ai/intent_history.dart';
 import '../ai/intent_layout.dart';
 import '../ai/intent_plan.dart';
 import '../ai/intent_transport.dart';
@@ -598,6 +600,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   /// 「让 AI 排场景」每次执行的种子序号：同一句连发几次也不会拿到同一张。
   int _intentSceneRoll = math.Random().nextInt(1 << 20);
 
+  /// 最近几轮 AI 操作（内存态，最多 3 轮；切换项目清空）。
+  final IntentHistory _intentHistory = IntentHistory();
+
   /// 「画一张」输入 sheet。关闭/换一张由 sheet 自己管理，这里只负责落笔。
   Future<void> _openDoodleSheet() async {
     _dismissFloating();
@@ -1096,6 +1101,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     // 只靠 revision 判断会跨项目串内容。
     _annotations.clear();
     _regionOcr.reset();
+    _intentHistory.clear();
     final keep = (pending != null && pending.hasInk) ? pending : null;
     for (final e in _engines) {
       e.dispose();
@@ -2039,6 +2045,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           enhance: enhance,
           emptyDirective: emptyDirective,
           palette: palette,
+          history: _intentHistory.turns,
         );
     try {
       IntentPlan plan;
@@ -2098,6 +2105,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       final reason = validateIntentPlan(plan, boardEmpty: boardEmpty);
       if (reason != null) throw IntentRejected('AI 给的计划不自洽：$reason');
 
+      // readback 与本地 OCR 交叉验证：不一致只提示、不阻断（OCR 也可能错）。
+      plan = _checkReadback(plan, obs.snapshot);
+
       if (plan.goal == IntentGoal.unclear) {
         return IntentOutcome(
           goal: plan.goal,
@@ -2114,6 +2124,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           ),
           readback: plan.readback,
           question: plan.question ?? '没太看懂，能说得具体一点吗？',
+          userText: text,
         );
       }
 
@@ -2135,10 +2146,31 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         execution: exec,
         readback: plan.readback,
         question: plan.question,
+        userText: text,
       );
     } finally {
       _aiIntent.transport = null;
     }
+  }
+
+  /// readback 与本地 OCR 交叉验证：只提示，不阻断（OCR 本身也可能错）。
+  IntentPlan _checkReadback(IntentPlan plan, BoardSnapshot snapshot) {
+    final targets = [
+      for (final t in plan.targets)
+        if (t.rect != null) t.rect!,
+    ];
+    final check = checkReadback(
+      readback: plan.readback,
+      snapshot: snapshot,
+      targets: targets,
+    );
+    final warning = check.warning;
+    if (warning == null) return plan;
+    debugPrint('[intent] readback 与 OCR 不一致'
+        '（覆盖 ${(check.coverage * 100).round()}%）：$warning');
+    return plan.copyWith(
+      warnings: [...plan.warnings, warning].take(6).toList(),
+    );
   }
 
   /// 把格式失败翻译成一句可操作的话（区分「只有推理」「没 JSON」「JSON 坏」）。
@@ -2206,6 +2238,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         enhance: enhance,
         emptyDirective: emptyDirective,
         palette: palette,
+        history: _intentHistory.turns,
       ));
       if (validateIntentPlan(refined, boardEmpty: boardEmpty) != null) {
         return plan;
@@ -2280,6 +2313,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       warnings: [...exec.warnings, 'AI 不可用：$reason'],
       execution: exec,
       fromLocal: true,
+      userText: text,
     );
   }
 
@@ -2395,6 +2429,15 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           boardBounds: boardBefore);
       final specs = [...exec.strokes, ...decorations];
       if (specs.isEmpty && !moved) return 0;
+      // 记下这一轮（用户话 + 目标 + 做了什么），供下一轮请求当上下文。
+      _intentHistory.add(IntentTurn(
+        userText: outcome.userText,
+        goal: outcome.goal,
+        understanding: outcome.understanding,
+        summary: outcome.summary,
+        warnings: outcome.warnings,
+        fromLocal: outcome.fromLocal,
+      ));
       final added = await _writeIntentStrokes(specs);
       // 停笔也要有明确收尾：已写的那部分仍是一次可撤销的编辑。
       _setTrace(

@@ -9,6 +9,7 @@ import 'package:chalkboard_mvp/ai/board_capture.dart';
 import 'package:chalkboard_mvp/ai/board_observation.dart' show BoardRegion, BoardSnapshot;
 import 'package:chalkboard_mvp/ai/chalk_palette.dart';
 import 'package:chalkboard_mvp/ai/http_ai_transport.dart' show AiHttpException;
+import 'package:chalkboard_mvp/ai/intent_history.dart';
 import 'package:chalkboard_mvp/ai/intent_plan.dart';
 import 'package:chalkboard_mvp/ai/intent_transport.dart';
 
@@ -110,6 +111,33 @@ void main() {
     })();
     expect(text.contains('板面快照：rev 7'), isTrue);
     expect(text.contains('1 个区域'), isTrue);
+  });
+
+  test('带会话历史：prompt 含最近几轮摘要', () {
+    final body = buildIntentBody(
+        cfg,
+        const IntentRequest(
+          userText: '再大一点',
+          categories: [('cat', '猫')],
+          history: [
+            IntentTurn(
+              userText: '画一只猫',
+              goal: IntentGoal.drawObject,
+              understanding: '画猫',
+              summary: ['画：猫'],
+            ),
+          ],
+        ));
+    final user = ((body['messages'] as List)[1] as Map)['content'].toString();
+    expect(user.contains('最近几轮操作'), isTrue);
+    expect(user.contains('「画一只猫」'), isTrue);
+    expect(user.contains('画：猫'), isTrue);
+  });
+
+  test('无会话历史：prompt 不出现历史段', () {
+    final body = buildIntentBody(cfg, req);
+    final user = ((body['messages'] as List)[1] as Map)['content'].toString();
+    expect(user.contains('最近几轮操作'), isFalse);
   });
 
   test('放大重读请求：提示与 user 文本都说明是局部放大', () {

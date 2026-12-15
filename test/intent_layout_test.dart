@@ -83,6 +83,37 @@ void main() {
     expect(got.bottom, lessThanOrEqualTo(area.bottom + 0.01));
   });
 
+  test('多元素：整体平移到空位，保持元素间的相对位置', () {
+    const occupied = [ui.Rect.fromLTWH(0, 0, 200, 600)]; // 左侧一整条被占
+    const a = ui.Rect.fromLTWH(40, 100, 60, 60);
+    const b = ui.Rect.fromLTWH(120, 260, 80, 80);
+    final r = IntentLayout.placeAll(
+        desired: const [a, b], area: area, occupied: occupied);
+    expect(r.hasOverlap, isFalse);
+    expect(hits(r.rects[0], occupied.first), isFalse);
+    expect(hits(r.rects[1], occupied.first), isFalse);
+    // 相对位移保持不变（整体平移，而不是各自被推到不同的空位）。
+    final before = b.center - a.center;
+    final after = r.rects[1].center - r.rects[0].center;
+    expect((after - before).distance, lessThan(0.01));
+    // 输入顺序不变。
+    expect(area.contains(r.rects[0].center), isTrue);
+    expect(area.contains(r.rects[1].center), isTrue);
+  });
+
+  test('多元素：整体放不下时回退逐个放置，仍互不重叠', () {
+    // 右侧被占一大块，两个元素整体放不进剩下的空位 → 回退逐个。
+    const occupied = [ui.Rect.fromLTWH(200, 0, 200, 600)];
+    const a = ui.Rect.fromLTWH(10, 10, 150, 150);
+    const b = ui.Rect.fromLTWH(30, 300, 150, 150);
+    final r = IntentLayout.placeAll(
+        desired: const [a, b], area: area, occupied: occupied);
+    expect(r.hasOverlap, isFalse);
+    expect(hits(r.rects[0], r.rects[1]), isFalse);
+    expect(hits(r.rects[0], occupied.first), isFalse);
+    expect(hits(r.rects[1], occupied.first), isFalse);
+  });
+
   test('确定性：同输入必得同结果', () {
     final a = IntentLayout.placeAll(
       desired: const [ui.Rect.fromLTWH(10, 10, 120, 120)],
