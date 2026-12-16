@@ -97,7 +97,7 @@ class IntentOutcome {
 /// 意图执行器：把模型给的语义动作分派到本地的四只「手」。
 ///
 /// - 写字 → [TextStrokes.write]（真实笔顺字形，中英日韩）
-/// - 画物体 → [DoodlePlayer]（Quick Draw 真实人类笔顺）
+/// - 画物体 → [DoodlePlayer]（仅本地 Quick Draw 兜底；AI 主路径是 draw_svg）
 /// - 加框/下划线/箭头/分隔线 → 既有 [TransformPlan] + BoardTransform
 /// - 移动已有内容 → 同上（本地几何，模型只给区域）
 ///
@@ -110,8 +110,9 @@ class IntentExecutor {
 
   static Future<IntentExecution> resolve({
     required IntentPlan plan,
-    required DoodleRouter router,
-    required DoodleLibrary library,
+    // 普通 AI 路径不加载涂鸦库；只有本地 Quick Draw 兜底才需要。
+    DoodleRouter? router,
+    DoodleLibrary? library,
     required int seed,
     ui.Color color = aiColor,
     Map<String, Set<int>>? recentSamples,
@@ -184,6 +185,10 @@ class IntentExecutor {
                 'AI 不再用 Quick Draw 画图（${_clip(a.category ?? '')}），已跳过；请改用 draw_svg');
             continue;
           }
+          if (router == null || library == null) {
+            warnings.add('本地涂鸦库未加载，已跳过「${_clip(a.category ?? '')}」');
+            continue;
+          }
           final word = a.category!;
           final match = router.resolve(word);
           if (match == null || !library.has(match.name)) {
@@ -236,9 +241,7 @@ class IntentExecutor {
 
         case IntentKind.underline:
           transformActions.add(TransformAction(
-              kind: TransformKind.underline,
-              around: a.rect,
-              color: a.color));
+              kind: TransformKind.underline, around: a.rect, color: a.color));
           summary.add(a.summary);
 
         case IntentKind.arrow:

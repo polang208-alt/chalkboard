@@ -4,10 +4,12 @@ import 'dart:ui' show Color, Rect;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:chalkboard_mvp/ai/ai_budget.dart';
 import 'package:chalkboard_mvp/ai/ai_config.dart';
 import 'package:chalkboard_mvp/ai/ai_dialect.dart';
 import 'package:chalkboard_mvp/ai/board_capture.dart';
-import 'package:chalkboard_mvp/ai/board_observation.dart' show BoardRegion, BoardSnapshot;
+import 'package:chalkboard_mvp/ai/board_observation.dart'
+    show BoardRegion, BoardSnapshot;
 import 'package:chalkboard_mvp/ai/chalk_palette.dart';
 import 'package:chalkboard_mvp/ai/http_ai_transport.dart' show AiHttpException;
 import 'package:chalkboard_mvp/ai/intent_history.dart';
@@ -42,8 +44,11 @@ void main() {
     categories: [('cat', '猫')],
   );
 
-  // 方言缓存是静态的：每个用例从「未探测」状态开始，避免相互影响。
-  setUp(AiDialectCache.resetForTest);
+  // 方言/预算缓存是静态的：每个用例从「未探测」状态开始，避免相互影响。
+  setUp(() {
+    AiDialectCache.resetForTest();
+    AiBudgetCache.resetForTest();
+  });
 
   test('成功：解析模型 JSON 为意图计划', () async {
     late Map<String, dynamic> body;
@@ -68,7 +73,34 @@ void main() {
     final msgs = body['messages'] as List;
     expect((msgs.first as Map)['role'], 'system');
     expect(
-        (msgs.first as Map)['content'].toString().contains('cat(猫)'), isTrue);
+        (msgs.first as Map)['content'].toString().contains('cat(猫)'), isFalse,
+        reason: 'AI 主路径用 draw_svg 自由作画，默认不再带 345 类目录');
+  });
+
+  test('只有显式 includeCatalog 才把类别目录放进 system prompt', () {
+    final plain = buildIntentBody(cfg, req);
+    final withCatalog = buildIntentBody(
+        cfg,
+        const IntentRequest(
+          userText: '画只猫',
+          categories: [('cat', '猫')],
+          includeCatalog: true,
+        ));
+    final plainSys =
+        ((plain['messages'] as List).first as Map)['content'] as String;
+    final catalogSys =
+        ((withCatalog['messages'] as List).first as Map)['content'] as String;
+    expect(plainSys.contains('cat(猫)'), isFalse);
+    expect(catalogSys.contains('cat(猫)'), isTrue);
+  });
+
+  test('system 不再重复用户原话（user message 里保留一份）', () {
+    final body = buildIntentBody(cfg, req);
+    final msgs = body['messages'] as List;
+    final sys = (msgs.first as Map)['content'] as String;
+    final user = (msgs[1] as Map)['content'] as String;
+    expect(sys.contains('画只猫'), isFalse);
+    expect(user.contains('画只猫'), isTrue);
   });
 
   test('带截图时 user content 含 image_url', () {
@@ -205,18 +237,18 @@ void main() {
     expect((b['reasoning'] as Map)['enabled'], false);
   });
 
-  test('输出预算：思考与正文共用 max_tokens，思考模式给足（截断重试可再加大）', () {
+  test('输出预算：默认 32K，思考与正文共用；不靠截断递增', () {
     const on = AiConfig(
         endpoint: 'e', apiKey: '', model: 'm', thinking: ThinkingMode.on);
-    expect(buildIntentBody(on, req)['max_tokens'], 8192);
+    expect(buildIntentBody(on, req)['max_tokens'], 32768);
     // auto（默认）也可能在思考：不能只给 3072
     expect(
         buildIntentBody(const AiConfig(endpoint: 'e', apiKey: '', model: 'm'),
             req)['max_tokens'],
-        8192);
+        32768);
     const off = AiConfig(
         endpoint: 'e', apiKey: '', model: 'm', thinking: ThinkingMode.off);
-    expect(buildIntentBody(off, req)['max_tokens'], 4096);
+    expect(buildIntentBody(off, req)['max_tokens'], 32768);
     expect(
         buildIntentBody(const AiConfig(endpoint: 'e', apiKey: '', model: 'm'),
             req.copyWith(maxTokensOverride: 16384))['max_tokens'],
@@ -255,15 +287,22 @@ void main() {
         dialect: const AiDialect(json: JsonResponseMode.schema));
     final rf = schema['response_format'] as Map;
     expect(rf['type'], 'json_schema');
+    expect((rf['json_schema'] as Map)['name'], 'intent_plan_v2');
     final js = (rf['json_schema'] as Map)['schema'] as Map;
-    expect(js['required'], containsAll(['goal', 'actions']));
+    expect(js['required'], containsAll(['version', 'goal', 'actions']));
+    expect((js['properties'] as Map)['version'], containsPair('const', 2));
+    expect(((js['properties'] as Map)['goal'] as Map)['enum'],
+        contains('draw_object'));
+    final actionItems =
+        ((js['properties'] as Map)['actions'] as Map)['items'] as Map;
+    expect((actionItems['oneOf'] as List).length, greaterThanOrEqualTo(8));
 
     final comp = buildIntentBody(base, req,
         dialect: const AiDialect(
             json: JsonResponseMode.none,
             maxTokens: MaxTokensField.maxCompletionTokens));
     expect(comp.containsKey('max_tokens'), isFalse);
-    expect(comp['max_completion_tokens'], 4096);
+    expect(comp['max_completion_tokens'], 32768);
 
     final stripped = buildIntentBody(base, req,
         dialect: const AiDialect(
@@ -280,7 +319,8 @@ void main() {
     expect(stripped.containsKey('max_completion_tokens'), isFalse);
   });
 
-  test('端点拒绝 response_format（400）→ 沿降级链 json_schema → json_object → 无', () async {
+  test('端点拒绝 response_format（400）→ 沿降级链 json_schema → json_object → 无',
+      () async {
     var calls = 0;
     final t = HttpIntentTransport(cfg,
         clientFactory: () => _FakeClient((r) async {
@@ -339,6 +379,59 @@ void main() {
     expect(sentTypes, ['json_schema', 'json_object', 'json_object']);
   });
 
+  test('端点 400 预算过大 → 自动降 16K 并缓存实际可用上限', () async {
+    final budgets = <int?>[];
+    final t = HttpIntentTransport(cfg,
+        clientFactory: () => _FakeClient((r) async {
+              final body =
+                  jsonDecode((r as http.Request).body) as Map<String, dynamic>;
+              final b = body['max_tokens'] ?? body['max_completion_tokens'];
+              budgets.add(b is num ? b.toInt() : null);
+              if (b is num && b >= 32768) {
+                return _json('max_tokens is too large', status: 400);
+              }
+              return _json(jsonEncode({
+                'choices': [
+                  {
+                    'message': {
+                      'content':
+                          '{"version":2,"goal":"draw_object","actions":[{"type":"draw","category":"cat","rect":[0,0,50,50]}]}'
+                    }
+                  }
+                ]
+              }));
+            }));
+    final plan = await t.planFor(req);
+    expect(plan.actions.single.kind, IntentKind.draw);
+    expect(budgets.first, 32768);
+    expect(budgets, contains(16384), reason: '32K 被拒后应自动试 16K');
+    expect(AiBudgetCache.get(cfg.endpoint, cfg.model), 16384);
+
+    budgets.clear();
+    await t.planFor(req);
+    expect(budgets.first, 16384, reason: '第二次直接使用缓存上限');
+    expect(budgets, isNot(contains(32768)));
+  });
+
+  test('非预算 400 不降档（避免 schema 错误多打请求）', () async {
+    AiDialectCache.put(
+        cfg.endpoint,
+        cfg.model,
+        const AiDialect(
+            json: JsonResponseMode.none,
+            thinkingFields: false,
+            temperature: false,
+            maxTokens: MaxTokensField.maxTokens));
+    var calls = 0;
+    final t = HttpIntentTransport(cfg,
+        clientFactory: () => _FakeClient((_) async {
+              calls++;
+              return _json('schema not supported', status: 400);
+            }));
+    await expectLater(t.planFor(req), throwsA(isA<AiHttpException>()));
+    expect(calls, 3, reason: 'max_tokens/最多字段三档，不因预算再翻倍');
+  });
+
   test('端点要求 max_completion_tokens：max_tokens 被 400 → 自动换字段并记住', () async {
     // 预置一个已探明其余维度的方言，专注验证预算字段降级一步。
     AiDialectCache.put(
@@ -359,8 +452,7 @@ void main() {
               if (body.containsKey('max_tokens')) {
                 return _json('max_tokens not supported', status: 400);
               }
-              sawCompletionTokens =
-                  body['max_completion_tokens'] == 8192;
+              sawCompletionTokens = body['max_completion_tokens'] == 32768;
               return _json(jsonEncode({
                 'choices': [
                   {
@@ -595,14 +687,64 @@ void main() {
   });
 
   test('请求的色板进入系统提示（AI 只能从用户粉笔里选色）', () {
-    final pal = ChalkPalette.fromChalks(
-        const [('浅蓝', Color(0xFFA7C6E9))]);
-    final body = buildIntentBody(
-        cfg,
-        IntentRequest(
-            userText: '画只猫', categories: const [], palette: pal));
+    final pal = ChalkPalette.fromChalks(const [('浅蓝', Color(0xFFA7C6E9))]);
+    final body = buildIntentBody(cfg,
+        IntentRequest(userText: '画只猫', categories: const [], palette: pal));
     final system = (body['messages'] as List)[0]['content'] as String;
     expect(system, contains('浅蓝'));
     expect(system, isNot(contains('深绿')));
+  });
+
+  test('compact 重试：提示词要求 ≤3 动作、短 SVG，预算仍 32K', () {
+    final body =
+        buildIntentBody(cfg, req.copyWith(repair: true, compact: true));
+    final sys = (body['messages'] as List)[0]['content'] as String;
+    expect(sys, contains('预算精简重试'));
+    expect(sys, contains('1–3 个动作'));
+    expect(sys, contains('1200 字符'));
+    expect(body['max_tokens'], 32768);
+  });
+
+  test('finish_reason 缺失但 completion_tokens 到顶 → truncated', () async {
+    final t = HttpIntentTransport(cfg,
+        clientFactory: () => _FakeClient((_) async {
+              return _json(jsonEncode({
+                'choices': [
+                  {
+                    'finish_reason': null,
+                    'message': {'content': '{"goal":"draw_object","actions":['}
+                  }
+                ],
+                'usage': {'completion_tokens': 32768}
+              }));
+            }));
+    await expectLater(
+        t.planFor(req),
+        throwsA(isA<IntentOutputError>()
+            .having((e) => e.kind, 'kind', IntentOutputKind.truncated)));
+  });
+
+  test('端点拒绝预算字段且输出截断 → budgetMissing', () async {
+    final t = HttpIntentTransport(cfg,
+        clientFactory: () => _FakeClient((r) async {
+              final body =
+                  jsonDecode((r as http.Request).body) as Map<String, dynamic>;
+              if (body.containsKey('max_tokens') ||
+                  body.containsKey('max_completion_tokens')) {
+                return _json('budget not supported', status: 400);
+              }
+              return _json(jsonEncode({
+                'choices': [
+                  {
+                    'finish_reason': 'length',
+                    'message': {'content': '{"goal":"draw_object","actions":['}
+                  }
+                ]
+              }));
+            }));
+    await expectLater(
+        t.planFor(req),
+        throwsA(isA<IntentOutputError>()
+            .having((e) => e.budgetMissing, 'budgetMissing', true)));
   });
 }

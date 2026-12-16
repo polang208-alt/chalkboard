@@ -17,7 +17,7 @@ import 'http_ai_transport.dart'
 /// 每个目标声明三件事：需要读板吗（[needsReadback]）、允许哪些动作
 /// （[allowedKinds]）、AI 不可用时本地能不能兜底（[hasLocalFallback]）。
 enum IntentGoal {
-  /// 画一个/多个物体（Quick Draw 真实笔顺）。
+  /// 画一个/多个物体：AI 主路径 draw_svg 自由作画；draw 仅本地兜底。
   drawObject('画物体', allowed: {IntentKind.draw, IntentKind.drawSvg}),
 
   /// 写一段文字。
@@ -104,6 +104,21 @@ enum IntentGoal {
   final Set<IntentKind> allowed;
   final bool needsReadback;
 
+  /// JSON 契约里的 canonical 名称（snake_case）；enum.name 是 camelCase。
+  String get apiName => switch (this) {
+        IntentGoal.drawObject => 'draw_object',
+        IntentGoal.writeText => 'write_text',
+        IntentGoal.continueWork => 'continue_work',
+        IntentGoal.answer => 'answer',
+        IntentGoal.emphasize => 'emphasize',
+        IntentGoal.reorganize => 'reorganize',
+        IntentGoal.correct => 'correct',
+        IntentGoal.enhance => 'enhance',
+        IntentGoal.navigate => 'navigate',
+        IntentGoal.unclear => 'unclear',
+        IntentGoal.done => 'done',
+      };
+
   /// AI 不可用时本地是否有兜底能力。只有「画物体」有——
   /// 其余目标**不许**用别的兜底糊弄，必须明说需要模型。
   bool get hasLocalFallback => this == IntentGoal.drawObject;
@@ -117,7 +132,12 @@ enum IntentGoal {
   static IntentGoal? parse(String raw) {
     final t = raw.toLowerCase().trim().replaceAll('_', '').replaceAll('-', '');
     return switch (t) {
-      'drawobject' || 'draw' || 'drawsvg' || '画物体' || '画' => IntentGoal.drawObject,
+      'drawobject' ||
+      'draw' ||
+      'drawsvg' ||
+      '画物体' ||
+      '画' =>
+        IntentGoal.drawObject,
       'writetext' || 'write' || '写文字' || '写' => IntentGoal.writeText,
       'continuework' || 'continue' || '续写' => IntentGoal.continueWork,
       'answer' || '解答' || '回答' => IntentGoal.answer,
@@ -247,6 +267,10 @@ class IntentAction {
 
 /// 一次意图计划的完整结果。
 class IntentPlan {
+  /// 计划格式版本。v2 起要求 `version` 字段 + 判别式 action；
+  /// v1（无 version）仍兼容解析，避免旧模型/旧缓存直接失效。
+  final int version;
+
   /// 目标分类（模型必须先给目标，再给动作）。
   final IntentGoal goal;
 
@@ -269,6 +293,7 @@ class IntentPlan {
   final List<IntentAction> actions;
 
   const IntentPlan({
+    this.version = kIntentPlanVersion,
     required this.goal,
     required this.understanding,
     required this.note,
@@ -286,6 +311,7 @@ class IntentPlan {
     List<String>? warnings,
   }) =>
       IntentPlan(
+        version: version,
         goal: goal,
         readback: readback,
         targets: targets,
@@ -406,8 +432,17 @@ enum IntentOutputKind {
 
 class IntentOutputError extends FormatException {
   final IntentOutputKind kind;
-  IntentOutputError(this.kind, [String? message]) : super(message ?? kind.name);
+
+  /// 端点没有接受任何输出预算字段（max_tokens / max_completion_tokens）。
+  /// 此时“加大预算”不可能生效，调用方应直接给出可操作提示。
+  final bool budgetMissing;
+
+  IntentOutputError(this.kind, [String? message, this.budgetMissing = false])
+      : super(message ?? kind.name);
 }
+
+/// 当前意图计划格式版本。v2：顶层 `version` + 判别式 action。
+const int kIntentPlanVersion = 2;
 
 /// 动作数量上限（防止模型刷一堆动作把板子糊掉）。
 const int kMaxIntentActions = 8;
@@ -443,6 +478,18 @@ IntentPlan parseIntentPlan(String raw, CapturedBoard? img,
   }
   if (decoded is! Map) {
     throw IntentOutputError(IntentOutputKind.badJson, _excerpt(block));
+  }
+
+  // v2 起带 version；旧输出没有该字段时按 v1 兼容，不因此整份重试。
+  final versionRaw = decoded['version'];
+  final version = versionRaw == null
+      ? 1
+      : (versionRaw is num
+          ? versionRaw.toInt()
+          : int.tryParse(versionRaw.toString()));
+  if (version == null || version < 1 || version > kIntentPlanVersion) {
+    throw IntentOutputError(IntentOutputKind.badJson,
+        '不支持的 IntentPlan 版本「$versionRaw」（当前 $kIntentPlanVersion）');
   }
 
   final goalRaw = (decoded['goal'] ?? '').toString();
@@ -518,6 +565,7 @@ IntentPlan parseIntentPlan(String raw, CapturedBoard? img,
   }
 
   return IntentPlan(
+    version: version,
     goal: goal,
     readback: readbackRaw.isEmpty ? null : readbackRaw,
     targets: targets,
@@ -537,18 +585,34 @@ IntentAction? _parseIntentAction(
   final kind = switch (typeRaw) {
     'write' || 'text' || '写' || 'write_text' => IntentKind.write,
     // 模型有时把画图动作的类型写成 draw / draw_object，但带了 svg 路径 → 按 draw_svg 处理
-    'draw' || 'doodle' || 'object' || '画' || 'draw_object' || 'drawobject' =>
+    'draw' ||
+    'doodle' ||
+    'object' ||
+    '画' ||
+    'draw_object' ||
+    'drawobject' =>
       hasSvg ? IntentKind.drawSvg : IntentKind.draw,
-    'draw_svg' || 'drawsvg' || 'svg' || 'sketch' || 'svg_draw' => IntentKind.drawSvg,
+    'draw_svg' ||
+    'drawsvg' ||
+    'svg' ||
+    'sketch' ||
+    'svg_draw' =>
+      IntentKind.drawSvg,
     'move' || 'group' => IntentKind.move,
     'box' || 'rect' || '框' => IntentKind.box,
     'underline' || 'line' => IntentKind.underline,
     'arrow' => IntentKind.arrow,
     'divide' || 'separator' || 'divider' => IntentKind.divide,
-    'switch_board' || 'switchboard' || 'goto_board' || '切板' =>
+    'switch_board' ||
+    'switchboard' ||
+    'goto_board' ||
+    '切板' =>
       IntentKind.switchBoard,
     'add_board' || 'addboard' || 'new_board' => IntentKind.addBoard,
-    'focus_region' || 'focusregion' || 'focus' || 'zoom_to' =>
+    'focus_region' ||
+    'focusregion' ||
+    'focus' ||
+    'zoom_to' =>
       IntentKind.focusRegion,
     'fit_board' || 'fitboard' || 'fit' => IntentKind.fitBoard,
     _ => null,
@@ -596,7 +660,13 @@ IntentAction? _parseIntentAction(
         warnings.add('写字动作缺少有效区域，已跳过');
         return null;
       }
-      return IntentAction(kind: kind, rect: rect, text: text, label: label, color: color, colorName: colorName);
+      return IntentAction(
+          kind: kind,
+          rect: rect,
+          text: text,
+          label: label,
+          color: color,
+          colorName: colorName);
 
     case IntentKind.drawSvg:
       var svg = (e['svg'] ?? e['path'] ?? e['d'] ?? '').toString().trim();
@@ -605,8 +675,8 @@ IntentAction? _parseIntentAction(
         return null;
       }
       if (svg.length > kMaxSvgChars) {
-        svg = svg.substring(0, kMaxSvgChars);
-        warnings.add('SVG 路径超过 $kMaxSvgChars 字符，已截断');
+        warnings.add('SVG 路径超过 $kMaxSvgChars 字符，已跳过该动作（不切半条路径）');
+        return null;
       }
       if (rect == null || rect.width < 8 || rect.height < 8) {
         warnings.add('画图动作缺少有效区域，已跳过');
@@ -630,14 +700,26 @@ IntentAction? _parseIntentAction(
         warnings.add('画图动作缺少有效区域，已跳过');
         return null;
       }
-      return IntentAction(kind: kind, rect: rect, category: cat, label: label, color: color, colorName: colorName);
+      return IntentAction(
+          kind: kind,
+          rect: rect,
+          category: cat,
+          label: label,
+          color: color,
+          colorName: colorName);
 
     case IntentKind.move:
       if (rect == null || to == null || rect.width < 4 || rect.height < 4) {
         warnings.add('移动动作缺少区域或目标位置（或区域太小），已跳过');
         return null;
       }
-      return IntentAction(kind: kind, rect: rect, to: to, label: label, color: color, colorName: colorName);
+      return IntentAction(
+          kind: kind,
+          rect: rect,
+          to: to,
+          label: label,
+          color: color,
+          colorName: colorName);
 
     case IntentKind.box:
     case IntentKind.underline:
@@ -645,7 +727,12 @@ IntentAction? _parseIntentAction(
         warnings.add('${kind == IntentKind.box ? '画框' : '下划线'}动作缺少有效区域，已跳过');
         return null;
       }
-      return IntentAction(kind: kind, rect: rect, label: label, color: color, colorName: colorName);
+      return IntentAction(
+          kind: kind,
+          rect: rect,
+          label: label,
+          color: color,
+          colorName: colorName);
 
     case IntentKind.arrow:
       if (arrowFrom == null || arrowTo == null) {
@@ -657,14 +744,20 @@ IntentAction? _parseIntentAction(
         }
       }
       return IntentAction(
-          kind: kind, arrowFrom: arrowFrom, arrowTo: arrowTo, label: label, color: color, colorName: colorName);
+          kind: kind,
+          arrowFrom: arrowFrom,
+          arrowTo: arrowTo,
+          label: label,
+          color: color,
+          colorName: colorName);
 
     case IntentKind.divide:
       if (at == null) {
         warnings.add('分隔线动作缺少位置（at），已跳过');
         return null;
       }
-      return IntentAction(kind: kind, at: at, label: label, color: color, colorName: colorName);
+      return IntentAction(
+          kind: kind, at: at, label: label, color: color, colorName: colorName);
 
     case IntentKind.switchBoard:
       final raw = e['index'] ?? e['board'];
@@ -791,8 +884,8 @@ String _excerpt(String s) {
 
 /// 系统提示：**先定目标，再给动作**。
 ///
-/// [categories] 是可用类别清单（英文类名 + 中文名），让模型知道能画什么；
-/// 清单之外的词允许输出但会被本地告警并跳过，所以提示里要求尽量用清单内的词。
+/// [categories] 是可选类别清单（英文类名 + 中文名）。普通 AI 路径不传，
+/// 因为 draw_svg 是自由作画；只有“能画什么/Quick Draw 兜底”才需要。
 ///
 /// [zoomRect] 非空时是「局部放大重读」：附图只包含该区域，模型要重新读并修订。
 String intentSystemPrompt({
@@ -805,6 +898,11 @@ String intentSystemPrompt({
   String? emptyDirective,
   bool hasOwnInk = false,
   ChalkPalette palette = ChalkPalette.builtin,
+  bool compact = false,
+
+  /// 普通请求把用户话放在 user message（避免 system/user 各一份）；
+  /// 直接调用本函数做提示词测试/特殊通道时保留。
+  bool includeUserText = true,
 }) {
   final coord = img != null
       ? '随附图片是用户当前黑板的${zoom ? '局部放大' : ''}截图，'
@@ -815,6 +913,8 @@ String intentSystemPrompt({
           'x${bounds?.left.round()}~${bounds?.right.round()} '
           'y${bounds?.top.round()}~${bounds?.bottom.round()}。';
   final catalog = categories.map((c) => '${c.$1}(${c.$2})').join('、');
+  final catalogNote =
+      categories.isEmpty ? '' : '常见物体名（仅供理解用户要画什么；draw_svg 不限于这些）：$catalog\n';
   final zoomNote = zoom
       ? '\n**这是局部放大重读**：附图只包含用户指的那一块，请重新仔细读一遍，'
           '然后给出修订后的完整 JSON（不要只说"看清楚了"）。\n'
@@ -822,8 +922,8 @@ String intentSystemPrompt({
   final opening = enhance
       ? '你是智能黑板上的 AI 执笔者。用户**长按了 AI 按钮、没有说话**，'
           '意思是「让黑板上的想法变得更完整、更清晰、更容易理解」。'
-      : '你是智能黑板上的 AI 执笔者。用户正在黑板上写写画画，现在对你说：'
-          '「$userText」。';
+      : '你是智能黑板上的 AI 执笔者。用户正在黑板上写写画画。'
+          '${includeUserText ? '用户对你说：「$userText」。' : ''}';
   final enhanceNote = enhance
       ? '\n**本次是「智能完善」**：goal 必须固定输出 "enhance"，不要输出别的 goal。'
           '你自己判断当前黑板最需要什么，并直接动手——'
@@ -844,20 +944,21 @@ String intentSystemPrompt({
           '板面为空时 readback 可以省略。\n'
       : '';
   final example = enhance
-      ? '{"goal":"enhance","readback":"关键词：猫、房子","targets":[],'
-          '"understanding":"板上是零散关键词，补充成一组有联系的内容",'
+      ? '{"version":2,"goal":"enhance","readback":"关键词：猫、房子",'
           '"actions":[{"type":"write","text":"猫住在房子里","rect":[40,60,320,90],"color":"黄"},'
           '{"type":"draw_svg","svg":"M 10 90 L 50 10 L 90 90 Z",'
-          '"rect":[60,180,180,180],"label":"山","color":"白"}],'
-          '"note":"补了一句联系并画了只猫","warnings":[]}\n'
-      : '{"goal":"continue_work","readback":"10^{22} + 3^4",'
-          '"targets":[{"rect":[20,30,300,120]}],'
-          '"understanding":"续写这道幂运算","actions":['
-          '{"type":"write","text":"= \$10^{22}+81\$","rect":[340,30,300,120]}],'
-          '"note":"写出下一步","warnings":[]}\n';
-  return '$opening$coord$zoomNote$enhanceNote\n'
+          '"rect":[60,180,180,180],"label":"山","color":"白"}]}\n'
+      : '{"version":2,"goal":"continue_work","readback":"10^{22} + 3^4",'
+          '"actions":[{"type":"write","text":"= \$10^{22}+81\$",'
+          '"rect":[340,30,300,120]}]}\n';
+  final compactNote = compact
+      ? '**本次是预算精简重试**：只输出 1–3 个动作；省略 understanding/note/targets/warnings；'
+          'draw_svg 只画轮廓，不要阴影/纹理/重复描边，单条 svg ≤1200 字符；不要解释。${String.fromCharCode(10)}'
+      : '';
+  return '$opening$coord$zoomNote$enhanceNote${String.fromCharCode(10)}$compactNote'
       '你要**接过画笔**帮用户完成这件事，但只输出【语义动作 JSON】——'
       '实际笔画与几何全部由应用在本地执行（文字用真实笔顺字形，物体用真实手绘笔顺）。\n'
+      '输出格式固定为 `{"version":2,"goal":"...","actions":[...]}`；version 必须是 2。\n'
       '**先判断用户要什么**：如果用户是在要求切换黑板、新建黑板、聚焦/放大某块区域、或适配画面'
       '（例如「切到第 2 块」「看下一块板」「新建一块板」「放大这一块」「把画面适配一下」），'
       'goal 必须是 navigate，只输出 switch_board / add_board / focus_region / fit_board，'
@@ -876,7 +977,8 @@ String intentSystemPrompt({
       '动作：write{text,rect}、draw_svg{svg,rect,label}、move{from,to}、box{around,label}、'
       'underline{around}、arrow{from,to}、divide{at}、switch_board{index}、add_board、'
       'focus_region{rect}、fit_board；rect=[x,y,宽,高]；每个动作都可以加一个 color 字段。\n'
-      'actions 字段始终是数组（没有动作也要写 "actions":[]）；warnings 写 []。\n'
+      'actions 字段始终是数组（没有动作也要写 "actions":[]）；'
+      'understanding/note/targets/warnings 都可省略，不要为了凑字段而写。\n'
       'switch_board 的 index 从 0 开始（第 1 块是 0，第 2 块是 1）；'
       'focus_region/fit_board 只在无限画布有效（板组会忽略）；'
       '视图动作在同一轮里先执行，再落笔——可以先 switch_board 再 write/draw_svg。\n'
@@ -887,7 +989,7 @@ String intentSystemPrompt({
       '画任何东西（物体、场景、图形）都用 draw_svg：svg 是标准 SVG path 的 d 字符串，'
       '可用 M/L/H/V/C/Q/T/S/A/Z 命令（A/a 弧线已支持），坐标 0~100 即可；'
       'rect=[x,y,宽,高] 是目标区域；已停用的 draw（Quick Draw）不要输出。\n'
-      '常见物体名（供理解用户要画什么；draw_svg 不限于这些）：$catalog\n'
+      '$catalogNote'
       '写数学式用 \$...\$，只支持 \\frac{}{}、^{}、_{}、\\sqrt{}、\\sqrt[n]{} 与 '
       '\\times \\div \\pm \\le \\ge \\ne \\approx \\pi \\sum \\int \\infty。\n'
       '列竖式用 \\vadd{123}{45}、\\vsub{123}{45}、\\vmul{123}{45}、'
@@ -905,12 +1007,11 @@ String intentSystemPrompt({
       '摘要若列出「已擦除区域」，那是用户主动擦掉的内容，不要主动复原，'
       '除非用户明确要求重写；'
       'actions ≤ $kMaxIntentActions 条，单段 write ≤ $kMaxWriteChars 字；'
-      '落笔区域避开已有内容、不超出截图范围；读不清才反问，否则选最可能的理解'
-      '并在 understanding 里写明假设直接画。\n'
+      '落笔区域避开已有内容、不超出截图范围；读不清才反问，'
+      '否则直接按最可能的理解画。\n'
       '示例（照这个形状输出）：\n'
       '$example'
-      '视图操作示例：{"goal":"navigate","understanding":"用户要切到第 2 块黑板",'
-      '"actions":[{"type":"switch_board","index":1}],'
-      '"note":"切到第 2 块黑板","warnings":[]}\n'
+      '视图操作示例：{"version":2,"goal":"navigate",'
+      '"actions":[{"type":"switch_board","index":1}]}\n'
       '现在只输出这个 JSON 对象本身：不要 markdown 围栏、不要解释、不要任何前后缀。';
 }

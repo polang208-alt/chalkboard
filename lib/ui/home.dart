@@ -9,7 +9,13 @@ import 'package:cupertino_ui/cupertino_ui.dart'
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart'
-    show kIsWeb, kDebugMode, defaultTargetPlatform, TargetPlatform, debugPrint, visibleForTesting;
+    show
+        kIsWeb,
+        kDebugMode,
+        defaultTargetPlatform,
+        TargetPlatform,
+        debugPrint,
+        visibleForTesting;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -483,8 +489,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         final a = args is Map ? args : const <String, Object?>{};
         switch (name) {
           case 'board.mode':
-            _switchMode(StudioMode.values.firstWhere((m) => m.name == a['mode'],
-                orElse: () => _mode));
+            _switchMode(StudioMode.values
+                .firstWhere((m) => m.name == a['mode'], orElse: () => _mode));
           case 'board.jump':
             _jumpBoard(a['index'] as int? ?? _page);
           case 'board.add':
@@ -837,16 +843,14 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   Future<void> _shareAction() async {
     final singleLabel = _mode == StudioMode.paged ? '分享这块板' : '分享画布内容';
     final hasMoreBoards = _mode == StudioMode.paged && _engines.length > 1;
-    final filledBoards =
-        _engines.where((e) => e.doc.strokes.isNotEmpty).length;
+    final filledBoards = _engines.where((e) => e.doc.strokes.isNotEmpty).length;
     await showChromeMenu(
       context,
       items: [
         ChromeMenuItem(title: singleLabel, onSelected: _exportSingle),
         ChromeMenuItem(
-          title: _mode == StudioMode.paged
-              ? '分享透明背景 PNG（当前板）'
-              : '分享透明背景 PNG（画布）',
+          title:
+              _mode == StudioMode.paged ? '分享透明背景 PNG（当前板）' : '分享透明背景 PNG（画布）',
           onSelected: _exportTransparent,
         ),
         if (hasMoreBoards)
@@ -1132,8 +1136,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       e.dispose();
     }
     _engines.clear();
-    final n = math.max(
-        1, math.max(rec.boards.length, keep?.boards.length ?? 0));
+    final n =
+        math.max(1, math.max(rec.boards.length, keep?.boards.length ?? 0));
     for (var i = 0; i < n; i++) {
       final base =
           i < rec.boards.length ? rec.boards[i].strokes : const <Stroke>[];
@@ -1146,8 +1150,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
             ? keep.boardRevisions[i]
             : 0,
       );
-      final doc = BoardDocument()..restoreStrokes([...base, ...extra],
-          revision: rev);
+      final doc = BoardDocument()
+        ..restoreStrokes([...base, ...extra], revision: rev);
       _engines.add(BoardEngine(id: i, document: doc));
     }
     final inf = rec.infinite;
@@ -1405,7 +1409,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
               placed = true;
               if (!apply) return null;
               unawaited(_applyTraceResult(r)
-                  .catchError((Object e) => _setTrace('写入失败：$e', holdSeconds: 8))
+                  .catchError(
+                      (Object e) => _setTrace('写入失败：$e', holdSeconds: 8))
                   .whenComplete(() {
                 _tracing = false;
               }));
@@ -2021,8 +2026,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     if (cfg == null || !cfg.isUsable) {
       throw const IntentNeedsModel('AI');
     }
-    final router = await DoodleRouter.load();
-    final lib = await DoodleLibrary.load();
     final doc = _activeDoc;
 
     // 空白板 = 没有任何可见笔迹。AI 上一轮自己画的也算内容：
@@ -2094,24 +2097,30 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         for (var i = 0; i < _engines.length; i++)
           BoardBrief(
             index: i,
-            strokes: _engines[i].doc.strokes.where((s) => !s.style.eraser).length,
-            hasAi: _engines[i].doc.strokes.any((s) => s.author == StrokeAuthor.ai),
+            strokes:
+                _engines[i].doc.strokes.where((s) => !s.style.eraser).length,
+            hasAi:
+                _engines[i].doc.strokes.any((s) => s.author == StrokeAuthor.ai),
             preview: i == _page ? _ocrPreview(obs.snapshot) : null,
           ),
       ],
       board: obs,
       zoom: _mode == StudioMode.infinite ? _infinite.scale : 1.0,
-      visibleWorld: _mode == StudioMode.infinite &&
-              _infinite.viewport != ui.Size.zero
-          ? _infinite.camera.visibleWorld(_infinite.viewport)
-          : null,
+      visibleWorld:
+          _mode == StudioMode.infinite && _infinite.viewport != ui.Size.zero
+              ? _infinite.camera.visibleWorld(_infinite.viewport)
+              : null,
       contentBounds: doc.contentBounds,
     );
     IntentRequest req(
-            {bool repair = false, ThinkingMode? thinking, int? maxTokens}) =>
+            {bool repair = false,
+            ThinkingMode? thinking,
+            int? maxTokens,
+            bool compact = false}) =>
         IntentRequest(
           userText: text,
-          categories: router.catalog,
+          // AI 主路径 draw_svg 自由作画，不再需要 345 类目录。
+          categories: const [],
           image: obs.image,
           bounds: area,
           structure: obs.summary,
@@ -2125,6 +2134,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           projectSummary: projectObs.summary,
           stepFeedback: stepFeedback,
           maxTokensOverride: maxTokens,
+          compact: compact,
         );
     try {
       IntentPlan plan;
@@ -2137,27 +2147,31 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         final kind = first is IntentOutputError ? first.kind : null;
         final reasoningOnly = kind == IntentOutputKind.reasoningOnly;
         final truncated = kind == IntentOutputKind.truncated;
+        final budgetMissing = first is IntentOutputError && first.budgetMissing;
+        if (budgetMissing) {
+          // 端点没接受任何预算字段：再重试也不会“加大预算”，直接给出可操作提示。
+          throw const IntentRejected(
+              '端点没有接受输出预算字段（max_tokens / max_completion_tokens）；'
+              '请在设置里换一个支持输出预算的端点或模型');
+        }
         if (reasoningOnly && cfg.thinking != ThinkingMode.off) {
-          // 推理型模型把 token 花在推理上：先关掉思考重试一次（同一端点），
-          // 并把输出预算加大——思考与正文共用 max_tokens，重试也可能被截断。
-          _setTrace('模型只给了推理，正在关闭思考重试…', holdSeconds: 30);
+          // 推理型模型把 token 花在推理上：关思考 + 精简重试一次（预算不再递增）。
+          _setTrace('模型只给了推理，正在关闭思考并精简重试…', holdSeconds: 30);
           try {
             plan = await transport.planFor(
-                req(thinking: ThinkingMode.off, maxTokens: 16384));
+                req(thinking: ThinkingMode.off, repair: true, compact: true));
           } on FormatException catch (second) {
             debugPrint('[intent] 关闭思考后仍不合格式：$second');
             throw IntentRejected(_formatFailureText(second, thinkingOff: true));
           }
         } else {
-          // 被截断 / 已关思考仍只有推理 / 其它格式问题 → 加大输出预算重述一次
-          // （同一端点，不是换服务）。
-          final moreRoom = truncated || reasoningOnly;
-          _setTrace(
-              moreRoom ? 'AI 输出被截断，正在加大预算重试…' : 'AI 没按格式回答，正在要求重述…',
+          // 截断不再“加大预算”，而是精简输出；其它格式问题只 repair。
+          final compactRetry = truncated || reasoningOnly;
+          _setTrace(truncated ? 'AI 输出被截断，正在精简重试…' : 'AI 没按格式回答，正在要求重述…',
               holdSeconds: 30);
           try {
-            plan = await transport.planFor(
-                req(repair: true, maxTokens: moreRoom ? 16384 : 8192));
+            plan = await transport
+                .planFor(req(repair: true, compact: compactRetry));
           } on FormatException catch (second) {
             debugPrint('[intent] 重述仍不合格式：$second');
             // 两次都不行 → 拒绝，**不落本地**：本地规则只会画物体，
@@ -2176,17 +2190,21 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           if (boardEmpty &&
               emptyDirective != null &&
               emptyDirective.startsWith('请直接画')) {
+            final router = await DoodleRouter.load();
+            final lib = await DoodleLibrary.load();
             return await _localOutcome(_randomTheme(), router, lib,
                 reason: '$e', seed: sceneSeed);
           }
           throw const IntentNeedsModel('智能完善');
         }
+        final router = await DoodleRouter.load();
+        final lib = await DoodleLibrary.load();
         return await _localOutcome(text, router, lib,
             reason: '$e', seed: sceneSeed);
       }
 
       // 局部放大重读：只对需要读板的目标、且模型指出了区域；硬上限 1 次。
-      plan = await _refineByZoom(plan, text, router, transport, obs.snapshot,
+      plan = await _refineByZoom(plan, text, transport, obs.snapshot,
           enhance: enhance,
           emptyDirective: emptyDirective,
           boardEmpty: boardEmpty,
@@ -2229,8 +2247,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           warnings: plan.warnings,
           execution: await IntentExecutor.resolve(
             plan: plan,
-            router: router,
-            library: lib,
             seed: sceneSeed,
             recentSamples: _doodleRecent,
           ),
@@ -2244,8 +2260,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       plan = _avoidExisting(plan);
       final exec = await IntentExecutor.resolve(
         plan: plan,
-        router: router,
-        library: lib,
         seed: sceneSeed,
         recentSamples: _doodleRecent,
       );
@@ -2293,7 +2307,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
             ? '模型只返回了推理过程、没有正文（已请求关闭思考但端点可能不支持）——请换一个非推理模型'
             : '模型只返回了推理过程、没有正文——在设置里把「思考」设为「关闭」，'
                 '或换个非推理模型（有的端点会忽略该开关）',
-        IntentOutputKind.truncated => '模型输出被截断（输出预算被思考用尽）',
+        IntentOutputKind.truncated => '模型输出被截断（32K 上限仍不够或端点忽略预算）——'
+            '请减少场景元素/拆分步骤，或换支持更大输出的模型',
         IntentOutputKind.noJson => '模型没有输出 JSON',
         IntentOutputKind.badJson => '模型输出的 JSON 不合法',
         IntentOutputKind.badGoal => '模型没给出可识别的 goal',
@@ -2309,7 +2324,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   Future<IntentPlan> _refineByZoom(
     IntentPlan plan,
     String text,
-    DoodleRouter router,
     HttpIntentTransport transport,
     BoardSnapshot board, {
     bool enhance = false,
@@ -2344,7 +2358,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           annotations: _annotations);
       final refined = await transport.planFor(IntentRequest(
         userText: strictMath ? '$text${strictReadbackSuffix()}' : text,
-        categories: router.catalog,
+        categories: const [],
         image: zoomImg,
         bounds: zoomArea,
         zoom: true,
@@ -3033,8 +3047,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           key: const Key('intent-cancel'),
           behavior: HitTestBehavior.opaque,
           onTap: _cancelIntent,
-          child: _chipBody(ts,
-              action: _aiIntent.writing ? '点此停笔' : '点此取消'),
+          child: _chipBody(ts, action: _aiIntent.writing ? '点此停笔' : '点此取消'),
         ),
       );
     }
@@ -3068,8 +3081,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                             color: Colors.white, fontSize: 14.5))),
                 const SizedBox(width: 10),
                 Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 8, vertical: 3),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
                     color: const Color(0x1F9FD8E8),
                     borderRadius: BorderRadius.circular(8),

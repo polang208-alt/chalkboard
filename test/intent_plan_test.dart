@@ -32,6 +32,15 @@ void main() {
       expect(p.warnings, isEmpty);
     });
 
+    test('v2 版本解析；无 version 按 v1 兼容；未来版本拒绝', () {
+      final v2 = parse('{"version":2,"goal":"draw_object","actions":[]}');
+      expect(v2.version, kIntentPlanVersion);
+      final v1 = parse('{"goal":"draw_object","actions":[]}');
+      expect(v1.version, 1);
+      expect(() => parse('{"version":3,"goal":"draw_object","actions":[]}'),
+          throwsFormatException);
+    });
+
     test('装饰/移动沿用既有语义字段', () {
       final p = parse('{"goal":"reorganize","actions":['
           '{"type":"box","around":[1,2,30,40],"label":"重点"},'
@@ -420,7 +429,8 @@ void main() {
       expect(pal.names, ['浅蓝']);
       expect(pal.parse('浅蓝'), const ui.Color(0xFFA7C6E9));
       expect(pal.parse('黑'), isNull, reason: '与底色对比度不足，已剔除');
-      expect(ChalkPalette.contrast(const ui.Color(0xFFF6F1E4), ChalkPalette.board),
+      expect(
+          ChalkPalette.contrast(const ui.Color(0xFFF6F1E4), ChalkPalette.board),
           greaterThan(10));
       expect(ChalkPalette.contrast(dark, ChalkPalette.board), lessThan(1.5));
       expect(ChalkPalette.fromChalks(const [('黑', dark)]).names,
@@ -455,5 +465,4 @@ void main() {
       expect(s, contains('不同部分可以用不同颜色'));
     });
   });
-
 }

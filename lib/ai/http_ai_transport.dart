@@ -94,7 +94,18 @@ class AssistantText {
   /// choices[0].finish_reason（'length' = 输出预算用尽，正文被截断）。
   final String? finishReason;
 
-  const AssistantText(this.content, this.reasoning, {this.finishReason});
+  /// usage.completion_tokens（若端点返回）；用于 finish_reason 缺失时兜底判断截断。
+  final int? completionTokens;
+
+  /// usage.prompt_tokens / usage.total_tokens（诊断日志用，可能为 null）。
+  final int? promptTokens;
+  final int? totalTokens;
+
+  const AssistantText(this.content, this.reasoning,
+      {this.finishReason,
+      this.completionTokens,
+      this.promptTokens,
+      this.totalTokens});
 
   /// content 为空、只有推理内容——JSON 契约必然不满足，需要明确报出来。
   bool get reasoningOnly =>
@@ -123,8 +134,18 @@ AssistantText extractAssistantText(http.Response res) {
     throw const FormatException('响应 choices[0] 不是 JSON 对象');
   }
   final finishReason = first['finish_reason']?.toString();
+  final completionTokens =
+      _tokenOf(data, const ['completion_tokens', 'output_tokens']);
+  final promptTokens = _tokenOf(data, const ['prompt_tokens', 'input_tokens']);
+  final totalTokens = _tokenOf(data, const ['total_tokens']);
   final msg = first['message'];
-  if (msg is! Map) return AssistantText('', '', finishReason: finishReason);
+  if (msg is! Map) {
+    return AssistantText('', '',
+        finishReason: finishReason,
+        completionTokens: completionTokens,
+        promptTokens: promptTokens,
+        totalTokens: totalTokens);
+  }
   final content = msg['content'];
   if (content is List) {
     return AssistantText(
@@ -134,13 +155,34 @@ AssistantText extractAssistantText(http.Response res) {
       ].join(),
       _reasoningOf(msg),
       finishReason: finishReason,
+      completionTokens: completionTokens,
+      promptTokens: promptTokens,
+      totalTokens: totalTokens,
     );
   }
   if (content != null && content.toString().trim().isNotEmpty) {
     return AssistantText(content.toString(), _reasoningOf(msg),
-        finishReason: finishReason);
+        finishReason: finishReason,
+        completionTokens: completionTokens,
+        promptTokens: promptTokens,
+        totalTokens: totalTokens);
   }
-  return AssistantText('', _reasoningOf(msg), finishReason: finishReason);
+  return AssistantText('', _reasoningOf(msg),
+      finishReason: finishReason,
+      completionTokens: completionTokens,
+      promptTokens: promptTokens,
+      totalTokens: totalTokens);
+}
+
+int? _tokenOf(Map data, List<String> keys) {
+  final usage = data['usage'];
+  if (usage is Map) {
+    for (final k in keys) {
+      final v = usage[k];
+      if (v is num) return v.toInt();
+    }
+  }
+  return null;
 }
 
 String _reasoningOf(Map msg) {

@@ -67,18 +67,24 @@ class AiConfig {
   /// 思考开关：默认不干预。关掉后端点若忽略该字段，仍可能在正文外给推理。
   final ThinkingMode thinking;
 
+  /// 单次输出上限（token）。null = 自动：按端点能力，默认 32K。
+  /// 这是远端生成上限，不是本地截断；短输出不会因上限高而多收费（以端点计费为准）。
+  final int? maxOutputTokens;
+
   const AiConfig({
     required this.endpoint,
     required this.apiKey,
     required this.model,
     this.thinking = ThinkingMode.auto,
+    this.maxOutputTokens,
   });
 
-  AiConfig copyWith({ThinkingMode? thinking}) => AiConfig(
+  AiConfig copyWith({ThinkingMode? thinking, int? maxOutputTokens}) => AiConfig(
         endpoint: endpoint,
         apiKey: apiKey,
         model: model,
         thinking: thinking ?? this.thinking,
+        maxOutputTokens: maxOutputTokens ?? this.maxOutputTokens,
       );
 
   bool get isUsable => endpoint.trim().isNotEmpty && model.trim().isNotEmpty;
@@ -88,6 +94,7 @@ class AiConfig {
         'apiKey': apiKey,
         'model': model,
         'thinking': thinking.name,
+        if (maxOutputTokens != null) 'maxOutput': maxOutputTokens,
       };
 
   /// 字段级容错：单个字段类型不对（手改/旧版本数据）只回退该字段默认值，
@@ -98,9 +105,11 @@ class AiConfig {
         endpoint: _strField(j['endpoint']),
         apiKey: _strField(j['apiKey']),
         model: _strField(j['model']),
-        thinking: ThinkingMode.parse(j['thinking'] is String
-            ? j['thinking'] as String
-            : null),
+        thinking: ThinkingMode.parse(
+            j['thinking'] is String ? j['thinking'] as String : null),
+        maxOutputTokens: j['maxOutput'] is num && (j['maxOutput'] as num) > 0
+            ? (j['maxOutput'] as num).toInt()
+            : null,
       );
 
   static const _key = 'chalkboard_ai_config';

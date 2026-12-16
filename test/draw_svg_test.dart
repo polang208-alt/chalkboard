@@ -85,7 +85,7 @@ void main() {
       expect(r.isEmpty, isFalse);
     });
 
-    test('超长路径截断并告警', () {
+    test('超长路径拒绝并告警', () {
       final long = 'M 0 0 L 100 100 ${'L 50 50 ' * 2000}';
       final r = SvgSketch.toSpecs(
         long,
@@ -93,7 +93,7 @@ void main() {
         color: const ui.Color(0xFF000000),
         strokeSize: 3,
       );
-      expect(r.warnings.any((w) => w.contains('截断')), isTrue);
+      expect(r.warnings.any((w) => w.contains('拒绝')), isTrue);
     });
   });
 

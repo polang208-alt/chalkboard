@@ -42,6 +42,7 @@ class _SettingsPageState extends State<SettingsPage> {
   late final TextEditingController _apiKey;
   late final TextEditingController _model;
   ThinkingMode _thinking = ThinkingMode.auto;
+  int _maxOutput = 0; // 0 = 自动
   AppearanceMode _appearance = appearanceMode.value;
   AccentChoice _accent = accentChoice.value;
   AiConfig? _saved;
@@ -66,6 +67,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _apiKey = TextEditingController(text: _saved?.apiKey ?? '');
     _model = TextEditingController(text: _saved?.model ?? '');
     _thinking = _saved?.thinking ?? ThinkingMode.auto;
+    _maxOutput = _saved?.maxOutputTokens ?? 0;
   }
 
   @override
@@ -82,6 +84,7 @@ class _SettingsPageState extends State<SettingsPage> {
         apiKey: _apiKey.text.trim(),
         model: _model.text.trim(),
         thinking: _thinking,
+        maxOutputTokens: _maxOutput == 0 ? null : _maxOutput,
       );
 
   /// 改动后稍等一下自动保存（连续输入只写一次）；离开页面时由 [_persist] 补写。
@@ -339,6 +342,24 @@ class _SettingsPageState extends State<SettingsPage> {
                       onChanged: (m) {
                         HapticFeedback.selectionClick();
                         setState(() => _thinking = m);
+                        _scheduleSave();
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                child: Row(
+                  children: [
+                    Text('输出上限', style: _titleStyle),
+                    const Spacer(),
+                    ChromeSegmented<int>(
+                      value: _maxOutput,
+                      items: const {0: '自动', 8192: '8K', 16384: '16K', 32768: '32K'},
+                      onChanged: (v) {
+                        HapticFeedback.selectionClick();
+                        setState(() => _maxOutput = v);
                         _scheduleSave();
                       },
                     ),

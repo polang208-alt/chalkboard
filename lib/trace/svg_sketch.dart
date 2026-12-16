@@ -60,8 +60,11 @@ class SvgSketch {
           warnings: const ['SVG 路径为空']);
     }
     if (src.length > maxChars) {
-      src = src.substring(0, maxChars);
-      warnings.add('SVG 路径超过 $maxChars 字符，已截断');
+      return SvgSketchResult(
+          strokes: const [],
+          bounds: target,
+          subpaths: 0,
+          warnings: const ['SVG 路径超过字符上限，已拒绝（不切半条路径）']);
     }
     // 宽容：模型偶尔会给完整 <svg> 片段（含 <path d="...">），提取所有 d 拼接。
     if (src.contains('<') || src.contains('d="') || src.contains("d='")) {

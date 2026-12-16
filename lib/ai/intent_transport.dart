@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:http/http.dart' as http;
 
+import 'ai_budget.dart';
 import 'ai_config.dart';
 import 'ai_dialect.dart';
 import 'board_capture.dart';
@@ -11,10 +12,13 @@ import 'board_observation.dart' show BoardSnapshot;
 import 'chalk_palette.dart';
 import 'http_ai_transport.dart'
     show AiHttpException, AssistantText, extractAssistantText, normalizeChatUrl;
+import 'intent_diagnostics.dart';
 import 'intent_history.dart';
 import 'intent_plan.dart';
 
-/// 意图请求：用户一句话 + 板面截图（AI 的眼睛）+ 可用类别清单。
+/// 意图请求：用户一句话 + 板面截图（AI 的眼睛）+ 可选类别清单。
+///
+/// 类别清单默认不进入 prompt；只有 [includeCatalog] 为 true 时才带。
 class IntentRequest {
   final String userText;
   final CapturedBoard? image;
@@ -55,8 +59,17 @@ class IntentRequest {
   /// 多步循环：之前各步的结果摘要（第一轮为 null）。
   final String? stepFeedback;
 
-  /// 覆盖本次请求的 max_tokens（截断重试时加大输出预算用；null = 用默认）。
+  /// 覆盖本次请求的 max_tokens（测试/特殊端点用；null = 用配置或默认 32K）。
   final int? maxTokensOverride;
+
+  /// 精简重试：只输出 1–3 个动作、省略可选字段、短 SVG。
+  final bool compact;
+
+  /// 是否把 345 类涂鸦目录塞进 system prompt。
+  ///
+  /// 默认 false：AI 主路径用 draw_svg 自由作画，目录只增加输入、不约束输出；
+  /// 仅「能画什么/本地 Quick Draw 兜底」等特殊请求才需要打开。
+  final bool includeCatalog;
 
   const IntentRequest({
     required this.userText,
@@ -75,10 +88,16 @@ class IntentRequest {
     this.projectSummary,
     this.stepFeedback,
     this.maxTokensOverride,
+    this.compact = false,
+    this.includeCatalog = false,
   });
 
   IntentRequest copyWith(
-          {bool? repair, ThinkingMode? thinkingOverride, int? maxTokensOverride}) =>
+          {bool? repair,
+          ThinkingMode? thinkingOverride,
+          int? maxTokensOverride,
+          bool? compact,
+          bool? includeCatalog}) =>
       IntentRequest(
         userText: userText,
         categories: categories,
@@ -96,6 +115,8 @@ class IntentRequest {
         projectSummary: projectSummary,
         stepFeedback: stepFeedback,
         maxTokensOverride: maxTokensOverride ?? this.maxTokensOverride,
+        compact: compact ?? this.compact,
+        includeCatalog: includeCatalog ?? this.includeCatalog,
       );
 }
 
@@ -175,31 +196,83 @@ class HttpIntentTransport implements IntentTransport {
       final cached = AiDialectCache.get(config.endpoint, config.model);
       final base = cached ?? const AiDialect(json: JsonResponseMode.schema);
       final variants = dialectFallbacks(base);
+      final requested =
+          request.maxTokensOverride ?? config.maxOutputTokens ?? 32768;
+      final cachedBudget = AiBudgetCache.get(config.endpoint, config.model);
+      final startBudget = cachedBudget != null && cachedBudget < requested
+          ? cachedBudget
+          : requested;
+      final budgets = _budgetCandidates(startBudget);
       AiHttpException? lastErr;
+      IntentPlan? deferredNoBudget;
+      var attempt = 0;
       try {
-        for (final d in variants) {
-          if (_cancelled) throw const IntentCancelled();
-          try {
-            return await _attempt(client, request, dialect: d, thinking: mode);
-          } on AiHttpException catch (e) {
-            final bad = e.status == 400 ||
-                e.status == 415 ||
-                e.status == 422 ||
-                e.status == 501;
-            if (!bad) rethrow;
-            lastErr = e;
+        for (final budget in budgets) {
+          var budgetRejected = false;
+          for (final d in variants) {
+            if (_cancelled) throw const IntentCancelled();
+            attempt++;
+            try {
+              final plan = await _attempt(
+                client,
+                request.copyWith(maxTokensOverride: budget),
+                dialect: d,
+                thinking: mode,
+                attempt: attempt,
+              );
+              // 已经因为预算被拒时，不要被“去掉预算字段后成功”骗过去：
+              // 先记住它，继续试更小的预算；都失败再退回这个无预算结果。
+              if (d.maxTokens == MaxTokensField.none && budgetRejected) {
+                deferredNoBudget = plan;
+                continue;
+              }
+              // 成功值 = 端点实际接受的上限：下次直接从这里开始。
+              // 用户主动设了更小的值时不要拿它覆盖端点上限（requested == budget）。
+              if (cachedBudget == null ||
+                  (budget < cachedBudget && requested > budget)) {
+                AiBudgetCache.put(config.endpoint, config.model, budget);
+              }
+              return plan;
+            } on AiHttpException catch (e) {
+              final bad = e.status == 400 ||
+                  e.status == 415 ||
+                  e.status == 422 ||
+                  e.status == 501;
+              if (!bad) rethrow;
+              lastErr = e;
+              if (_looksLikeBudgetError(e)) budgetRejected = true;
+            }
           }
+          // 只有“预算过大”才继续降档；schema/字段错误降预算也没用。
+          if (budgetRejected && budget > 8192) continue;
+          break;
         }
-        // 所有变体都被 4xx 拒绝：清掉学到的方言，下次从头探测
+        if (deferredNoBudget != null) return deferredNoBudget;
+        // 所有变体都被 4xx 拒绝：清掉学到的方言/预算，下次从头探测
         // （端点/代理可能换了实现；缓存也可能已过时）。
         AiDialectCache.remove(config.endpoint, config.model);
+        AiBudgetCache.remove(config.endpoint, config.model);
         throw lastErr ?? const AiHttpException(-1, '端点拒绝了所有请求变体');
       } on TimeoutException {
         if (_cancelled) throw const IntentCancelled();
-        throw const AiHttpException(-1, '请求超时（模型或网络无响应）');
+        const err = AiHttpException(-1, '请求超时（模型或网络无响应）');
+        IntentDiagnostics.failure(
+          endpoint: config.endpoint,
+          model: config.model,
+          attempt: 0,
+          error: err,
+        );
+        throw err;
       } on http.ClientException catch (e) {
         if (_cancelled) throw const IntentCancelled();
-        throw AiHttpException(-1, '网络错误：$e（web 端最常见原因：端点不支持浏览器 CORS 直连）');
+        final err = AiHttpException(-1, '网络错误：$e（web 端最常见原因：端点不支持浏览器 CORS 直连）');
+        IntentDiagnostics.failure(
+          endpoint: config.endpoint,
+          model: config.model,
+          attempt: 0,
+          error: err,
+        );
+        throw err;
       }
     } finally {
       client.close();
@@ -212,19 +285,62 @@ class HttpIntentTransport implements IntentTransport {
     IntentRequest request, {
     required AiDialect dialect,
     required ThinkingMode thinking,
+    required int attempt,
   }) async {
+    final body =
+        buildIntentBody(config, request, thinking: thinking, dialect: dialect);
+    final budget = body['max_tokens'] ?? body['max_completion_tokens'];
+    final budgetField = body.containsKey('max_tokens')
+        ? 'max_tokens'
+        : body.containsKey('max_completion_tokens')
+            ? 'max_completion_tokens'
+            : 'none';
+    final msgs = body['messages'] as List;
+    final systemChars = ((msgs[0] as Map)['content'] as String).length;
+    final userContent = (msgs[1] as Map)['content'];
+    // 有截图时 content 是 [text, image_url]；不要为了日志 jsonEncode 整张 base64。
+    final userChars = userContent is String
+        ? userContent.length
+        : (userContent as List).fold<int>(
+            0,
+            (n, p) =>
+                n +
+                (p is Map && p['text'] is String
+                    ? (p['text'] as String).length
+                    : 0),
+          );
+    IntentDiagnostics.request(
+      endpoint: config.endpoint,
+      model: config.model,
+      dialect: dialect,
+      thinking: thinking,
+      budget: budget is num ? budget.toInt() : null,
+      budgetField: budgetField,
+      attempt: attempt,
+      compact: request.compact,
+      systemChars: systemChars,
+      userChars: userChars,
+      hasImage: request.image != null,
+    );
     final res = await client
         .post(
           Uri.parse(normalizeChatUrl(config.endpoint)),
           headers: _headers,
-          body: jsonEncode(buildIntentBody(config, request,
-              thinking: thinking, dialect: dialect)),
+          body: jsonEncode(body),
         )
         .timeout(timeout);
     if (_cancelled) throw const IntentCancelled();
     if (res.statusCode != 200) {
-      throw AiHttpException(res.statusCode,
+      final err = AiHttpException(res.statusCode,
           res.body.length > 300 ? res.body.substring(0, 300) : res.body);
+      IntentDiagnostics.failure(
+        endpoint: config.endpoint,
+        model: config.model,
+        attempt: attempt,
+        status: res.statusCode,
+        error: err,
+      );
+      throw err;
     }
     final AssistantText text;
     try {
@@ -233,23 +349,94 @@ class HttpIntentTransport implements IntentTransport {
       // HTTP 200 但响应体不是 chat/completions JSON（代理返回 HTML、端点错路径等）：
       // 这是传输/端点问题，不是模型输出格式问题——必须归为 AiHttpException
       // 走「AI 不可用」分支（允许本地兜底），不能误报成「模型格式错」。
-      throw AiHttpException(
+      final err = AiHttpException(
           res.statusCode, '响应不是有效的 chat/completions JSON：${e.message}');
+      IntentDiagnostics.failure(
+        endpoint: config.endpoint,
+        model: config.model,
+        attempt: attempt,
+        status: res.statusCode,
+        error: err,
+      );
+      throw err;
     }
     // 端点在协议层接受了这套方言（HTTP 200 且响应体可读）：记住它。
     // 即使模型内容格式之后还要重述，请求字段本身已经验证可用。
     AiDialectCache.put(config.endpoint, config.model, dialect);
+
+    void logResponse(String outcome, {int? actions}) {
+      IntentDiagnostics.response(
+        endpoint: config.endpoint,
+        model: config.model,
+        status: res.statusCode,
+        finishReason: text.finishReason,
+        promptTokens: text.promptTokens,
+        completionTokens: text.completionTokens,
+        totalTokens: text.totalTokens,
+        contentChars: text.content.length,
+        reasoningChars: text.reasoning.length,
+        outcome: outcome,
+        actions: actions,
+      );
+    }
+
     if (text.reasoningOnly) {
-      throw IntentOutputError(IntentOutputKind.reasoningOnly,
-          text.truncated ? 'finish_reason=length：思考耗尽输出预算，正文为空' : null);
+      logResponse('reasoningOnly');
+      final err = IntentOutputError(
+          IntentOutputKind.reasoningOnly,
+          text.truncated ? 'finish_reason=length：思考耗尽输出预算，正文为空' : null,
+          budget == null);
+      IntentDiagnostics.failure(
+        endpoint: config.endpoint,
+        model: config.model,
+        attempt: attempt,
+        kind: err.kind.name,
+        budgetMissing: err.budgetMissing,
+        error: err,
+      );
+      throw err;
     }
-    // 有正文但 finish_reason=length：JSON 很可能被截断，直接归为 truncated
-    // （比走 parse 后的泛化 badJson 更可诊断：重试会加大预算而不是原样重述）。
-    if (text.truncated) {
-      throw IntentOutputError(IntentOutputKind.truncated);
+    // 有正文但 finish_reason=length：JSON 很可能被截断。
+    // 预算字段没发出去时，加大预算不可能生效，明确标记 budgetMissing。
+    final likelyTruncated = text.finishReason == null &&
+        budget is num &&
+        text.completionTokens != null &&
+        text.completionTokens! >= (budget * 0.98);
+    if (text.truncated || likelyTruncated) {
+      logResponse('truncated');
+      final err = IntentOutputError(
+          IntentOutputKind.truncated,
+          likelyTruncated
+              ? 'finish_reason 缺失，但 completion_tokens=${text.completionTokens} 接近预算 $budget'
+              : null,
+          budget == null);
+      IntentDiagnostics.failure(
+        endpoint: config.endpoint,
+        model: config.model,
+        attempt: attempt,
+        kind: err.kind.name,
+        budgetMissing: err.budgetMissing,
+        error: err,
+      );
+      throw err;
     }
-    return parseIntentPlan(text.content, request.image,
-        palette: request.palette);
+    try {
+      final plan = parseIntentPlan(text.content, request.image,
+          palette: request.palette);
+      logResponse('ok', actions: plan.actions.length);
+      return plan;
+    } on IntentOutputError catch (err) {
+      logResponse(err.kind.name);
+      IntentDiagnostics.failure(
+        endpoint: config.endpoint,
+        model: config.model,
+        attempt: attempt,
+        kind: err.kind.name,
+        budgetMissing: err.budgetMissing,
+        error: err,
+      );
+      rethrow;
+    }
   }
 
   Map<String, String> get _headers {
@@ -261,30 +448,136 @@ class HttpIntentTransport implements IntentTransport {
   }
 }
 
-/// 宽松的意图计划 JSON Schema：只约束顶层必需字段与类型；actions 内部
-/// 保持开放（模型给的字段形状多样，由本地解析器归一化，不强加枚举）。
-const Map<String, dynamic> intentPlanJsonSchema = <String, dynamic>{
+/// 预算降档候选：从当前起点开始，只往下试 16K/8K；不会比用户/端点更小。
+List<int> _budgetCandidates(int start) {
+  final out = <int>[start];
+  for (final b in const [16384, 8192]) {
+    if (b < start && !out.contains(b)) out.add(b);
+  }
+  return out;
+}
+
+/// 400 响应是否在说「输出预算太大」。
+///
+/// 只在明确提到 max_tokens / 输出 token 上限时降档；schema/字段错误降预算
+/// 没有意义，反而会多打请求。
+bool _looksLikeBudgetError(AiHttpException e) {
+  final body = e.body.toLowerCase();
+  return body.contains('max_tokens') ||
+      body.contains('max_completion_tokens') ||
+      body.contains('max_output_tokens') ||
+      body.contains('output token limit') ||
+      body.contains('too many output tokens') ||
+      body.contains('maximum number of tokens');
+}
+
+const Map<String, dynamic> _rectSchema = <String, dynamic>{
+  'type': 'array',
+  'items': <String, dynamic>{'type': 'number'},
+  'minItems': 4,
+  'maxItems': 4,
+};
+
+const Map<String, dynamic> _pointSchema = <String, dynamic>{
+  'type': 'array',
+  'items': <String, dynamic>{'type': 'number'},
+  'minItems': 2,
+  'maxItems': 2,
+};
+
+Map<String, dynamic> _actionVariant(
+  String type,
+  List<String> required, [
+  Map<String, dynamic> properties = const {},
+]) =>
+    <String, dynamic>{
+      'type': 'object',
+      'properties': <String, dynamic>{
+        'type': <String, dynamic>{'const': type},
+        'color': <String, dynamic>{'type': 'string'},
+        ...properties,
+      },
+      'required': <String>['type', ...required],
+      'additionalProperties': true,
+    };
+
+/// IntentPlan v2 的严格判别式 schema：顶层 version + goal 枚举，
+/// actions 用 `oneOf` 按 `type` 区分（write/draw_svg/...）。
+///
+/// 仍保留 `additionalProperties: true` 与 `strict: false`：不同端点对
+/// 严格 structured outputs 的支持差异很大，schema 负责“教形状”，
+/// 真正的容错与拒绝在本地 parser 里完成。
+final Map<String, dynamic> intentPlanJsonSchema = <String, dynamic>{
   'type': 'object',
   'properties': <String, dynamic>{
-    'goal': <String, dynamic>{'type': 'string'},
-    'understanding': <String, dynamic>{'type': 'string'},
-    'note': <String, dynamic>{'type': 'string'},
+    'version': <String, dynamic>{
+      'type': 'integer',
+      'const': kIntentPlanVersion
+    },
+    'goal': <String, dynamic>{
+      'type': 'string',
+      'enum': IntentGoal.values.map((g) => g.apiName).toList(),
+    },
     'readback': <String, dynamic>{'type': 'string'},
+    'note': <String, dynamic>{'type': 'string'},
     'question': <String, dynamic>{'type': 'string'},
+    'understanding': <String, dynamic>{'type': 'string'},
     'targets': <String, dynamic>{
       'type': 'array',
-      'items': <String, dynamic>{'type': 'object'},
+      'items': <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{'rect': _rectSchema},
+        'additionalProperties': true,
+      },
     },
     'actions': <String, dynamic>{
       'type': 'array',
-      'items': <String, dynamic>{'type': 'object'},
-    },
-    'warnings': <String, dynamic>{
-      'type': 'array',
-      'items': <String, dynamic>{'type': 'string'},
+      'items': <String, dynamic>{
+        'oneOf': <Map<String, dynamic>>[
+          _actionVariant('write', [
+            'text',
+            'rect'
+          ], {
+            'text': {'type': 'string'},
+            'rect': _rectSchema
+          }),
+          _actionVariant('draw_svg', [
+            'svg',
+            'rect'
+          ], {
+            'svg': {'type': 'string'},
+            'rect': _rectSchema,
+            'label': {'type': 'string'},
+          }),
+          _actionVariant('move', ['from', 'to'],
+              {'from': _rectSchema, 'to': _pointSchema}),
+          _actionVariant('box', [
+            'around'
+          ], {
+            'around': _rectSchema,
+            'label': {'type': 'string'}
+          }),
+          _actionVariant('underline', ['around'], {'around': _rectSchema}),
+          _actionVariant('arrow', ['from', 'to'],
+              {'from': _pointSchema, 'to': _pointSchema}),
+          _actionVariant('divide', [
+            'at'
+          ], {
+            'at': {'type': 'number'}
+          }),
+          _actionVariant('switch_board', [
+            'index'
+          ], {
+            'index': {'type': 'integer'}
+          }),
+          _actionVariant('add_board', const []),
+          _actionVariant('focus_region', ['rect'], {'rect': _rectSchema}),
+          _actionVariant('fit_board', const []),
+        ],
+      },
     },
   },
-  'required': <String>['goal', 'actions'],
+  'required': <String>['version', 'goal', 'actions'],
   'additionalProperties': true,
 };
 
@@ -312,8 +605,7 @@ Map<String, dynamic> buildIntentBody(
             : '当前黑板截图见附图（已有内容请避开）。')
         : '本次没有截图。')
     ..writeln(request.structure ?? '板面结构：未提供');
-  if (request.stepFeedback != null &&
-      request.stepFeedback!.trim().isNotEmpty) {
+  if (request.stepFeedback != null && request.stepFeedback!.trim().isNotEmpty) {
     userText.writeln('上一轮结果（供参考）：');
     userText.writeln(request.stepFeedback!.trim());
     userText.writeln(
@@ -352,10 +644,10 @@ Map<String, dynamic> buildIntentBody(
   final mode = thinking ?? request.thinkingOverride ?? config.thinking;
   // 推理型模型的思维链也计入输出预算（DeepSeek V4.1 Flash 的 max_tokens 同时
   // 控制回答+思维链，默认 128K；Gemini 3.8 Flash 的 thinking token 按输出计费）：
-  // 3072 会让思考把预算吃光、正文为空 → 被判成「只有推理」。默认给足，
-  // 截断重试时通过 maxTokensOverride 再加大。
+  // 3072 会让思考把预算吃光、正文为空 → 被判成「只有推理」。默认给足；
+  // 端点拒绝时由 planFor 降档覆盖 maxTokensOverride，不在这里做 8K→16K 递增。
   final maxTokens =
-      request.maxTokensOverride ?? (mode == ThinkingMode.off ? 4096 : 8192);
+      request.maxTokensOverride ?? config.maxOutputTokens ?? 32768;
   final body = <String, dynamic>{
     'model': config.model,
     'messages': <Map<String, dynamic>>[
@@ -363,7 +655,8 @@ Map<String, dynamic> buildIntentBody(
         'role': 'system',
         'content': intentSystemPrompt(
           userText: request.userText,
-          categories: request.categories,
+          categories: request.includeCatalog ? request.categories : const [],
+          includeUserText: false,
           img: img,
           bounds: request.bounds,
           zoom: request.zoom,
@@ -371,6 +664,7 @@ Map<String, dynamic> buildIntentBody(
           emptyDirective: request.emptyDirective,
           hasOwnInk: request.board?.regions.any((r) => r.hasAi) ?? false,
           palette: request.palette,
+          compact: request.compact,
         ),
       },
       {'role': 'user', 'content': userContent},
@@ -391,7 +685,7 @@ Map<String, dynamic> buildIntentBody(
     body['response_format'] = <String, dynamic>{
       'type': 'json_schema',
       'json_schema': <String, dynamic>{
-        'name': 'intent_plan',
+        'name': 'intent_plan_v2',
         'strict': false,
         'schema': intentPlanJsonSchema,
       },

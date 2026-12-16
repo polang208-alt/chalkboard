@@ -31,7 +31,7 @@ void main() {
         scrollable: find.byType(Scrollable).first);
     await tester.pumpAndSettle();
     expect(find.text('思考'), findsOneWidget);
-    expect(find.text('自动'), findsOneWidget);
+    expect(find.text('自动'), findsNWidgets(2));
     expect(find.text('关闭'), findsOneWidget);
     expect(find.text('开启'), findsOneWidget);
     expect(find.text('保存'), findsNothing, reason: '保存按钮已去掉');
@@ -42,6 +42,22 @@ void main() {
 
     expect(AiConfig.load()?.thinking, ThinkingMode.off);
     expect(AiConfig.load()?.endpoint, 'https://x/v1');
+  });
+
+  testWidgets('输出上限：默认自动，选 32K 后保存', (tester) async {
+    AiConfig.save(
+        const AiConfig(endpoint: 'https://z/v1', apiKey: '', model: 'm'));
+    await open(tester);
+    await tester.scrollUntilVisible(find.text('输出上限'), 300,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    expect(find.text('自动'), findsNWidgets(2));
+    expect(find.text('32K'), findsOneWidget);
+
+    await tester.tap(find.text('32K'));
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+    expect(AiConfig.load()?.maxOutputTokens, 32768);
   });
 
   testWidgets('离开设置页时补写还没到防抖时间的改动', (tester) async {
@@ -69,6 +85,6 @@ void main() {
         scrollable: find.byType(Scrollable).first);
     await tester.pumpAndSettle();
     // 「自动」选中态由分段控件渲染，这里只验证三档都在、不崩。
-    expect(find.text('自动'), findsOneWidget);
+    expect(find.text('自动'), findsNWidgets(2));
   });
 }

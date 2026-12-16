@@ -19,6 +19,16 @@ void main() {
     }
   });
 
+  test('maxOutputTokens 默认 null；JSON 往返保留；旧配置缺字段为 null', () {
+    expect(const AiConfig(endpoint: 'e', apiKey: '', model: 'm').maxOutputTokens,
+        isNull);
+    final c = const AiConfig(
+        endpoint: 'e', apiKey: 'k', model: 'm', maxOutputTokens: 32768);
+    expect(AiConfig.fromJson(c.toJson()).maxOutputTokens, 32768);
+    expect(AiConfig.fromJson({'endpoint': 'e', 'model': 'm'}).maxOutputTokens,
+        isNull);
+  });
+
   test('copyWith 只改开关', () {
     const c = AiConfig(endpoint: 'e', apiKey: 'k', model: 'm');
     final off = c.copyWith(thinking: ThinkingMode.off);
