@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalMaterialLocalizations, GlobalWidgetsLocalizations;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:veneer/veneer.dart';
+import 'package:chalkboard_mvp/ai/ai_config.dart';
 import 'package:chalkboard_mvp/ai/ai_storage.dart' as kv;
 import 'package:chalkboard_mvp/engine/stroke.dart';
 import 'package:chalkboard_mvp/ui/appearance.dart';
@@ -173,6 +174,27 @@ void main() {
         matching: find.byIcon(CupertinoIcons.chevron_back)));
     await tester.pumpAndSettle();
     expect(find.byType(SettingsPage), findsOneWidget);
+  });
+
+  testWidgets('veneer 后端：窄屏下输出上限分段换行，末档可选并落盘',
+      (tester) async {
+    AiConfig.save(
+        const AiConfig(endpoint: 'https://x/v1', apiKey: '', model: 'm'));
+    await _openSettingsVeneer(tester);
+
+    final title = find.text('输出上限');
+    final lastOption = find.text('32K');
+    await tester.scrollUntilVisible(lastOption, 300,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(tester.getTopLeft(lastOption).dy,
+        greaterThan(tester.getBottomLeft(title).dy));
+    await tester.tap(lastOption);
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+    expect(AiConfig.load()?.maxOutputTokens, 32768);
   });
 
   testWidgets('设置页：外观默认跟随系统，可切到深色并落盘', (tester) async {

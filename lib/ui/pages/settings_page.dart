@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
+import 'package:flutter/widgets.dart' show OverflowBar;
 
 import '../../ai/ai_config.dart';
 import '../../app_version.dart';
@@ -328,42 +329,35 @@ class _SettingsPageState extends State<SettingsPage> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                child: Row(
-                  children: [
-                    Text('思考', style: _titleStyle),
-                    const Spacer(),
-                    ChromeSegmented<ThinkingMode>(
-                      value: _thinking,
-                      items: {
-                        for (final m in ThinkingMode.values) m: m.label,
-                      },
-                      onChanged: (m) {
-                        HapticFeedback.selectionClick();
-                        setState(() => _thinking = m);
-                        _scheduleSave();
-                      },
-                    ),
-                  ],
+              _segmentedRow(
+                '思考',
+                ChromeSegmented<ThinkingMode>(
+                  value: _thinking,
+                  items: {
+                    for (final m in ThinkingMode.values) m: m.label,
+                  },
+                  onChanged: (m) {
+                    HapticFeedback.selectionClick();
+                    setState(() => _thinking = m);
+                    _scheduleSave();
+                  },
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                child: Row(
-                  children: [
-                    Text('输出上限', style: _titleStyle),
-                    const Spacer(),
-                    ChromeSegmented<int>(
-                      value: _maxOutput,
-                      items: const {0: '自动', 8192: '8K', 16384: '16K', 32768: '32K'},
-                      onChanged: (v) {
-                        HapticFeedback.selectionClick();
-                        setState(() => _maxOutput = v);
-                        _scheduleSave();
-                      },
-                    ),
-                  ],
+              _segmentedRow(
+                '输出上限',
+                ChromeSegmented<int>(
+                  value: _maxOutput,
+                  items: const {
+                    0: '自动',
+                    8192: '8K',
+                    16384: '16K',
+                    32768: '32K',
+                  },
+                  onChanged: (v) {
+                    HapticFeedback.selectionClick();
+                    setState(() => _maxOutput = v);
+                    _scheduleSave();
+                  },
                 ),
               ),
               Padding(
@@ -393,6 +387,19 @@ class _SettingsPageState extends State<SettingsPage> {
           ]),
           const SizedBox(height: 32),
         ],
+      ),
+    );
+  }
+
+  /// 能并排时两端对齐；空间不足时让分段控件独占一行。
+  Widget _segmentedRow(String title, Widget control) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: OverflowBar(
+        spacing: 12,
+        overflowSpacing: 8,
+        alignment: MainAxisAlignment.spaceBetween,
+        children: [Text(title, style: _titleStyle), control],
       ),
     );
   }
