@@ -70,8 +70,8 @@ Future<void> _pumpHome(WidgetTester tester) async {
 
 /// 面板内容必须落在 veneer 复刻的面板路由里（不是 Cupertino 的 modal popup）。
 void _expectInSheet(WidgetTester tester, Finder content) {
-  expect(ModalRoute.of(tester.element(content)),
-      isA<NativeSheetRoute<dynamic>>());
+  expect(
+      ModalRoute.of(tester.element(content)), isA<NativeSheetRoute<dynamic>>());
 }
 
 /// 面板自己不再画抓手（sheet 已经画了）：只剩零高度。
@@ -92,7 +92,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('chalk-swatch-5')));
     await tester.pump();
-    expect(find.text('浅橙50'), findsWidgets);
+    expect(find.text('浅橙 · 50 档'), findsWidgets);
     await tester.tap(find.byKey(const Key('chalk-save')));
     await tester.pumpAndSettle();
 

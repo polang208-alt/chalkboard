@@ -7,6 +7,7 @@ import '../../engine/stroke.dart';
 import '../../engine/stroke_renderer.dart';
 import '../app_palette.dart';
 import '../chalk_presets.dart';
+import '../chalk_slider.dart';
 import '../chalk_tray.dart' show ChalkStick;
 import '../chrome/chrome.dart';
 
@@ -138,6 +139,10 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final maxHeight = MediaQuery.sizeOf(context).height - keyboard - 24;
     final draft = _draft;
+    final autoName = draft.note == null;
+    final displayName = autoName
+        ? '${chalkColorWord(draft.color)} · ${draft.grade} 档'
+        : draft.note!;
     return AnimatedPadding(
       duration: const Duration(milliseconds: 180),
       curve: Curves.easeOut,
@@ -151,142 +156,196 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Flexible(
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const ChromeSheetGrabber(),
-                      const SizedBox(height: 6),
-                      SizedBox(
-                        height: 44,
-                        child: Row(
+                child: ShaderMask(
+                  // 滚动区底部渐隐：既提示还能继续滚，也避免最后一行被
+                  // 视口边界硬生生切成半行。
+                  shaderCallback: (bounds) => const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color(0xFFFFFFFF),
+                      Color(0xFFFFFFFF),
+                      Color(0x00FFFFFF),
+                    ],
+                    stops: [0, 0.94, 1],
+                  ).createShader(bounds),
+                  blendMode: BlendMode.dstIn,
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.only(bottom: 24),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const ChromeSheetGrabber(),
+                        const SizedBox(height: 6),
+                        SizedBox(
+                          height: 44,
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  widget.isNew ? '新增粉笔' : '编辑粉笔',
+                                  style: TextStyle(
+                                      color: _p.secondaryLabel,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w500,
+                                      letterSpacing: 0.3),
+                                ),
+                              ),
+                              _closeButton(),
+                            ],
+                          ),
+                        ),
+                        // 名字实时联动：改色/改粗细这里立刻变。
+                        Row(
                           children: [
                             Expanded(
                               child: Text(
-                                widget.isNew ? '新增粉笔' : '编辑粉笔',
+                                displayName,
+                                key: const Key('chalk-derived-name'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                     color: _p.label,
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w600),
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w600,
+                                    height: 1.15),
                               ),
                             ),
-                            _closeButton(),
+                            const SizedBox(width: 8),
+                            _nameBadge(autoName ? '自动命名' : '备注名'),
                           ],
                         ),
-                      ),
-                      // 名字实时联动：改色/改档位这里立刻变
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              draft.name,
-                              key: const Key('chalk-derived-name'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                  color: _p.label,
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                          Text(
-                            draft.note == null ? '推导名' : '备注名',
-                            style: TextStyle(
-                                color: _p.tertiaryLabel, fontSize: 12),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      _preview(draft),
-                      const SizedBox(height: 14),
-                      _sectionLabel('粉笔色'),
-                      const SizedBox(height: 6),
-                      _swatches(),
-                      const SizedBox(height: 10),
-                      _sliderRow(
-                        label: '色相',
-                        value: _hue,
-                        min: 0,
-                        max: 360,
-                        display: _hue.round().toString(),
-                        onChanged: (v) => _setHsl(hue: v),
-                      ),
-                      _sliderRow(
-                        label: '饱和度',
-                        value: _sat,
-                        min: 0,
-                        max: 1,
-                        display: '${(_sat * 100).round()}%',
-                        onChanged: (v) => _setHsl(saturation: v),
-                      ),
-                      _sliderRow(
-                        label: '明度',
-                        value: _light,
-                        min: 0,
-                        max: 1,
-                        display: '${(_light * 100).round()}%',
-                        onChanged: (v) => _setHsl(lightness: v),
-                      ),
-                      const SizedBox(height: 6),
-                      _sectionLabel('粗细档位'),
-                      _sliderRow(
-                        label: '档位',
-                        value: _grade.toDouble(),
-                        min: kChalkGradeMin.toDouble(),
-                        max: kChalkGradeMax.toDouble(),
-                        divisions: (kChalkGradeMax - kChalkGradeMin) ~/ kChalkGradeStep,
-                        display: chalkSizeText(draft),
-                        valueWidth: 132,
-                        onChanged: (v) => _setGrade(normalizeChalkGrade(v)),
-                      ),
-                      const SizedBox(height: 6),
-                      _sectionLabel('笔刷'),
-                      const SizedBox(height: 6),
-                      _brushPicker(),
-                      const SizedBox(height: 4),
-                      Text(
-                        '细腻 = 原有观感；粗糙 = 边缘毛糙、有石板孔隙、轻重有浓淡。',
-                        style: TextStyle(
-                            color: _p.tertiaryLabel, fontSize: 11.5, height: 1.5),
-                      ),
-                      const SizedBox(height: 6),
-                      _sectionLabel('备注名（可选）'),
-                      const SizedBox(height: 6),
-                      CupertinoTextField(
-                        key: const Key('chalk-note-input'),
-                        controller: _note,
-                        maxLength: kChalkNoteMax,
-                        placeholder: '留空则用推导名（色系+深浅+档位）',
-                        style: TextStyle(color: _p.label, fontSize: 15),
-                        cursorColor: _p.accent,
-                        padding:
-                            const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: _p.field,
-                          borderRadius: BorderRadius.circular(9),
-                          border: Border.all(color: _p.fieldBorder),
+                        const SizedBox(height: 8),
+                        _noteField(),
+                        const SizedBox(height: 12),
+                        _preview(draft),
+                        const SizedBox(height: 14),
+                        _sectionLabel('粉笔色'),
+                        const SizedBox(height: 6),
+                        _swatches(),
+                        const SizedBox(height: 10),
+                        _sliderRow(
+                          label: '色相',
+                          value: _hue,
+                          min: 0,
+                          max: 360,
+                          display: '${_hue.round()}°',
+                          sliderKey: const Key('chalk-hue-slider'),
+                          gradient: [
+                            for (var h = 0; h <= 360; h += 60)
+                              chalkFromHsl(h.toDouble(), 0.85, 0.55),
+                          ],
+                          onChanged: (v) => _setHsl(hue: v),
                         ),
-                        onChanged: (_) => setState(_disarm),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '档位 5~100、步长 5；数值越大越粗。推导名会随颜色和档位自动变化。',
-                        style: TextStyle(
-                            color: _p.tertiaryLabel, fontSize: 11.5, height: 1.5),
-                      ),
-                      const SizedBox(height: 14),
-                    ],
+                        _sliderRow(
+                          label: '饱和度',
+                          value: _sat,
+                          min: 0,
+                          max: 1,
+                          display: '${(_sat * 100).round()}%',
+                          sliderKey: const Key('chalk-sat-slider'),
+                          gradient: [
+                            chalkFromHsl(_hue, 0, _light),
+                            chalkFromHsl(_hue, 1, _light),
+                          ],
+                          onChanged: (v) => _setHsl(saturation: v),
+                        ),
+                        _sliderRow(
+                          label: '明度',
+                          value: _light,
+                          min: 0,
+                          max: 1,
+                          display: '${(_light * 100).round()}%',
+                          sliderKey: const Key('chalk-light-slider'),
+                          gradient: [
+                            const Color(0xFF000000),
+                            chalkFromHsl(_hue, _sat, 0.5),
+                            const Color(0xFFFFFFFF),
+                          ],
+                          onChanged: (v) => _setHsl(lightness: v),
+                        ),
+                        const SizedBox(height: 8),
+                        _sectionLabel('笔触'),
+                        const SizedBox(height: 2),
+                        _sliderRow(
+                          label: '粗细',
+                          value: _grade.toDouble(),
+                          min: kChalkGradeMin.toDouble(),
+                          max: kChalkGradeMax.toDouble(),
+                          divisions: (kChalkGradeMax - kChalkGradeMin) ~/
+                              kChalkGradeStep,
+                          display: '${draft.grade} 档',
+                          sliderKey: const Key('chalk-grade-slider'),
+                          gradient: const [
+                            Color(0xFF3A3A3C),
+                            Color(0xFFAEAEB2),
+                          ],
+                          onChanged: (v) => _setGrade(normalizeChalkGrade(v)),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '数值越大越粗；名称随颜色和粗细自动变化。',
+                          style: TextStyle(
+                              color: _p.tertiaryLabel,
+                              fontSize: 12,
+                              height: 1.45),
+                        ),
+                        const SizedBox(height: 6),
+                        _sectionLabel('笔刷'),
+                        const SizedBox(height: 6),
+                        _brushPicker(),
+                        const SizedBox(height: 4),
+                        Text(
+                          '细腻：均匀颗粒；粗糙：毛边、石板孔隙、轻重有浓淡。',
+                          style: TextStyle(
+                              color: _p.tertiaryLabel,
+                              fontSize: 12,
+                              height: 1.45),
+                        ),
+                        const SizedBox(height: 14),
+                        _dangerActions(),
+                      ],
+                    ),
                   ),
                 ),
               ),
-              _actions(),
+              _footerActions(),
             ],
           ),
         ),
       ),
     );
   }
+
+  Widget _nameBadge(String text) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: _p.chip,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: _p.chipBorder, width: 0.5),
+        ),
+        child: Text(
+          text,
+          style: TextStyle(color: _p.secondaryLabel, fontSize: 11.5),
+        ),
+      );
+
+  Widget _noteField() => CupertinoTextField(
+        key: const Key('chalk-note-input'),
+        controller: _note,
+        maxLength: kChalkNoteMax,
+        placeholder: '备注名（可选，留空自动命名）',
+        style: TextStyle(color: _p.label, fontSize: 15),
+        cursorColor: _p.accent,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: _p.field,
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(color: _p.fieldBorder),
+        ),
+        onChanged: (_) => setState(_disarm),
+      );
 
   Widget _sectionLabel(String text) => Text(
         text,
@@ -299,7 +358,7 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
   /// 预览：一支实体粉笔 + 用真实渲染管线画的一段试写。
   Widget _preview(ChalkPreset p) {
     return Container(
-      height: 92,
+      height: 84,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(14),
         gradient: const LinearGradient(
@@ -342,21 +401,39 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
           Semantics(
             button: true,
             selected: i == selected,
-            label: '粉笔色 ${ChalkPreset.hex6(kChalkSwatches[i])}',
+            label: '粉笔色 ${chalkColorWord(kChalkSwatches[i])}',
             child: GestureDetector(
               key: ValueKey('chalk-swatch-$i'),
               behavior: HitTestBehavior.opaque,
               onTap: () => _setColor(kChalkSwatches[i]),
               child: Container(
-                width: 38,
-                height: 38,
+                width: 40,
+                height: 40,
+                padding: const EdgeInsets.all(4),
                 decoration: BoxDecoration(
-                  color: kChalkSwatches[i],
                   shape: BoxShape.circle,
-                  border: Border.all(
-                    color: i == selected ? _p.label : _p.separator,
-                    width: i == selected ? 2.5 : 1,
+                  color: i == selected
+                      ? _p.label.withValues(alpha: 0.10)
+                      : const Color(0x00000000),
+                  border: i == selected
+                      ? Border.all(color: _p.label, width: 1.5)
+                      : null,
+                ),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: kChalkSwatches[i],
+                    shape: BoxShape.circle,
+                    border: Border.all(color: _p.separator, width: 0.5),
                   ),
+                  child: i == selected
+                      ? Icon(
+                          CupertinoIcons.check_mark,
+                          size: 15,
+                          color: kChalkSwatches[i].computeLuminance() > 0.55
+                              ? const Color(0xFF1C1C1E)
+                              : const Color(0xFFFFFFFF),
+                        )
+                      : null,
                 ),
               ),
             ),
@@ -394,9 +471,7 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
                     height: 44,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: _brush == b
-                          ? _p.thumb
-                          : const Color(0x00000000),
+                      color: _brush == b ? _p.thumb : const Color(0x00000000),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
@@ -423,25 +498,29 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
     required double min,
     required double max,
     required String display,
+    required List<Color> gradient,
     required ValueChanged<double> onChanged,
+    Key? sliderKey,
     int? divisions,
-    double valueWidth = 76,
+    double valueWidth = 68,
   }) {
     return Row(
       children: [
         SizedBox(
           width: 56,
           child: Text(label,
-              style:
-                  TextStyle(color: _p.secondaryLabel, fontSize: 12.5)),
+              style: TextStyle(color: _p.secondaryLabel, fontSize: 12.5)),
         ),
         Expanded(
-          child: CupertinoSlider(
+          child: ChalkSlider(
+            key: sliderKey,
             value: value.clamp(min, max),
             min: min,
             max: max,
             divisions: divisions,
-            activeColor: _p.accent,
+            gradient: gradient,
+            semanticLabel: label,
+            valueLabel: display,
             onChanged: onChanged,
           ),
         ),
@@ -459,85 +538,106 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
     );
   }
 
-  Widget _actions() {
+  /// 危险/重置操作放在滚动内容末尾，不再占用固定 footer。
+  Widget _dangerActions() {
+    final hasDelete = widget.canDelete && widget.onDelete != null;
+    final hasReset = widget.onResetDefaults != null;
+    if (!hasDelete && !hasReset) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (widget.canDelete && widget.onDelete != null)
-          _textButton(
-            key: const Key('chalk-delete'),
-            label: _confirmDelete ? '再点一次确认删除' : '删除这支粉笔',
-            color: _p.danger,
-            onTap: () {
-              if (_confirmDelete) {
-                widget.onDelete!();
-                widget.onClose();
-              } else {
-                setState(() {
-                  _confirmDelete = true;
-                  _confirmReset = false;
-                });
-                _armTimer();
-              }
-            },
-          ),
-        if (widget.onResetDefaults != null)
-          _textButton(
-            key: const Key('chalk-reset-defaults'),
-            label: _confirmReset ? '再点一次恢复默认 7 支' : '恢复默认 7 支',
-            color: _p.secondaryLabel,
-            onTap: () {
-              if (_confirmReset) {
-                widget.onResetDefaults!();
-                widget.onClose();
-              } else {
-                setState(() {
-                  _confirmReset = true;
-                  _confirmDelete = false;
-                });
-                _armTimer();
-              }
-            },
-          ),
-        const SizedBox(height: 6),
+        Container(height: 1, color: _p.separator.withValues(alpha: 0.7)),
+        const SizedBox(height: 4),
         Row(
           children: [
-            Expanded(
-              child: _textButton(
-                key: const Key('chalk-cancel'),
-                label: '取消',
-                color: _p.secondaryLabel,
-                onTap: widget.onClose,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Semantics(
-                button: true,
-                label: '保存粉笔',
-                child: GestureDetector(
-                  key: const Key('chalk-save'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _save,
-                  child: Container(
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: _p.accent,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text('保存',
-                        style: TextStyle(
-                            color: _p.onAccent,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600)),
-                  ),
+            if (hasDelete)
+              Expanded(
+                child: _textButton(
+                  key: const Key('chalk-delete'),
+                  label: _confirmDelete ? '再点一次确认删除' : '删除这支粉笔',
+                  color: _p.danger,
+                  onTap: () {
+                    if (_confirmDelete) {
+                      widget.onDelete!();
+                      widget.onClose();
+                    } else {
+                      setState(() {
+                        _confirmDelete = true;
+                        _confirmReset = false;
+                      });
+                      _armTimer();
+                    }
+                  },
                 ),
               ),
-            ),
+            if (hasDelete && hasReset)
+              Container(width: 1, height: 18, color: _p.separator),
+            if (hasReset)
+              Expanded(
+                child: _textButton(
+                  key: const Key('chalk-reset-defaults'),
+                  label: _confirmReset ? '再点一次恢复默认' : '恢复默认 7 支',
+                  color: _p.secondaryLabel,
+                  onTap: () {
+                    if (_confirmReset) {
+                      widget.onResetDefaults!();
+                      widget.onClose();
+                    } else {
+                      setState(() {
+                        _confirmReset = true;
+                        _confirmDelete = false;
+                      });
+                      _armTimer();
+                    }
+                  },
+                ),
+              ),
           ],
         ),
       ],
+    );
+  }
+
+  Widget _footerActions() {
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: _textButton(
+              key: const Key('chalk-cancel'),
+              label: '取消',
+              color: _p.secondaryLabel,
+              onTap: widget.onClose,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Semantics(
+              button: true,
+              label: '保存粉笔',
+              child: GestureDetector(
+                key: const Key('chalk-save'),
+                behavior: HitTestBehavior.opaque,
+                onTap: _save,
+                child: Container(
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: _p.accent,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text('保存',
+                      style: TextStyle(
+                          color: _p.onAccent,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600)),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -557,8 +657,13 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
         child: SizedBox(
           height: 44,
           child: Center(
-            child: Text(label,
-                style: TextStyle(color: color, fontSize: 14.5, height: 1.2)),
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: color, fontSize: 13.5, height: 1.2),
+            ),
           ),
         ),
       ),

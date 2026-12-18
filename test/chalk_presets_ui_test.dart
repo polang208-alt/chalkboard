@@ -4,12 +4,14 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chalkboard_mvp/ai/ai_storage.dart' as kv;
 import 'package:chalkboard_mvp/ui/chalk_presets.dart';
+import 'package:chalkboard_mvp/ui/chalk_slider.dart';
 import 'package:chalkboard_mvp/ui/home.dart';
 import 'package:chalkboard_mvp/ui/studio_mode.dart';
 
-Future<void> _pumpHome(WidgetTester tester, {double width = 390}) async {
+Future<void> _pumpHome(WidgetTester tester,
+    {double width = 390, double height = 844}) async {
   saveStudioMode(StudioMode.paged);
-  tester.view.physicalSize = Size(width, 844);
+  tester.view.physicalSize = Size(width, height);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
   // key 随宽度变：同一测试里多次 _pumpHome 时强制重建 State，
@@ -64,10 +66,14 @@ void main() {
       await tester.longPress(find.byKey(const ValueKey('chalk-1')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('chalk-derived-name')), findsOneWidget);
+      expect(find.text('白 · 50 档'), findsOneWidget);
+      expect(find.byIcon(CupertinoIcons.check_mark), findsOneWidget,
+          reason: '选中色块应有对勾，白色也能看出来');
 
       // 第 6 个色板是橙色 0xFFF2B880
       await tester.tap(find.byKey(const ValueKey('chalk-swatch-5')));
       await tester.pump();
+      expect(find.text('浅橙 · 50 档'), findsOneWidget);
       await tester.tap(find.byKey(const Key('chalk-save')));
       await tester.pumpAndSettle();
 
@@ -76,8 +82,7 @@ void main() {
       expect(stored, hasLength(7));
       expect((stored[1] as Map)['color'], 0xFFF2B880);
       expect((stored[1] as Map)['grade'], 50);
-      expect((stored[1] as Map).containsKey('note'), isFalse,
-          reason: '推导名不落盘');
+      expect((stored[1] as Map).containsKey('note'), isFalse, reason: '推导名不落盘');
     });
 
     testWidgets('备注名优先于推导名', (tester) async {
@@ -86,8 +91,7 @@ void main() {
       await tester.longPress(find.byKey(const ValueKey('chalk-1')));
       await tester.pumpAndSettle();
 
-      await tester.enterText(
-          find.byKey(const Key('chalk-note-input')), '标题笔');
+      await tester.enterText(find.byKey(const Key('chalk-note-input')), '标题笔');
       await tester.pump();
       await tester.tap(find.byKey(const Key('chalk-save')));
       await tester.pumpAndSettle();
@@ -96,8 +100,7 @@ void main() {
       expect((_stored()[1] as Map)['note'], '标题笔');
     });
 
-    testWidgets('编辑器里选「粉笔感」并保存 → 落盘 brush 字段，名字不变',
-        (tester) async {
+    testWidgets('编辑器里选「粉笔感」并保存 → 落盘 brush 字段，名字不变', (tester) async {
       await _pumpHome(tester);
       await _openTray(tester);
       await tester.longPress(find.byKey(const ValueKey('chalk-1')));
@@ -142,6 +145,8 @@ void main() {
 
       await tester.longPress(find.byKey(const ValueKey('chalk-0')));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('chalk-delete')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('chalk-delete')));
       await tester.pump();
       expect(_stored(), isEmpty, reason: '第一次点击只是确认提示');
@@ -175,6 +180,8 @@ void main() {
       await _openTray(tester);
       await tester.longPress(find.byKey(const ValueKey('chalk-0')));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('chalk-delete')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('chalk-delete')));
       await tester.pump();
       await tester.tap(find.byKey(const Key('chalk-delete')));
@@ -183,6 +190,8 @@ void main() {
 
       await _openTray(tester);
       await tester.longPress(find.byKey(const ValueKey('chalk-0')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('chalk-reset-defaults')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('chalk-reset-defaults')));
       await tester.pump();
@@ -293,11 +302,16 @@ void main() {
       await tester.longPress(find.byKey(const ValueKey('chalk-0')));
       await tester.pumpAndSettle();
 
+      await tester.ensureVisible(find.byKey(const Key('chalk-delete')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('chalk-delete')));
       await tester.pump();
-      await tester.enterText(
-          find.byKey(const Key('chalk-note-input')), '临时');
+      await tester.ensureVisible(find.byKey(const Key('chalk-note-input')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('chalk-note-input')), '临时');
       await tester.pump();
+      await tester.ensureVisible(find.byKey(const Key('chalk-delete')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('chalk-delete')));
       await tester.pumpAndSettle();
 
@@ -306,6 +320,24 @@ void main() {
           reason: 'sheet 仍然开着');
       await tester.tap(find.byKey(const Key('chalk-cancel')));
       await tester.pumpAndSettle();
+    });
+
+    testWidgets('小屏编辑 sheet：备注名在首屏，危险操作可滚动到达', (tester) async {
+      await _pumpHome(tester, width: 390, height: 780);
+      await _openTray(tester);
+      await tester.longPress(find.byKey(const ValueKey('chalk-0')));
+      await tester.pumpAndSettle();
+
+      final note = find.byKey(const Key('chalk-note-input'));
+      expect(note, findsOneWidget);
+      final noteRect = tester.getRect(note);
+      expect(noteRect.top, greaterThanOrEqualTo(0));
+      expect(noteRect.bottom, lessThanOrEqualTo(780));
+
+      await tester.ensureVisible(find.byKey(const Key('chalk-delete')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('chalk-delete')), findsOneWidget);
     });
 
     testWidgets('饱和度拖到 0 再拖回：色相保留（不会变成红/粉）', (tester) async {
@@ -320,19 +352,17 @@ void main() {
       await tester.longPress(find.byKey(const ValueKey('chalk-0')));
       await tester.pumpAndSettle();
 
-      // 0 色相 / 1 饱和度 / 2 明度 / 3 档位；直接驱动滑条回调，避免手势拖拽的坐标误差
-      final sat = find.byType(CupertinoSlider).at(1);
-      tester.widget<CupertinoSlider>(sat).onChanged!(0.0);
+      // 直接驱动饱和度滑条回调，避免手势拖拽的坐标误差。
+      final sat = find.byKey(const Key('chalk-sat-slider'));
+      tester.widget<ChalkSlider>(sat).onChanged!(0.0);
       await tester.pump();
-      tester.widget<CupertinoSlider>(sat).onChanged!(1.0);
+      tester.widget<ChalkSlider>(sat).onChanged!(1.0);
       await tester.pump();
 
-      final name = tester
-          .widget<Text>(find.byKey(const Key('chalk-derived-name')))
-          .data;
+      final name =
+          tester.widget<Text>(find.byKey(const Key('chalk-derived-name'))).data;
       expect(name, isNotNull);
-      expect(name!.contains('蓝'), isTrue,
-          reason: '色相应保留为蓝，实际是 $name');
+      expect(name!.contains('蓝'), isTrue, reason: '色相应保留为蓝，实际是 $name');
     });
   });
 }
