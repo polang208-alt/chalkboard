@@ -69,10 +69,24 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
   bool _confirmDelete = false;
   bool _confirmReset = false;
   Timer? _disarmTimer;
+  Timer? _saveTimer;
+  bool _dirty = false;
 
   @override
   void dispose() {
     _disarmTimer?.cancel();
+    _saveTimer?.cancel();
+    // 侧滑/系统关闭时补写还没到防抖时间的改动；失败也不能阻塞面板销毁。
+    if (_dirty) {
+      _dirty = false;
+      final draft = _draft;
+      // 系统侧滑关闭时不要在 dispose 阶段同步 setState 父页面，下一帧补写。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        try {
+          widget.onSave(draft);
+        } catch (_) {}
+      });
+    }
     _note.dispose();
     super.dispose();
   }
@@ -94,6 +108,7 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
       _light = hsl.lightness;
       _disarm();
     });
+    _scheduleSave();
   }
 
   /// HSL 滑条：只改被拖的那一维，其余沿用 State 里的值。
@@ -105,12 +120,42 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
       _color = chalkFromHsl(_hue, _sat, _light);
       _disarm();
     });
+    _scheduleSave();
   }
 
-  void _setGrade(int g) => setState(() {
-        _grade = g;
-        _disarm();
-      });
+  void _setGrade(int g) {
+    setState(() {
+      _grade = g;
+      _disarm();
+    });
+    _scheduleSave();
+  }
+
+  /// 自动保存：连续拖滑条时防抖，停止后落盘；关闭/销毁时补写。
+  void _scheduleSave() {
+    _dirty = true;
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(milliseconds: 350), _flushSave);
+  }
+
+  void _flushSave() {
+    _saveTimer?.cancel();
+    _saveTimer = null;
+    if (!_dirty) return;
+    _dirty = false;
+    widget.onSave(_draft);
+  }
+
+  void _cancelPendingSave() {
+    _saveTimer?.cancel();
+    _saveTimer = null;
+    _dirty = false;
+  }
+
+  void _close() {
+    _flushSave();
+    widget.onClose();
+  }
 
   /// 解除删除/恢复默认的二次确认：任何编辑动作都会解除。
   void _disarm() {
@@ -126,11 +171,6 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
     _disarmTimer = Timer(const Duration(seconds: 4), () {
       if (mounted) setState(_disarm);
     });
-  }
-
-  void _save() {
-    widget.onSave(_draft);
-    widget.onClose();
   }
 
   @override
@@ -155,6 +195,26 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              const ChromeSheetGrabber(),
+              const SizedBox(height: 6),
+              SizedBox(
+                height: 44,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        widget.isNew ? '新增粉笔' : '编辑粉笔',
+                        style: TextStyle(
+                            color: _p.secondaryLabel,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            letterSpacing: 0.3),
+                      ),
+                    ),
+                    _closeButton(),
+                  ],
+                ),
+              ),
               Flexible(
                 child: ShaderMask(
                   // 滚动区底部渐隐：既提示还能继续滚，也避免最后一行被
@@ -176,26 +236,6 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const ChromeSheetGrabber(),
-                        const SizedBox(height: 6),
-                        SizedBox(
-                          height: 44,
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  widget.isNew ? '新增粉笔' : '编辑粉笔',
-                                  style: TextStyle(
-                                      color: _p.secondaryLabel,
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w500,
-                                      letterSpacing: 0.3),
-                                ),
-                              ),
-                              _closeButton(),
-                            ],
-                          ),
-                        ),
                         // 名字实时联动：改色/改粗细这里立刻变。
                         Row(
                           children: [
@@ -310,7 +350,6 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
                   ),
                 ),
               ),
-              _footerActions(),
             ],
           ),
         ),
@@ -344,7 +383,10 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
           borderRadius: BorderRadius.circular(9),
           border: Border.all(color: _p.fieldBorder),
         ),
-        onChanged: (_) => setState(_disarm),
+        onChanged: (_) {
+          setState(_disarm);
+          _scheduleSave();
+        },
       );
 
   Widget _sectionLabel(String text) => Text(
@@ -442,52 +484,28 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
     );
   }
 
-  /// 笔刷选择：这一支粉笔用哪种渲染器（预览立即跟着变）。
+  /// 笔刷选择：复用设置页的紧凑分段控件，宽度不再铺满整行。
   Widget _brushPicker() {
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: _p.track,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        children: [
-          for (final b in BrushKind.values)
-            Expanded(
-              child: Semantics(
-                button: true,
-                selected: _brush == b,
-                label: b.label,
-                child: GestureDetector(
-                  key: ValueKey('chalk-brush-${b.id}'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _brush == b
-                      ? null
-                      : () => setState(() {
-                            _brush = b;
-                            _disarm();
-                          }),
-                  child: Container(
-                    height: 44,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: _brush == b ? _p.thumb : const Color(0x00000000),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      b.label,
-                      style: TextStyle(
-                        color: _brush == b ? _p.label : _p.secondaryLabel,
-                        fontSize: 15,
-                        fontWeight:
-                            _brush == b ? FontWeight.w600 : FontWeight.w400,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 180),
+        child: ChromeSegmented<BrushKind>(
+          value: _brush,
+          items: {for (final b in BrushKind.values) b: b.label},
+          itemKeys: {
+            for (final b in BrushKind.values)
+              b: ValueKey('chalk-brush-${b.id}'),
+          },
+          onChanged: (b) {
+            if (b == _brush) return;
+            setState(() {
+              _brush = b;
+              _disarm();
+            });
+            _scheduleSave();
+          },
+        ),
       ),
     );
   }
@@ -555,9 +573,11 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
                 child: _textButton(
                   key: const Key('chalk-delete'),
                   label: _confirmDelete ? '再点一次确认删除' : '删除这支粉笔',
+                  icon: CupertinoIcons.trash,
                   color: _p.danger,
                   onTap: () {
                     if (_confirmDelete) {
+                      _cancelPendingSave();
                       widget.onDelete!();
                       widget.onClose();
                     } else {
@@ -577,9 +597,11 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
                 child: _textButton(
                   key: const Key('chalk-reset-defaults'),
                   label: _confirmReset ? '再点一次恢复默认' : '恢复默认 7 支',
+                  icon: CupertinoIcons.arrow_counterclockwise,
                   color: _p.secondaryLabel,
                   onTap: () {
                     if (_confirmReset) {
+                      _cancelPendingSave();
                       widget.onResetDefaults!();
                       widget.onClose();
                     } else {
@@ -598,54 +620,12 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
     );
   }
 
-  Widget _footerActions() {
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Row(
-        children: [
-          Expanded(
-            child: _textButton(
-              key: const Key('chalk-cancel'),
-              label: '取消',
-              color: _p.secondaryLabel,
-              onTap: widget.onClose,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Semantics(
-              button: true,
-              label: '保存粉笔',
-              child: GestureDetector(
-                key: const Key('chalk-save'),
-                behavior: HitTestBehavior.opaque,
-                onTap: _save,
-                child: Container(
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: _p.accent,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text('保存',
-                      style: TextStyle(
-                          color: _p.onAccent,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600)),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _textButton({
     Key? key,
     required String label,
     required Color color,
     required VoidCallback onTap,
+    IconData? icon,
   }) {
     return Semantics(
       button: true,
@@ -657,12 +637,24 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
         child: SizedBox(
           height: 44,
           child: Center(
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: color, fontSize: 13.5, height: 1.2),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (icon != null) ...[
+                  Icon(icon, size: 16, color: color),
+                  const SizedBox(width: 5),
+                ],
+                Flexible(
+                  child: Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: color, fontSize: 13.5, height: 1.2),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -675,8 +667,9 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
       button: true,
       label: '关闭',
       child: GestureDetector(
+        key: const Key('chalk-close'),
         behavior: HitTestBehavior.opaque,
-        onTap: widget.onClose,
+        onTap: _close,
         child: SizedBox(
           width: 44,
           height: 44,

@@ -348,6 +348,19 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         ? _presets[_chalk.clamp(0, _presets.length - 1)]
         : _presets[index];
     final canDelete = !isNew && _presets.length > kChalkPresetMin;
+    // 自动保存会多次回调：新增时第一次落成“新下标”，后续更新同一支，
+    // 不能每次都当成新增再 append 一份。
+    int? savedIndex = index;
+    void savePreset(ChalkPreset p) {
+      if (savedIndex == null) {
+        if (_presets.length >= kChalkPresetMax) return;
+        _applyPreset(p, null);
+        savedIndex = _presets.length - 1;
+      } else {
+        _applyPreset(p, savedIndex);
+      }
+    }
+
     showChromeNativeSheet<void>(
       context,
       entrypoint: chromeSheetEntrypoint,
@@ -361,7 +374,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         switch (name) {
           case 'chalkEdit.save':
             final p = ChalkPreset.fromJson((args as Map)['preset']);
-            if (p != null) _applyPreset(p, index);
+            if (p != null) savePreset(p);
           case 'chalkEdit.delete':
             if (index != null) _deletePreset(index);
           case 'chalkEdit.reset':
@@ -376,7 +389,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         initial: initial,
         isNew: isNew,
         canDelete: canDelete,
-        onSave: (p) => _applyPreset(p, index),
+        onSave: savePreset,
         onDelete: isNew ? null : () => _deletePreset(index),
         onResetDefaults: _resetPresets,
         onClose: () => Navigator.of(ctx).pop(),

@@ -93,7 +93,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('chalk-swatch-5')));
     await tester.pump();
     expect(find.text('浅橙 · 50 档'), findsWidgets);
-    await tester.tap(find.byKey(const Key('chalk-save')));
+    await tester.tap(find.byKey(const Key('chalk-close')));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('chalk-derived-name')), findsNothing);

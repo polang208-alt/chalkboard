@@ -74,7 +74,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('chalk-swatch-5')));
       await tester.pump();
       expect(find.text('浅橙 · 50 档'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('chalk-save')));
+      await tester.tap(find.byKey(const Key('chalk-close')));
       await tester.pumpAndSettle();
 
       expect(find.text('浅橙50'), findsOneWidget, reason: '名字按颜色+档位推导');
@@ -93,7 +93,7 @@ void main() {
 
       await tester.enterText(find.byKey(const Key('chalk-note-input')), '标题笔');
       await tester.pump();
-      await tester.tap(find.byKey(const Key('chalk-save')));
+      await tester.tap(find.byKey(const Key('chalk-close')));
       await tester.pumpAndSettle();
 
       expect(find.text('标题笔'), findsOneWidget);
@@ -111,10 +111,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(dry);
       await tester.pump();
-      final save = find.byKey(const Key('chalk-save'));
-      await tester.ensureVisible(save);
-      await tester.pumpAndSettle();
-      await tester.tap(save);
+      await tester.tap(find.byKey(const Key('chalk-close')));
       await tester.pumpAndSettle();
 
       expect((_stored()[1] as Map)['brush'], 'chalk_dry');
@@ -129,7 +126,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('chalk-swatch-6'))); // 红
       await tester.pump();
-      await tester.tap(find.byKey(const Key('chalk-save')));
+      await tester.tap(find.byKey(const Key('chalk-close')));
       await tester.pumpAndSettle();
 
       expect(_stored(), hasLength(8));
@@ -139,12 +136,34 @@ void main() {
       expect(_chalkCount(tester), 8);
     });
 
+    testWidgets('新增后连续自动保存只新增一支，不会重复 append', (tester) async {
+      await _pumpHome(tester);
+      await _openTray(tester);
+      await tester.tap(find.byKey(const Key('chalk-add')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('chalk-swatch-6')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(_stored(), hasLength(8), reason: '第一次改动新增一支');
+
+      await tester.tap(find.byKey(const ValueKey('chalk-swatch-5')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(_stored(), hasLength(8), reason: '后续改动更新同一支');
+
+      await tester.tap(find.byKey(const Key('chalk-close')));
+      await tester.pumpAndSettle();
+      expect(_stored(), hasLength(8));
+    });
+
     testWidgets('删除需要二次确认，删完落盘', (tester) async {
       await _pumpHome(tester);
       await _openTray(tester);
 
       await tester.longPress(find.byKey(const ValueKey('chalk-0')));
       await tester.pumpAndSettle();
+      expect(find.byIcon(CupertinoIcons.trash), findsOneWidget);
       await tester.ensureVisible(find.byKey(const Key('chalk-delete')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('chalk-delete')));
@@ -191,6 +210,8 @@ void main() {
       await _openTray(tester);
       await tester.longPress(find.byKey(const ValueKey('chalk-0')));
       await tester.pumpAndSettle();
+      expect(
+          find.byIcon(CupertinoIcons.arrow_counterclockwise), findsOneWidget);
       await tester.ensureVisible(find.byKey(const Key('chalk-reset-defaults')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('chalk-reset-defaults')));
@@ -310,15 +331,18 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('chalk-note-input')), '临时');
       await tester.pump();
+      // 自动保存把备注名写入，但不会把这一支删掉。
+      await tester.pump(const Duration(milliseconds: 400));
       await tester.ensureVisible(find.byKey(const Key('chalk-delete')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('chalk-delete')));
       await tester.pumpAndSettle();
 
-      expect(_stored(), isEmpty, reason: '改过备注名后确认已解除，这一下只是重新进入确认');
-      expect(find.byKey(const Key('chalk-cancel')), findsOneWidget,
+      expect(_stored(), hasLength(7), reason: '改过备注名后确认已解除，这一下只是重新进入确认，不会删除');
+      expect((_stored()[0] as Map)['note'], '临时');
+      expect(find.byKey(const Key('chalk-close')), findsOneWidget,
           reason: 'sheet 仍然开着');
-      await tester.tap(find.byKey(const Key('chalk-cancel')));
+      await tester.tap(find.byKey(const Key('chalk-close')));
       await tester.pumpAndSettle();
     });
 

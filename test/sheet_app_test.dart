@@ -109,8 +109,8 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('chalk-swatch-5')));
     await tester.pump();
-    await tester.tap(find.byKey(const Key('chalk-save')));
-    await tester.pump();
+    // 自动保存防抖 350ms。
+    await tester.pump(const Duration(milliseconds: 400));
 
     expect(requests.single.$1, 'chalkEdit.save');
     final saved = ChalkPreset.fromJson((requests.single.$2! as Map)['preset']);
