@@ -332,9 +332,14 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
                               height: 1.45),
                         ),
                         const SizedBox(height: 6),
-                        _sectionLabel('笔刷'),
-                        const SizedBox(height: 6),
-                        _brushPicker(),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            _sectionLabel('笔刷'),
+                            const SizedBox(width: 12),
+                            Flexible(child: _brushPicker()),
+                          ],
+                        ),
                         const SizedBox(height: 4),
                         Text(
                           '细腻：均匀颗粒；粗糙：毛边、石板孔隙、轻重有浓淡。',
@@ -486,26 +491,22 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
 
   /// 笔刷选择：复用设置页的紧凑分段控件，宽度不再铺满整行。
   Widget _brushPicker() {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 180),
-        child: ChromeSegmented<BrushKind>(
-          value: _brush,
-          items: {for (final b in BrushKind.values) b: b.label},
-          itemKeys: {
-            for (final b in BrushKind.values)
-              b: ValueKey('chalk-brush-${b.id}'),
-          },
-          onChanged: (b) {
-            if (b == _brush) return;
-            setState(() {
-              _brush = b;
-              _disarm();
-            });
-            _scheduleSave();
-          },
-        ),
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 180),
+      child: ChromeSegmented<BrushKind>(
+        value: _brush,
+        items: {for (final b in BrushKind.values) b: b.label},
+        itemKeys: {
+          for (final b in BrushKind.values) b: ValueKey('chalk-brush-${b.id}'),
+        },
+        onChanged: (b) {
+          if (b == _brush) return;
+          setState(() {
+            _brush = b;
+            _disarm();
+          });
+          _scheduleSave();
+        },
       ),
     );
   }

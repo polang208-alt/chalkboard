@@ -364,6 +364,22 @@ void main() {
       expect(find.byKey(const Key('chalk-delete')), findsOneWidget);
     });
 
+    testWidgets('笔刷标题与选项在同一行', (tester) async {
+      await _pumpHome(tester);
+      await _openTray(tester);
+      await tester.longPress(find.byKey(const ValueKey('chalk-0')));
+      await tester.pumpAndSettle();
+
+      final dry = find.byKey(const ValueKey('chalk-brush-chalk_dry'));
+      await tester.ensureVisible(dry);
+      await tester.pumpAndSettle();
+      final title = tester.getRect(find.text('笔刷'));
+      final brush = tester.getRect(dry);
+      expect((title.center.dy - brush.center.dy).abs(), lessThan(12),
+          reason: '笔刷标题与分段选项应处于同一行');
+      expect(brush.left, greaterThan(title.right));
+    });
+
     testWidgets('饱和度拖到 0 再拖回：色相保留（不会变成红/粉）', (tester) async {
       kv.write(
         kChalkPresetsKey,
