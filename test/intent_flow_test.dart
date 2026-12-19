@@ -66,8 +66,8 @@ void main() {
     expect(field.bottom, lessThanOrEqualTo(844 - 320));
     expect(field.top, greaterThanOrEqualTo(0));
     // 提交按钮也要在键盘上方，否则用户提交不了。
-    final submit = tester.getRect(
-        find.byKey(const Key('intent-primary-交给 AI')));
+    final submit =
+        tester.getRect(find.byKey(const Key('intent-primary-交给 AI')));
     expect(submit.bottom, lessThanOrEqualTo(844 - 320));
   });
 
@@ -87,9 +87,19 @@ void main() {
     await waitStrokes(tester, before);
     expect(board(tester).engine.doc.strokes.length, greaterThan(before));
 
-    // 状态条说明：必须明示是本地规则，且列出做了什么。
-    expect(find.textContaining('已改用本地规则'), findsOneWidget);
-    expect(find.textContaining('画：猫'), findsOneWidget);
+    // B 结果态：必须明示是本地兜底；细节按需展开。
+    expect(find.textContaining('AI 暂时不可用，已用本地画法完成'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('ai-notice-details')));
+    await tester.pumpAndSettle();
+    expect(find.text('AI 操作详情'), findsOneWidget);
+    expect(find.text('AI 的理解'), findsOneWidget);
+    expect(find.text('已完成'), findsOneWidget);
+    expect(find.textContaining('画：猫'), findsWidgets);
+    await tester.tap(find.byKey(const Key('ai-details-close')));
+    await tester.pumpAndSettle();
+    // B 结果态短时停留后自动消失。
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.byKey(const Key('ai-result-notice')), findsNothing);
 
     // 整轮 AI 编辑进普通撤销栈：工具坞撤销一次就撤掉整轮（不再有「撤销 AI 修改」入口）。
     expect(find.text('撤销 AI 修改'), findsNothing);
@@ -115,7 +125,10 @@ void main() {
     await tester.tap(find.byKey(const Key('intent-primary-交给 AI')));
     await tester.pump();
 
-    // 规划/落笔期间状态条可点（弹窗已关闭，这是唯一入口）。
+    // 规划/落笔期间 A 工作态可取消（延迟 350ms 出现，避免快请求闪烁）。
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const Key('ai-working-notice')), findsOneWidget);
+    expect(find.textContaining('AI 正在看画布'), findsOneWidget);
     final cancel = find.byKey(const Key('intent-cancel'));
     expect(cancel.evaluate(), isNotEmpty);
     await tester.tap(cancel);
@@ -152,7 +165,11 @@ void main() {
     await tester.pumpAndSettle();
 
     // 说清是「续写」需要模型读板面——而不是「换个词试试」。
+    expect(find.byKey(const Key('ai-error-notice')), findsOneWidget);
     expect(find.textContaining('需要模型'), findsOneWidget);
+    // C 异常态不自动消失。
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.byKey(const Key('ai-error-notice')), findsOneWidget);
     // 且一个笔画都不许画。
     expect(board(tester).engine.doc.strokes.length, before);
     await tester.pump(const Duration(seconds: 31));
@@ -224,8 +241,7 @@ void main() {
     expect(find.text('撤销 AI 修改'), findsNothing);
   });
 
-  testWidgets('长按 AI：智能完善（非空板 + 模型不可用 → 明说需要模型，不落笔）',
-      (tester) async {
+  testWidgets('长按 AI：智能完善（非空板 + 模型不可用 → 明说需要模型，不落笔）', (tester) async {
     AiConfig.save(const AiConfig(
         endpoint: 'http://127.0.0.1:9/v1', apiKey: '', model: 'm'));
     await boot(tester);
@@ -268,13 +284,11 @@ void main() {
 
     await writing.up();
     await tester.pump();
-    expect(board(tester).engine.doc.strokes.length, 1,
-        reason: '只有用户自己那一笔');
+    expect(board(tester).engine.doc.strokes.length, 1, reason: '只有用户自己那一笔');
     await tester.pump(const Duration(seconds: 31));
   });
 
-  testWidgets('空板长按：随机发挥（场景绘画本地兜底 / 文字+配图需要模型）',
-      (tester) async {
+  testWidgets('空板长按：随机发挥（场景绘画本地兜底 / 文字+配图需要模型）', (tester) async {
     AiConfig.save(const AiConfig(
         endpoint: 'http://127.0.0.1:9/v1', apiKey: '', model: 'm'));
     await boot(tester);

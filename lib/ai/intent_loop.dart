@@ -83,10 +83,17 @@ class IntentLoopResult {
   final List<StepReport> steps;
 
   /// done | empty | unclear | maxSteps | timeout | noProgress | cancelled |
-  /// rejected | needsModel | error
+  /// rejected | needsModel | error | local
   final String stopReason;
 
-  const IntentLoopResult(this.steps, this.stopReason);
+  /// 终止时的模型结果（done/unclear/empty/local 等）；供 UI 生成回执和详情。
+  final IntentOutcome? outcome;
+
+  /// 规划/提交抛出的异常；供 UI 分类错误文案和诊断信息。
+  final Object? error;
+
+  const IntentLoopResult(this.steps, this.stopReason,
+      {this.outcome, this.error});
 }
 
 /// 有界循环：观察 → 计划 → 落笔 → 回传，最多 [IntentLoopConfig.maxSteps] 步、
@@ -106,16 +113,15 @@ Future<IntentLoopResult> runIntentLoop({
   final steps = <StepReport>[];
   String? feedback;
   var noProgress = 0;
+  IntentOutcome? lastOutcome;
 
   for (var step = 1; step <= config.maxSteps; step++) {
     if (isCancelled()) return IntentLoopResult(steps, 'cancelled');
     if (now().difference(start) >= config.maxDuration) {
-      return IntentLoopResult(steps, 'timeout');
+      return IntentLoopResult(steps, 'timeout', outcome: lastOutcome);
     }
     trace(
-      step == 1
-          ? 'AI 正在看板面…（点此取消）'
-          : 'AI 第 $step 步：正在看板面…（点此取消）',
+      step == 1 ? 'AI 正在看板面…（点此取消）' : 'AI 第 $step 步：正在看板面…（点此取消）',
       60,
     );
 
@@ -126,19 +132,22 @@ Future<IntentLoopResult> runIntentLoop({
       return IntentLoopResult(steps, 'cancelled');
     } on IntentRejected catch (e) {
       trace('${e.reason}，未落笔；可以再说一次或换个说法', 8);
-      return IntentLoopResult(steps, 'rejected');
+      return IntentLoopResult(steps, 'rejected', error: e);
     } on IntentNeedsModel catch (e) {
       trace('「${e.goalLabel}」需要模型读板面，本地做不了', 8);
-      return IntentLoopResult(steps, 'needsModel');
+      return IntentLoopResult(steps, 'needsModel', error: e);
     } catch (e) {
       trace('AI 失败：$e', 6);
-      return IntentLoopResult(steps, 'error');
+      return IntentLoopResult(steps, 'error', error: e);
     }
-    if (isCancelled()) return IntentLoopResult(steps, 'cancelled');
+    lastOutcome = outcome;
+    if (isCancelled()) {
+      return IntentLoopResult(steps, 'cancelled', outcome: outcome);
+    }
 
     if (outcome.goal == IntentGoal.done) {
       trace('AI 完成：${outcome.understanding}', 6);
-      return IntentLoopResult(steps, 'done');
+      return IntentLoopResult(steps, 'done', outcome: outcome);
     }
     if (outcome.goal == IntentGoal.unclear) {
       trace(
@@ -146,7 +155,7 @@ Future<IntentLoopResult> runIntentLoop({
         '（也可以直接说「写 …」或「画 …」）',
         10,
       );
-      return IntentLoopResult(steps, 'unclear');
+      return IntentLoopResult(steps, 'unclear', outcome: outcome);
     }
     if (outcome.isEmpty) {
       trace(
@@ -154,7 +163,7 @@ Future<IntentLoopResult> runIntentLoop({
             (outcome.fromLocal ? 'AI 不可用，本地规则也没认出可画的东西' : 'AI 没给出可落笔的动作'),
         6,
       );
-      return IntentLoopResult(steps, 'empty');
+      return IntentLoopResult(steps, 'empty', outcome: outcome);
     }
 
     StepCommit committed;
@@ -164,7 +173,7 @@ Future<IntentLoopResult> runIntentLoop({
       // Home 用 unawaited 调 runLoop：commit 异常必须在这里收住并给出 trace，
       // 不能变成未处理异步异常（状态条卡在「落笔中」）。
       trace('落笔失败：$e', 8);
-      return IntentLoopResult(steps, 'error');
+      return IntentLoopResult(steps, 'error', error: e, outcome: outcome);
     }
     final stepCancelled = isCancelled();
     final report = StepReport(
@@ -178,19 +187,23 @@ Future<IntentLoopResult> runIntentLoop({
       cancelled: stepCancelled,
     );
     steps.add(report);
-    if (stepCancelled) return IntentLoopResult(steps, 'cancelled');
+    if (stepCancelled) {
+      return IntentLoopResult(steps, 'cancelled', outcome: outcome);
+    }
     // 本地兜底（AI 不可用）：只跑这一轮，不再请求下一步。
-    if (outcome.fromLocal) return IntentLoopResult(steps, 'local');
+    if (outcome.fromLocal) {
+      return IntentLoopResult(steps, 'local', outcome: outcome);
+    }
 
     final progress = committed.changed || committed.strokes > 0;
     noProgress = progress ? 0 : noProgress + 1;
     if (noProgress >= config.maxNoProgressSteps) {
-      return IntentLoopResult(steps, 'noProgress');
+      return IntentLoopResult(steps, 'noProgress', outcome: outcome);
     }
     if (step == config.maxSteps) break;
     feedback = steps.map((s) => s.promptLine).join('\n');
   }
-  return IntentLoopResult(steps, 'maxSteps');
+  return IntentLoopResult(steps, 'maxSteps', outcome: lastOutcome);
 }
 
 String _clip(String s, int max) {

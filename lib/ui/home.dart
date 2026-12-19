@@ -66,6 +66,7 @@ import '../storage/repo_factory.dart' show openDefaultRepo, ProjectRepo;
 import 'controllers/export_controller.dart';
 import 'brush_settings.dart';
 import 'controllers/ai_intent_controller.dart';
+import 'controllers/ai_notice.dart';
 import 'controllers/session_controller.dart';
 import 'board_thumb.dart';
 import 'bench.dart';
@@ -77,6 +78,7 @@ import 'chrome/chrome.dart';
 import 'compact_dock.dart';
 import 'gestures/pointer_arbiter.dart';
 import '../infinite/infinite_view.dart';
+import 'pages/ai_notice_details_sheet.dart';
 import 'pages/board_sheet.dart';
 import 'pages/chalk_edit_sheet.dart';
 import 'pages/doodle_sheet.dart';
@@ -112,9 +114,20 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   // ---- 模式2：无限画布（懒初始化，壳层只持引用） ----
   late final InfiniteEngine _infinite = InfiniteEngine();
 
-  // ---- 顶部状态条（描摹进度 / AI 状态） ----
+  // ---- 顶部状态条（描摹/导出等非 AI 操作） ----
   String? _traceStatus;
   Timer? _traceTimer;
+
+  // ---- AI 助理提示（A 工作态 / B 结果态 / C 异常态） ----
+  AiNotice? _aiNotice;
+  Timer? _aiNoticeTimer;
+  DateTime? _aiNoticeDismissAt;
+  Timer? _aiWorkShowTimer;
+  Timer? _aiTerminalDelayTimer;
+  AiWorkPhase? _aiWorkPhase;
+  DateTime? _aiWorkVisibleAt;
+  String _aiRunText = '';
+  bool _aiRunEnhance = false;
 
   // ---- AI 助理 ----
 
@@ -255,6 +268,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     _watchedDoc?.removeListener(_onWatchedDocChanged);
     _lifecycle.dispose();
     _traceTimer?.cancel();
+    _aiNoticeTimer?.cancel();
+    _aiWorkShowTimer?.cancel();
+    _aiTerminalDelayTimer?.cancel();
     _sessionCtl.dispose();
     _pages.dispose();
     for (final e in _engines) {
@@ -1942,22 +1958,159 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   final AiIntentController _aiIntent = AiIntentController();
 
-  /// 一步式意图流程：规划 → 避让 → 落笔 → 状态条说明。
+  /// 一步式意图流程：规划 → 避让 → 落笔 → A/B/C 提示。
   /// 全程在弹窗关闭后进行，用户不用在弹窗里等。
-  Future<void> _runIntent(String text) => _aiIntent.runLoop(
-        text,
-        plan: (step, feedback) => _planIntent(text, stepFeedback: feedback),
-        commit: _commitIntent,
-        trace: (m, s) => _setTrace(m, holdSeconds: s),
-      );
+  Future<void> _runIntent(String text) async {
+    if (_aiIntent.busy) return;
+    _beginAiNotice(text: text, enhance: false);
+    await _aiIntent.runLoop(
+      text,
+      plan: (step, feedback) => _planIntent(text, stepFeedback: feedback),
+      commit: _commitIntent,
+      trace: (m, s) {},
+      onPhase: _onAiWorkPhase,
+      onTerminal: _onAiTerminal,
+    );
+  }
 
   /// 长按 AI：智能完善当前黑板（统一提示词，模型自行判断；空板随机发挥）。
-  Future<void> _runEnhance() => _aiIntent.run(
-        '',
-        plan: (text) => _planIntent(text, enhance: true),
-        commit: _commitIntent,
-        trace: (m, s) => _setTrace(m, holdSeconds: s),
-      );
+  Future<void> _runEnhance() async {
+    if (_aiIntent.busy) return;
+    _beginAiNotice(text: '', enhance: true);
+    await _aiIntent.run(
+      '',
+      plan: (text) => _planIntent(text, enhance: true),
+      commit: _commitIntent,
+      trace: (m, s) {},
+      onPhase: _onAiWorkPhase,
+      onTerminal: _onAiTerminal,
+    );
+  }
+
+  void _beginAiNotice({required String text, required bool enhance}) {
+    _aiRunText = text;
+    _aiRunEnhance = enhance;
+    _traceTimer?.cancel();
+    _traceTimer = null;
+    _traceStatus = null;
+    _aiNoticeTimer?.cancel();
+    _aiNoticeTimer = null;
+    _aiNoticeDismissAt = null;
+    _aiWorkShowTimer?.cancel();
+    _aiTerminalDelayTimer?.cancel();
+    _aiNotice = null;
+    _aiWorkPhase = AiWorkPhase.preparing;
+    _aiWorkVisibleAt = null;
+    if (mounted) setState(() {});
+    // A 延迟 350ms 出现，避免快请求闪一下；期间阶段变化只更新待显示文案。
+    _aiWorkShowTimer = Timer(const Duration(milliseconds: 350), () {
+      if (!mounted || _aiWorkPhase == null || _aiNotice != null) return;
+      setState(() => _aiWorkVisibleAt = DateTime.now());
+    });
+  }
+
+  void _onAiWorkPhase(AiWorkPhase phase) {
+    if (!mounted || _aiNotice != null || _aiWorkPhase == null) return;
+    if (_aiWorkPhase == phase) return;
+    setState(() => _aiWorkPhase = phase);
+  }
+
+  void _onAiTerminal(AiRunTerminal terminal) {
+    if (!mounted) return;
+    _aiWorkShowTimer?.cancel();
+    _aiWorkShowTimer = null;
+
+    void show() {
+      if (!mounted) return;
+      _aiTerminalDelayTimer?.cancel();
+      _aiTerminalDelayTimer = null;
+      final notice = noticeFromTerminal(terminal);
+      _aiWorkPhase = null;
+      _aiWorkVisibleAt = null;
+      _aiNotice = notice;
+      _scheduleAiNoticeDismiss(notice);
+      setState(() {});
+    }
+
+    final shownAt = _aiWorkVisibleAt;
+    if (shownAt != null) {
+      final elapsed = DateTime.now().difference(shownAt).inMilliseconds;
+      if (elapsed < 400) {
+        _aiTerminalDelayTimer =
+            Timer(Duration(milliseconds: 400 - elapsed), show);
+        return;
+      }
+    }
+    show();
+  }
+
+  void _scheduleAiNoticeDismiss(AiNotice notice, {Duration? duration}) {
+    _aiNoticeTimer?.cancel();
+    _aiNoticeTimer = null;
+    _aiNoticeDismissAt = null;
+    if (!notice.isResult) return;
+    final ms = duration?.inMilliseconds ??
+        switch (notice.terminal) {
+          AiTerminalKind.success => 2500,
+          AiTerminalKind.fallback => 3000,
+          AiTerminalKind.cancelled => 1500,
+          AiTerminalKind.stopped => 2500,
+          _ => 0,
+        };
+    if (ms <= 0) return;
+    _aiNoticeDismissAt = DateTime.now().add(Duration(milliseconds: ms));
+    _aiNoticeTimer = Timer(Duration(milliseconds: ms), () {
+      if (!mounted || !identical(_aiNotice, notice)) return;
+      setState(() {
+        _aiNotice = null;
+        _aiNoticeDismissAt = null;
+      });
+    });
+  }
+
+  void _dismissAiNotice() {
+    _aiNoticeTimer?.cancel();
+    _aiNoticeTimer = null;
+    _aiNoticeDismissAt = null;
+    _aiTerminalDelayTimer?.cancel();
+    _aiTerminalDelayTimer = null;
+    if (mounted) setState(() => _aiNotice = null);
+  }
+
+  Future<void> _openAiDetails(AiNotice notice) async {
+    final remaining = _aiNoticeDismissAt?.difference(DateTime.now());
+    _aiNoticeTimer?.cancel();
+    _aiNoticeTimer = null;
+    await showChromeSheet<void>(
+      context,
+      detents: const [0.6, 1.0],
+      builder: (_) => AiNoticeDetailsSheet(notice: notice),
+    );
+    if (!mounted || !identical(_aiNotice, notice)) return;
+    if (notice.isResult) {
+      final ms = remaining?.inMilliseconds ?? 2500;
+      _scheduleAiNoticeDismiss(notice,
+          duration: Duration(milliseconds: ms < 1200 ? 1200 : ms));
+    }
+  }
+
+  void _onAiNoticeAction(AiNotice notice, AiNoticeAction action) {
+    switch (action) {
+      case AiNoticeAction.details:
+        unawaited(_openAiDetails(notice));
+      case AiNoticeAction.close:
+        _dismissAiNotice();
+      case AiNoticeAction.retry:
+        _dismissAiNotice();
+        unawaited(_aiRunEnhance ? _runEnhance() : _runIntent(_aiRunText));
+      case AiNoticeAction.rephrase:
+        _dismissAiNotice();
+        unawaited(_openIntentSheet(initialText: _aiRunText));
+      case AiNoticeAction.settings:
+        _dismissAiNotice();
+        _openSettings();
+    }
+  }
 
   Future<void> _openIntentSheet({String initialText = ''}) async {
     if (_trayOpen) setState(() => _trayOpen = false);
@@ -2021,9 +2174,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   /// 取消：规划中放弃请求；落笔中立刻停笔（已写的那部分仍算一次可撤销的 AI 编辑）。
   void _cancelIntent() {
     if (!_aiIntent.busy) return;
-    final wasPlanning = _aiIntent.planning;
     _aiIntent.requestCancel();
-    _setTrace(wasPlanning ? '已取消' : '正在停笔…', holdSeconds: 2);
+    _onAiWorkPhase(AiWorkPhase.stopping);
   }
 
   /// 规划：AI 看整板截图给语义动作；失败**只**落本地规则，不换服务再试。
@@ -2066,22 +2218,15 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     }
     var obs = BoardObservation.build(
         doc: doc, area: area, image: image, annotations: _annotations);
-    // 状态条带上「AI 实际看到了什么」：截图尺寸、簇数、其中多少含上一轮的 AI 笔迹。
-    // 模型说「板面是空的」时，这行能直接区分是没截到图、没聚到簇，还是模型自己的判断。
+    // 截图尺寸、簇数只进调试日志，不再进入用户提示。
     final shot = image == null ? '没有截图' : '截图 ${image.pxW}×${image.pxH}';
     final aiClusters = obs.snapshot.regions.where((r) => r.hasAi).length;
-    void showShot() => _setTrace(
-        'AI 正在看板面…（$shot，${obs.snapshot.regions.length} 个簇，'
-        '其中 $aiClusters 个含你上一轮画的）',
-        holdSeconds: 60);
-    showShot();
     debugPrint('[intent] $shot regions=${obs.snapshot.regions.length} '
         'aiClusters=$aiClusters boardEmpty=$boardEmpty '
         'strokes=${doc.strokes.length}');
     // 本地 OCR 只补「区域标注」提示，不改变主流程：未加载/超时/没文字都继续。
     if (image != null && LocalOcr.instance.isLoadedFor(loadOcrLanguage())) {
       if (_aiIntent.cancelRequested) throw const IntentCancelled();
-      _setTrace('AI 正在读板面文字…', holdSeconds: 30);
       final added = await _regionOcr.enrich(
         image: image,
         snapshot: obs.snapshot,
@@ -2093,7 +2238,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         obs = BoardObservation.build(
             doc: doc, area: area, image: image, annotations: _annotations);
       }
-      showShot();
     }
 
     if (_aiIntent.cancelRequested) throw const IntentCancelled();
@@ -2169,7 +2313,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         }
         if (reasoningOnly && cfg.thinking != ThinkingMode.off) {
           // 推理型模型把 token 花在推理上：关思考 + 精简重试一次（预算不再递增）。
-          _setTrace('模型只给了推理，正在关闭思考并精简重试…', holdSeconds: 30);
+          _onAiWorkPhase(AiWorkPhase.retrying);
           try {
             plan = await transport.planFor(
                 req(thinking: ThinkingMode.off, repair: true, compact: true));
@@ -2180,8 +2324,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         } else {
           // 截断不再“加大预算”，而是精简输出；其它格式问题只 repair。
           final compactRetry = truncated || reasoningOnly;
-          _setTrace(truncated ? 'AI 输出被截断，正在精简重试…' : 'AI 没按格式回答，正在要求重述…',
-              holdSeconds: 30);
+          _onAiWorkPhase(AiWorkPhase.retrying);
           try {
             plan = await transport
                 .planFor(req(repair: true, compact: compactRetry));
@@ -2353,8 +2496,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     // 优先按真实笔画区域裁剪，而不是模型给的矩形：区域来自笔画簇，更贴内容。
     final region = board.regionAt(t);
     final zoomArea = (region?.rect ?? t).inflate(24);
-    _setTrace(strictMath ? 'AI 逐字符重读算式…（点此取消）' : 'AI 放大重读中…（点此取消）',
-        holdSeconds: 60);
+    // 局部放大重读是内部校验步骤，不单独报状态；A 工作态保持当前阶段。
     CapturedBoard? zoomImg;
     try {
       zoomImg = await BoardCapture.captureRegion(_activeDoc, zoomArea)
@@ -2574,9 +2716,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final navWarnings = nav.warnings;
     final doc = _activeDoc;
     final boardBefore = doc.contentBounds;
-    final navNote = navWarnings.isEmpty
-        ? ''
-        : '\n${navWarnings.map((w) => '! $w').join('\n')}';
     doc.beginBatch(); // 移动与落笔并入同一个撤销单元（工具坞撤销一次撤掉整轮）
     try {
       final moved = BoardTransform.applyMoves(doc, exec.transform);
@@ -2597,13 +2736,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       ));
       final added =
           specs.isEmpty ? const <Stroke>[] : await _writeIntentStrokes(specs);
-      // 停笔也要有明确收尾：已写的那部分仍是一次可撤销的编辑。
-      _setTrace(
-        _aiIntent.cancelRequested
-            ? '已停笔：写入 ${added.length} 笔（可撤销）'
-            : '${outcome.statusText}$navNote',
-        holdSeconds: 8,
-      );
+      // 终态提示由 AiIntentController.onTerminal 统一发出，这里只做落笔收尾。
       HapticFeedback.selectionClick();
       return StepCommit(
         strokes: added.length,
@@ -2613,8 +2746,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     } finally {
       doc.endBatch();
       _aiIntent.writing = false;
-      // 最后一次 _setTrace 发生在 writing 仍为 true 时：这里补一次重建，
-      // 否则工具坞的「AI 忙」会停在这一轮不消失。
       if (mounted) setState(() {});
     }
   }
@@ -2708,8 +2839,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     if (specs.isEmpty) return out;
     final strokeScale = loadStrokeScale();
     final machineBrush = loadMachineBrush(); // 设置页：AI 落笔用的笔刷
-    final total = specs.length;
-    var written = 0;
     // 同 _applyTraceResult：收尾固定回同一个引擎，不随翻板/切模式漂移。
     final importEngine = _mode == StudioMode.paged && _engines.isNotEmpty
         ? _engines[_page.clamp(0, _engines.length - 1)]
@@ -2738,18 +2867,11 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         }
         final committed = doc.endStroke();
         if (committed != null) out.add(committed);
-        written++;
-        if (written % 8 == 0 || written == total) {
-          _setTrace('AI 落笔中 $written/$total 笔…', holdSeconds: 30);
-        }
         await Future<void>.delayed(const Duration(milliseconds: 8));
       }
     } finally {
       importEngine?.endImport();
     }
-    _setTrace(_aiIntent.cancelRequested
-        ? '已停笔：写入 ${out.length}/$total 笔'
-        : 'AI 已落笔 ${out.length} 笔');
     return out;
   }
 
@@ -3049,24 +3171,270 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   }
 
   Widget _hintChip() {
-    // 描摹/任务状态：顶部居中，青边框；没有状态时不占位。
+    // AI 提示优先：A 工作态 / B 结果态 / C 异常态，同一时刻只显示一个。
+    final notice = _aiNotice;
+    if (notice != null) return Center(child: _aiNoticeCard(notice));
+    final phase = _aiWorkPhase;
+    if (phase != null && _aiWorkVisibleAt != null) {
+      return Center(child: _aiWorkingCard(phase));
+    }
+    // 描摹/导出等非 AI 状态：保留原有顶部状态条。
     final ts = _traceStatus;
     if (ts == null) return const SizedBox.shrink();
-    // AI 规划/落笔中：状态条可点 = 取消/停笔（弹窗已关闭，没有别的入口）。
-    // affordance 必须可见：光能点但看不出能点，等于没有取消入口。
-    if (_aiIntent.planning || _aiIntent.writing) {
-      return Center(
-        child: GestureDetector(
-          key: const Key('intent-cancel'),
-          behavior: HitTestBehavior.opaque,
-          onTap: _cancelIntent,
-          child: _chipBody(ts, action: _aiIntent.writing ? '点此停笔' : '点此取消'),
-        ),
-      );
-    }
     return IgnorePointer(
       child: Center(
         child: _chipBody(ts),
+      ),
+    );
+  }
+
+  Widget _aiWorkingCard(AiWorkPhase phase) {
+    final action = _aiIntent.busy ? workingActionLabel(phase) : null;
+    final maxWidth = math.min(MediaQuery.sizeOf(context).width - 32, 360.0);
+    return ConstrainedBox(
+      constraints: BoxConstraints(minWidth: 180, maxWidth: maxWidth),
+      child: Container(
+        key: const Key('ai-working-notice'),
+        constraints: const BoxConstraints(minHeight: 44),
+        padding: const EdgeInsets.only(left: 14, right: 4),
+        decoration: BoxDecoration(
+          color: const Color(0xCC000000),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: const Color(0x1FFFFFFF)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Color(0xFF9FD8E8),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                workingTitle(phase),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w500),
+              ),
+            ),
+            if (action != null)
+              GestureDetector(
+                key: const Key('intent-cancel'),
+                behavior: HitTestBehavior.opaque,
+                onTap: _cancelIntent,
+                child: SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: Center(
+                    child: Text(
+                      action,
+                      style: const TextStyle(
+                          color: Color(0xFF9FD8E8),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ),
+              )
+            else
+              const SizedBox(width: 10),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _aiNoticeCard(AiNotice notice) {
+    if (notice.isResult) return _aiResultCard(notice);
+    return _aiErrorCard(notice);
+  }
+
+  Widget _aiResultCard(AiNotice notice) {
+    final maxWidth = math.min(MediaQuery.sizeOf(context).width - 32, 360.0);
+    final isFallback = notice.terminal == AiTerminalKind.fallback;
+    final hasDetails = notice.actions.contains(AiNoticeAction.details);
+    return ConstrainedBox(
+      constraints: BoxConstraints(minWidth: 180, maxWidth: maxWidth),
+      child: Container(
+        key: const Key('ai-result-notice'),
+        constraints: const BoxConstraints(minHeight: 44),
+        padding: const EdgeInsets.only(left: 12, right: 4),
+        decoration: BoxDecoration(
+          color: const Color(0xC7000000),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0x1FFFFFFF)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              isFallback
+                  ? CupertinoIcons.info_circle
+                  : CupertinoIcons.check_mark_circled_solid,
+              size: 18,
+              color: isFallback
+                  ? const Color(0xFFFFD60A)
+                  : const Color(0xFF30D158),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                notice.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600),
+              ),
+            ),
+            if (hasDetails)
+              GestureDetector(
+                key: const Key('ai-notice-details'),
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _onAiNoticeAction(notice, AiNoticeAction.details),
+                child: SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: Center(
+                    child: Text(
+                      actionLabel(AiNoticeAction.details),
+                      style: const TextStyle(
+                          color: Color(0xFF9FD8E8),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ),
+              )
+            else
+              const SizedBox(width: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _aiErrorCard(AiNotice notice) {
+    final maxWidth = math.min(MediaQuery.sizeOf(context).width - 32, 380.0);
+    final warning = notice.terminal == AiTerminalKind.unclear ||
+        notice.terminal == AiTerminalKind.empty ||
+        notice.terminal == AiTerminalKind.partial;
+    final tone = warning ? const Color(0xFFFFD60A) : const Color(0xFFFF453A);
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth),
+      child: Container(
+        key: const Key('ai-error-notice'),
+        padding: const EdgeInsets.fromLTRB(14, 10, 4, 10),
+        decoration: BoxDecoration(
+          color: const Color(0xDB000000),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: tone.withValues(alpha: 0.35)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 3),
+                  child: Icon(
+                    warning
+                        ? CupertinoIcons.exclamationmark_triangle
+                        : CupertinoIcons.exclamationmark_circle,
+                    size: 18,
+                    color: tone,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Text(
+                      notice.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          height: 1.3),
+                    ),
+                  ),
+                ),
+                GestureDetector(
+                  key: const Key('ai-notice-close'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _dismissAiNotice,
+                  child: const SizedBox(
+                    width: 40,
+                    height: 40,
+                    child: Center(
+                      child: Icon(CupertinoIcons.xmark,
+                          size: 15, color: Color(0x99FFFFFF)),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (notice.body != null && notice.body!.trim().isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(left: 26, right: 10, top: 2),
+                child: Text(
+                  notice.body!,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      color: Color(0xB8FFFFFF), fontSize: 12.5, height: 1.35),
+                ),
+              ),
+            if (notice.actions.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(left: 18, top: 2),
+                child: Wrap(
+                  spacing: 4,
+                  runSpacing: 0,
+                  children: [
+                    for (final action in notice.actions)
+                      GestureDetector(
+                        key: ValueKey('ai-notice-action-${action.name}'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => _onAiNoticeAction(notice, action),
+                        child: ConstrainedBox(
+                          constraints:
+                              const BoxConstraints(minWidth: 44, minHeight: 44),
+                          child: Center(
+                            child: Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 8),
+                              child: Text(
+                                actionLabel(action),
+                                style: TextStyle(
+                                    color: action == AiNoticeAction.details
+                                        ? const Color(0xFF9FD8E8)
+                                        : Colors.white,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

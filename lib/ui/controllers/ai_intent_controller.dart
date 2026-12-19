@@ -3,6 +3,7 @@ import '../../ai/intent_loop.dart';
 import '../../ai/intent_plan.dart';
 import '../../ai/intent_transport.dart'
     show HttpIntentTransport, IntentCancelled, IntentNeedsModel, IntentRejected;
+import 'ai_notice.dart';
 
 /// AI 意图执行状态（规划/落笔/取消/传输句柄）。
 ///
@@ -42,36 +43,51 @@ class AiIntentController {
 
   /// 取消：置位并断开传输；无论请求是否已经返回都生效。
   /// 一步式意图流程：规划 → 取消检查 → 落笔。错误/取消策略都在这里，
-  /// Home 只提供 plan/commit/trace 三个能力。
+  /// Home 只提供 plan/commit 两个能力；UI 提示通过 onPhase/onTerminal 输出。
   Future<void> run(
     String text, {
     required Future<IntentOutcome> Function(String) plan,
     required Future<void> Function(IntentOutcome) commit,
     required void Function(String message, int holdSeconds) trace,
+    void Function(AiWorkPhase phase)? onPhase,
+    void Function(AiRunTerminal terminal)? onTerminal,
   }) async {
     if (busy) return;
     final run = ++_runId;
     beginPlanning();
+    onPhase?.call(AiWorkPhase.preparing);
     trace('AI 正在看板面…（点此取消）', 60);
+
+    void finish(AiRunTerminal terminal) {
+      if (_runId == run) onTerminal?.call(terminal);
+    }
 
     IntentOutcome outcome;
     try {
       outcome = await plan(text);
     } on IntentCancelled {
-      if (_runId == run) endPlanning();
-      trace('已取消', 2);
+      if (_runId == run) {
+        endPlanning();
+        finish(const AiRunTerminal(kind: AiTerminalKind.cancelled));
+      }
       return;
     } on IntentRejected catch (e) {
-      if (_runId == run) endPlanning();
-      trace('${e.reason}，未落笔；可以再说一次或换个说法', 8);
+      if (_runId == run) {
+        endPlanning();
+        finish(AiRunTerminal(kind: AiTerminalKind.rejected, error: e));
+      }
       return;
     } on IntentNeedsModel catch (e) {
-      if (_runId == run) endPlanning();
-      trace('「${e.goalLabel}」需要模型读板面，本地做不了', 8);
+      if (_runId == run) {
+        endPlanning();
+        finish(AiRunTerminal(kind: AiTerminalKind.needsModel, error: e));
+      }
       return;
     } catch (e) {
-      if (_runId == run) endPlanning();
-      trace('AI 失败：$e', 6);
+      if (_runId == run) {
+        endPlanning();
+        finish(AiRunTerminal(kind: AiTerminalKind.error, error: e));
+      }
       return;
     }
     // clear() 之后迟到的规划结果：不得落笔。
@@ -80,30 +96,34 @@ class AiIntentController {
     // 规划结束：此后取消按钮改为「停笔」。
     endPlanning();
     if (cancelRequested) {
-      trace('已取消', 2);
+      finish(const AiRunTerminal(kind: AiTerminalKind.cancelled));
       return;
     }
     if (outcome.goal == IntentGoal.unclear) {
-      trace(
-        'AI 读不清板面：${outcome.question ?? '能指出是哪一块吗？'}'
-        '（也可以直接说「写 …」或「画 …」）',
-        10,
-      );
+      finish(AiRunTerminal(kind: AiTerminalKind.unclear, outcome: outcome));
       return;
     }
     if (outcome.isEmpty) {
-      trace(
-        emptyOutcomeDetail(outcome) ??
-            (outcome.fromLocal ? 'AI 不可用，本地规则也没认出可画的东西' : 'AI 没给出可落笔的动作'),
-        6,
-      );
+      finish(AiRunTerminal(kind: AiTerminalKind.empty, outcome: outcome));
       return;
     }
+    onPhase?.call(AiWorkPhase.writing);
     try {
       await commit(outcome);
     } catch (e) {
-      trace('落笔失败：$e', 8);
+      finish(AiRunTerminal(
+          kind: outcome.execution.strokes.isNotEmpty
+              ? AiTerminalKind.partial
+              : AiTerminalKind.error,
+          outcome: outcome,
+          error: e));
+      return;
     }
+    finish(AiRunTerminal(
+      kind:
+          outcome.fromLocal ? AiTerminalKind.fallback : AiTerminalKind.success,
+      outcome: outcome,
+    ));
   }
 
   /// 有界多步循环：每步「规划 → 落笔 → 回传」，最多 6 步 / 90 秒。
@@ -116,10 +136,13 @@ class AiIntentController {
     required Future<StepCommit> Function(IntentOutcome) commit,
     required void Function(String message, int holdSeconds) trace,
     IntentLoopConfig config = const IntentLoopConfig(),
+    void Function(AiWorkPhase phase)? onPhase,
+    void Function(AiRunTerminal terminal)? onTerminal,
   }) async {
     if (busy) return;
     final run = ++_runId;
     beginPlanning();
+    onPhase?.call(AiWorkPhase.preparing);
     IntentLoopResult result;
     try {
       result = await runIntentLoop(
@@ -127,6 +150,7 @@ class AiIntentController {
           if (_runId != run) throw const IntentCancelled();
           planning = true;
           writing = false;
+          if (step > 1) onPhase?.call(AiWorkPhase.continuing);
           try {
             return await plan(step, feedback);
           } finally {
@@ -135,6 +159,7 @@ class AiIntentController {
         },
         commit: (outcome) async {
           if (cancelRequested || _runId != run) return StepCommit.none;
+          onPhase?.call(AiWorkPhase.writing);
           // writing 由 _commitIntent 自己置位（它靠 busy 防止并发落笔）；
           // 这里不能提前设 true，否则 _commitIntent 会把自己挡在门外。
           try {
@@ -151,7 +176,7 @@ class AiIntentController {
       // runIntentLoop 内部已兜住 plan/commit 异常；这里再兜一层未预料的
       // 错误，保证控制器状态一定复位（Home 用 unawaited 调用它）。
       trace('AI 失败：$e', 6);
-      result = const IntentLoopResult([], 'error');
+      result = IntentLoopResult([], 'error', error: e);
     } finally {
       if (_runId == run) {
         planning = false;
@@ -160,6 +185,7 @@ class AiIntentController {
     }
     if (_runId != run) return;
     if (result.stopReason == 'cancelled') trace('已取消', 2);
+    onTerminal?.call(terminalFromLoop(result));
   }
 
   void requestCancel() {
