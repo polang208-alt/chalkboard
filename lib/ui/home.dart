@@ -86,6 +86,7 @@ import 'pages/intent_sheet.dart';
 import 'pages/projects_page.dart';
 import 'pages/settings_page.dart';
 import 'pages/trace_sheet.dart';
+import 'pages/visual_explanation_page.dart';
 import 'sheets/sheet_app.dart';
 import 'studio_mode.dart';
 
@@ -559,7 +560,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     );
   }
 
-  /// 「更多」菜单：分享 / 描摹 / 涂鸦 / 设置 / 渲染基准 / 清空当前板。
+  /// 「更多」菜单：文档操作、设置与验证入口。
   List<ChromeMenuItem> _moreMenuItems() => [
         ChromeMenuItem(
           title: '分享当前板',
@@ -578,6 +579,15 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           title: '画一张涂鸦',
           icon: CupertinoIcons.paintbrush,
           onSelected: () => _afterMenu(_openDoodleSheet),
+        ),
+        ChromeMenuItem(
+          title: '板书讲解实验',
+          icon: CupertinoIcons.play_circle,
+          onSelected: () => _afterMenu(() async {
+            await Navigator.of(context).push<void>(
+              CupertinoPageRoute(builder: (_) => const VisualExplanationPage()),
+            );
+          }),
         ),
         ChromeMenuItem(
           title: '设置',
