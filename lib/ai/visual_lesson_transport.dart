@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:schemantic/schemantic.dart' show SchemanticType;
 
 import 'ai_board_mode.dart';
+import 'ai_budget.dart';
 import 'ai_config.dart';
 import 'ai_dialect.dart';
 
@@ -26,6 +27,9 @@ const visualLessonExample = '为什么分数乘法 1/2 × 1/3 等于 1/6？用�
 const _maxSteps = 4;
 const _idle = Duration(seconds: 30);
 const _maxResponse = 256 * 1024;
+const _drawOutputTokens = 4096;
+const _explainOutputTokens = 16384;
+const _explainRetryTokens = 32768;
 const _boardRules =
     '''每步格式：{"title":"标题（32字内）","caption":"一句通俗解释（120字内）","marks":[{"kind":"line","color":"white","points":[[45,65],[285,65],[285,209],[45,209],[45,65]]}]}。
 所有步骤共用一张 360×260 的板，左上为原点，允许 x=18..342、y=18..242；旧线和字仍在，只追加新笔迹，不重复描旧图。
@@ -37,7 +41,7 @@ String _promptFor(AiBoardMode mode, {bool structured = false}) {
       '''你是中文粉笔画师。按用户要求用 1 到 4 个步骤画一幅辨识度高的简笔画，而不是讲解题目。先轮廓，再关键特征，最后按需补色或用线条强调。用 ellipse 和 curve 表现曲线。不要把主体名称写出来当作画。只画新的临时板，不假设存在旧图。
 $_boardRules''',
     _ =>
-      '''你是中文板书老师。用 2 到 4 个简短步骤解释一个能用几何图或分格图说明的问题。解释为什么，不只给答案。不要猜缺失的题目条件。对齐同一条线上的坐标，严谨检查分格、数量、边长和面积。
+      '''你是中文板书老师。优先用 2 到 3 个简短的关键步骤说明为什么，最多 4 步。每步一句说明、只添加必要的图元，不重复画已有线条；用整数坐标，省略装饰。不要猜缺失条件，核对分格、数量、边长和面积。直接输出板书，不写推导草稿或额外文字。
 $_boardRules''',
   };
   return '$instructions\n${structured ? '只输出一个 JSON 对象，唯一的键是 steps，值是按顺序排列的步骤数组。不能用图说明时返回 {"steps":[]}。' : '只输出 JSON Lines（每行一个完整步骤对象），不写数组、Markdown 或结束标记。不能用图说明时只输出 {"unsupported":true}。'}';
@@ -64,6 +68,27 @@ class LessonFailure extends FormatException {
   final LessonFailureKind kind;
   final int? status;
 }
+
+int _lessonOutputTokens(
+  AiConfig config,
+  AiBoardMode mode, {
+  bool expanded = false,
+}) {
+  // 用户可以主动试更高档，不能被另一条请求曾经接受的小预算永久压住。
+  if (config.maxOutputTokens case final explicit?) return explicit;
+  final requested = mode == AiBoardMode.explain
+      ? (expanded ? _explainRetryTokens : _explainOutputTokens)
+      : _drawOutputTokens;
+  final accepted = AiBudgetCache.get(config.endpoint, config.model);
+  return accepted == null ? requested : math.min(requested, accepted);
+}
+
+String? _directBudgetField(AiConfig config) =>
+    switch (AiDialectCache.get(config.endpoint, config.model)?.maxTokens) {
+      MaxTokensField.maxCompletionTokens => 'max_completion_tokens',
+      MaxTokensField.none => null,
+      _ => 'max_tokens',
+    };
 
 void _checkTask(String text, AiBoardMode mode) {
   if (mode != AiBoardMode.draw && mode != AiBoardMode.explain) {
@@ -94,6 +119,56 @@ LessonFailure _httpFailure(int status) => LessonFailure(
   '模型端点拒绝请求（HTTP $status）',
   status: status,
 );
+
+class _BudgetRejected extends LessonFailure {
+  const _BudgetRejected(int status, {this.limit})
+    : super(LessonFailureKind.http, '端点不接受请求的输出上限', status: status);
+
+  final int? limit;
+}
+
+final _budgetFieldInError = RegExp(
+  r'max_(?:completion_|output_)?tokens|output tokens?|输出.{0,10}(?:token|令牌)',
+);
+final _budgetRangeInError = RegExp(
+  r'must be (?:less|at most|between|within|<=)|exceed|at most|too (?:large|high|many)|out of range|maximum (?:allowed|value|of)|超出|不得超过|最大值',
+);
+final _budgetInclusiveLimit = RegExp(
+  r'between\s+[\d,]+\s+and\s+(\d[\d,]*)(?![\d,kKmM])|(?:<=|at most|maximum (?:allowed|value(?: is)?|of)|不得超过|最大值(?:为)?)\s*[:：]?\s*(\d[\d,]*)(?![\d,kKmM])',
+);
+
+/// 在有限的响应片段内识别明确的「预算超范围」，不把错误正文传给 UI。
+Future<LessonFailure> _lessonHttpFailure(http.StreamedResponse response) async {
+  final status = response.statusCode;
+  if (status == 400 || status == 422) {
+    try {
+      final sample = <int>[];
+      final clock = Stopwatch()..start();
+      await for (final chunk in response.stream.timeout(
+        const Duration(seconds: 2),
+      )) {
+        final remaining = 4096 - sample.length;
+        sample.addAll(chunk.take(remaining));
+        if (sample.length == 4096 ||
+            clock.elapsed >= const Duration(seconds: 2)) {
+          break;
+        }
+      }
+      final text = utf8.decode(sample, allowMalformed: true).toLowerCase();
+      if (_budgetFieldInError.hasMatch(text) &&
+          _budgetRangeInError.hasMatch(text)) {
+        final match = _budgetInclusiveLimit.firstMatch(text);
+        final limit = int.tryParse(
+          (match?.group(1) ?? match?.group(2) ?? '').replaceAll(',', ''),
+        );
+        return _BudgetRejected(status, limit: limit);
+      }
+    } catch (_) {
+      // 原 HTTP 状态仍有效；不要把错误响应读不完变成另一次生成。
+    }
+  }
+  return _httpFailure(status);
+}
 
 const _timeout = LessonFailure(LessonFailureKind.timeout, '等待模型超时，请重试');
 const _network = LessonFailure(
@@ -147,10 +222,18 @@ class HttpVisualLessonTransport implements VisualLessonTransport {
   HttpVisualLessonTransport(
     this.config, {
     http.Client Function()? clientFactory,
-  }) : _clientFactory = clientFactory ?? http.Client.new;
+  }) : _clientFactory = clientFactory ?? http.Client.new,
+       _budgetOverride = null;
+
+  HttpVisualLessonTransport._attempt(
+    this.config,
+    this._clientFactory,
+    this._budgetOverride,
+  );
 
   final AiConfig config;
   final http.Client Function() _clientFactory;
+  final int? _budgetOverride;
   final _abort = Completer<void>();
   http.Client? _client;
   @override
@@ -174,11 +257,7 @@ class HttpVisualLessonTransport implements VisualLessonTransport {
     _checkTask(text, mode);
     final uri = _lessonUrl(config.endpoint);
     final dialect = AiDialectCache.get(config.endpoint, config.model);
-    final budgetField = switch (dialect?.maxTokens) {
-      MaxTokensField.maxCompletionTokens => 'max_completion_tokens',
-      MaxTokensField.none => null,
-      _ => 'max_tokens',
-    };
+    final budgetField = _directBudgetField(config);
     final request =
         http.AbortableRequest('POST', uri, abortTrigger: _abort.future)
           ..followRedirects = false
@@ -192,8 +271,8 @@ class HttpVisualLessonTransport implements VisualLessonTransport {
             'model': config.model,
             'stream': true,
             if (budgetField != null)
-              budgetField: math.min(config.maxOutputTokens ?? 4096, 4096),
-            if (dialect?.thinkingFields == true)
+              budgetField: _budgetOverride ?? _lessonOutputTokens(config, mode),
+            if (dialect?.thinkingFields ?? true)
               ...thinkingRequestFields(config.thinking),
             'messages': [
               {'role': 'system', 'content': _promptFor(mode)},
@@ -206,7 +285,7 @@ class HttpVisualLessonTransport implements VisualLessonTransport {
     try {
       final response = await client.send(request).timeout(_idle);
       if (_abort.isCompleted) return;
-      if (response.statusCode != 200) throw _httpFailure(response.statusCode);
+      if (response.statusCode != 200) throw await _lessonHttpFailure(response);
       final input = _boundedBody(response.stream, clock);
       final records = _LessonRecords(mode);
       final contentType = (response.headers['content-type'] ?? '')

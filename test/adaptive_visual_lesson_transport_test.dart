@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:chalkboard_mvp/ai/ai_board_mode.dart';
+import 'package:chalkboard_mvp/ai/ai_budget.dart';
 import 'package:chalkboard_mvp/ai/ai_config.dart';
+import 'package:chalkboard_mvp/ai/ai_dialect.dart';
 import 'package:chalkboard_mvp/ai/visual_lesson_transport.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -51,7 +53,128 @@ http.StreamedResponse _stream(Stream<List<int>> bytes) => http.StreamedResponse(
   headers: {'content-type': 'text/event-stream'},
 );
 
+http.Response _sse(String events) => http.Response(
+  events,
+  200,
+  headers: {'content-type': 'text/event-stream; charset=utf-8'},
+);
+
 void main() {
+  setUp(() {
+    AiBudgetCache.resetForTest();
+    AiDialectCache.resetForTest();
+  });
+
+  for (final withKey in [true, false]) {
+    test('图解自动预算遇到零落笔截断，只在同一端点补一次：${withKey ? 'Genkit' : '直连'}', () async {
+      final sent = <int>[];
+      final source = AdaptiveVisualLessonTransport(
+        AiConfig(
+          endpoint: _config.endpoint,
+          model: _config.model,
+          apiKey: withKey ? _config.apiKey : '',
+        ),
+        clientFactory: () => MockClient((request) async {
+          final body = jsonDecode(request.body) as Map;
+          expect(request.url.toString(), _config.endpoint);
+          expect(body['model'], _config.model);
+          expect(
+            request.headers['authorization'],
+            withKey ? 'Bearer test-key' : null,
+          );
+          if (withKey) _expectStructured(request);
+          sent.add(
+            body[withKey ? 'max_completion_tokens' : 'max_tokens'] as int,
+          );
+          if (sent.length == 1) return _sse(_event('', reason: 'length'));
+          final content = withKey
+              ? '{"steps":[$_step,$_step]}'
+              : '$_step\n$_step';
+          return _sse(_event(content, reason: 'stop'));
+        }),
+      );
+      expect(await source.generate('为什么是六分之一').toList(), hasLength(2));
+      expect(sent, [16384, 32768]);
+    });
+  }
+
+  test('明确配置 32K 不被旧缓存的 4K 吞掉，也不擅自重试', () async {
+    AiBudgetCache.put(_config.endpoint, _config.model, 4096);
+    final sent = <int>[];
+    final source = AdaptiveVisualLessonTransport(
+      _config.copyWith(maxOutputTokens: 32768),
+      clientFactory: () => MockClient((request) async {
+        final body = jsonDecode(request.body) as Map;
+        sent.add(body['max_completion_tokens'] as int);
+        return _sse(_event('', reason: 'length'));
+      }),
+    );
+    await expectLater(
+      source.generate('为什么是六分之一').toList(),
+      throwsA(
+        isA<LessonFailure>().having(
+          (e) => e.message,
+          '实际请求预算',
+          contains('32768 tokens'),
+        ),
+      ),
+    );
+    expect(sent, [32768]);
+  });
+
+  test('自动档尊重已知端点预算，不把相同额度当成一次补救', () async {
+    AiBudgetCache.put(_config.endpoint, _config.model, 8192);
+    final sent = <int>[];
+    final source = AdaptiveVisualLessonTransport(
+      _config,
+      clientFactory: () => MockClient((request) async {
+        final body = jsonDecode(request.body) as Map;
+        sent.add(body['max_completion_tokens'] as int);
+        return _sse(_event('', reason: 'length'));
+      }),
+    );
+    await expectLater(
+      source.generate('为什么是六分之一').toList(),
+      _failure(LessonFailureKind.truncated),
+    );
+    expect(sent, [8192]);
+  });
+
+  test('端点明确拒绝输出预算，只在原端点试一次旧兼容档', () async {
+    final sent = <int>[];
+    final source = AdaptiveVisualLessonTransport(
+      _config,
+      clientFactory: () => MockClient((request) async {
+        expect(request.url.toString(), _config.endpoint);
+        final body = jsonDecode(request.body) as Map;
+        sent.add(body['max_completion_tokens'] as int);
+        if (sent.length == 1) {
+          return http.Response(
+            '{"error":{"message":"max_completion_tokens must be between 1 and 8192"}}',
+            400,
+          );
+        }
+        return _sse(_event('{"steps":[$_step,$_step]}', reason: 'stop'));
+      }),
+    );
+    expect(await source.generate('为什么是六分之一').toList(), hasLength(2));
+    expect(sent, [16384, 8192]);
+  });
+
+  test('没学过端点方言时，明确关闭思考仍送到直连端点', () async {
+    final source = AdaptiveVisualLessonTransport(
+      _config.copyWith(thinking: ThinkingMode.off, maxOutputTokens: 16384),
+      clientFactory: () => MockClient((request) async {
+        final body = jsonDecode(request.body) as Map;
+        expect(body['thinking'], {'type': 'disabled'});
+        expect(body['chat_template_kwargs'], {'enable_thinking': false});
+        expect(body['max_tokens'], 16384);
+        return _sse(_event('$_step\n$_step', reason: 'stop'));
+      }),
+    );
+    expect(await source.generate('为什么是六分之一').toList(), hasLength(2));
+  });
+
   test('Genkit：第一项真实闭合才落笔，不等剩余数组或结束事件', () async {
     final bytes = StreamController<List<int>>();
     final source = AdaptiveVisualLessonTransport(
@@ -130,6 +253,10 @@ void main() {
         expect(request.headers['authorization'], 'Bearer test-key');
         if (calls == 1) {
           _expectStructured(request);
+          expect(
+            (jsonDecode(request.body) as Map)['max_completion_tokens'],
+            4096,
+          );
           return http.Response(
             '{"error":{"message":"unknown stream_options or response_format"}}',
             400,
@@ -208,15 +335,17 @@ void main() {
     (_event('', reason: 'content_filter'), LessonFailureKind.blocked),
   ]) {
     test('SDK 终止原因：${expected.name}，保留已校验步骤', () async {
+      var calls = 0;
       final source = AdaptiveVisualLessonTransport(
         _config,
-        clientFactory: () => MockClient(
-          (_) async => http.Response(
+        clientFactory: () => MockClient((_) async {
+          calls++;
+          return http.Response(
             '${_event('{"steps":[$_step,')}$ending',
             200,
             headers: {'content-type': 'text/event-stream; charset=utf-8'},
-          ),
-        ),
+          );
+        }),
       );
       final steps = <LessonStep>[];
       await expectLater(
@@ -224,6 +353,7 @@ void main() {
         _failure(expected),
       );
       expect(steps, hasLength(1));
+      expect(calls, 1);
     });
   }
 

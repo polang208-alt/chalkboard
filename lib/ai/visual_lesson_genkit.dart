@@ -1,7 +1,7 @@
 part of 'visual_lesson_transport.dart';
 
 /// Endpoint, model and credentials always come from this run's settings.
-/// One fallback is allowed only on a rejected request, before any step was shown.
+/// 至多两次请求：兼容降级或预算补救都只发生在没有已展示步骤时。
 class AdaptiveVisualLessonTransport implements VisualLessonTransport {
   AdaptiveVisualLessonTransport(
     this.config, {
@@ -31,14 +31,19 @@ class AdaptiveVisualLessonTransport implements VisualLessonTransport {
     final uri = _lessonUrl(config.endpoint);
     // The SDK requires a key and builds its URL from a base path. Keep raw
     // control for unkeyed servers, query-routed gateways and explicit thinking.
-    if (config.apiKey.trim().isNotEmpty &&
+    var useSdk =
+        config.apiKey.trim().isNotEmpty &&
         !uri.hasQuery &&
-        config.thinking == ThinkingMode.auto) {
-      final genkit = _GenkitLessonTransport(config, uri, _newClient);
-      _active = genkit;
-      var delivered = false;
+        config.thinking == ThinkingMode.auto;
+    var budget = _lessonOutputTokens(config, mode);
+    var delivered = false;
+    for (var attempt = 0; attempt < 2 && !_cancelled; attempt++) {
+      final sentBudget = useSdk || _directBudgetField(config) != null;
+      final transport = _active = useSdk
+          ? _GenkitLessonTransport(config, uri, _newClient, budget)
+          : HttpVisualLessonTransport._attempt(config, _newClient, budget);
       try {
-        await for (final step in genkit.generate(question, mode: mode)) {
+        await for (final step in transport.generate(question, mode: mode)) {
           if (_cancelled) return;
           delivered = true;
           yield step;
@@ -46,15 +51,41 @@ class AdaptiveVisualLessonTransport implements VisualLessonTransport {
         return;
       } on LessonFailure catch (error) {
         if (_cancelled) return;
-        if (delivered || !const {400, 415, 422, 501}.contains(error.status)) {
-          rethrow;
+        if (attempt == 0 && !delivered) {
+          if (error is _BudgetRejected && sentBudget) {
+            // 能从拒绝响应确认最大值，就按该档试；否则退回原来 4K 的兼容档。
+            final lower = error.limit ?? _drawOutputTokens;
+            if (lower > 0 && lower < budget) {
+              budget = lower;
+              continue;
+            }
+          }
+          if (identical(error, _truncated) &&
+              sentBudget &&
+              mode == AiBoardMode.explain &&
+              config.maxOutputTokens == null) {
+            final expanded = _lessonOutputTokens(config, mode, expanded: true);
+            if (expanded > budget) {
+              budget = expanded;
+              continue;
+            }
+          }
+          if (useSdk && const {400, 415, 422, 501}.contains(error.status)) {
+            useSdk = false;
+            continue;
+          }
         }
+        if (identical(error, _truncated) || error is _BudgetRejected) {
+          final detail = sentBudget ? '（本次请求上限 $budget tokens）' : '';
+          throw LessonFailure(
+            error.kind,
+            '${error.message}$detail。可在设置里检查「思考」和「输出上限」，或把问题缩成一个要点。',
+            status: error.status,
+          );
+        }
+        rethrow;
       }
     }
-    if (_cancelled) return;
-    final direct = HttpVisualLessonTransport(config, clientFactory: _newClient);
-    _active = direct;
-    yield* direct.generate(question, mode: mode);
   }
 }
 
@@ -109,11 +140,12 @@ final _lessonSchema = SchemanticType.from<Object?>(
 );
 
 class _GenkitLessonTransport implements VisualLessonTransport {
-  _GenkitLessonTransport(this.config, this.uri, this.newClient);
+  _GenkitLessonTransport(this.config, this.uri, this.newClient, this.budget);
 
   final AiConfig config;
   final Uri uri;
   final http.Client Function() newClient;
+  final int budget;
   final _cancel = kit.CancellationController();
   _LessonWire? _wire;
   @override
@@ -154,9 +186,7 @@ class _GenkitLessonTransport implements VisualLessonTransport {
         model: compat.openAI.model(config.model),
         system: _promptFor(mode, structured: true),
         prompt: text,
-        config: compat.OpenAIChatOptions(
-          maxTokens: math.min(config.maxOutputTokens ?? 4096, 4096),
-        ),
+        config: compat.OpenAIChatOptions(maxTokens: budget),
         outputSchema: _lessonSchema,
         maxTurns: 1,
         cancel: _cancel.token,
@@ -240,7 +270,7 @@ class _LessonWire extends http.BaseClient {
     final clock = Stopwatch()..start();
     try {
       final response = await inner.send(request).timeout(_idle);
-      if (response.statusCode != 200) throw _httpFailure(response.statusCode);
+      if (response.statusCode != 200) throw await _lessonHttpFailure(response);
       final input = _boundedBody(response.stream, clock);
       final type = response.headers['content-type']?.toLowerCase() ?? '';
       if (type.startsWith('application/json')) {
