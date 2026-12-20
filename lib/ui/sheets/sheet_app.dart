@@ -227,12 +227,6 @@ Widget buildChromeSheetPanel(BuildContext context, Map<String, Object?> payload)
               'intent.submit', {'text': q, 'mode': mode.name});
         },
         onClose: close,
-        onOpenSample: () async {
-          await chromeSheetRequest('intent.sample');
-        },
-        onOpenDoodle: () async {
-          await chromeSheetRequest('intent.doodle');
-        },
         onOpenSettings: () async {
           // 先让主 app 打开设置页，再关掉自己（请求要趁面板还开着发出去）。
           await chromeSheetRequest('intent.openSettings');

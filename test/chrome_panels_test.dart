@@ -163,7 +163,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const Key('intent-mode-edit')));
     await tester.pump();
-    await tester.tap(find.byKey(const Key('intent-primary-交给 AI')));
+    await tester.tap(find.byKey(const Key('intent-send')));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('intent-input')), findsNothing);

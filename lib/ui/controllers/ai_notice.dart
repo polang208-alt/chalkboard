@@ -358,11 +358,16 @@ AiNotice _errorNotice(AiRunTerminal t) {
       );
     case AiTerminalKind.empty:
       final local = o?.fromLocal == true;
+      final warnings = o?.warnings ?? const <String>[];
       return AiNotice(
         layer: AiNoticeLayer.error,
         terminal: AiTerminalKind.empty,
         title: 'AI 没有生成可落笔的动作',
-        body: local ? 'AI 暂时不可用，本地规则也没认出可画的内容。可以换个说法再试。' : '画布没有改动。可以换个说法再试。',
+        body: local
+            ? 'AI 暂时不可用，本地规则也没认出可画的内容。可以换个说法再试。'
+            : warnings.isNotEmpty
+                ? 'AI 给的动作都没能落笔：${warnings.take(2).join('；')}。可以再试一次。'
+                : '画布没有改动。可以换个说法再试。',
         outcome: o,
         fromLocal: local,
         actions: const [AiNoticeAction.rephrase, AiNoticeAction.details],

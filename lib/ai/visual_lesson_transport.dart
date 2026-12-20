@@ -33,7 +33,7 @@ const _boardRules =
 String _promptFor(AiBoardMode mode, {bool structured = false}) {
   final instructions = switch (mode) {
     AiBoardMode.draw =>
-      '''你是中文粉笔画师。按用户要求用 1 到 4 个步骤画一幅辨识度高的简笔画，而不是讲解题目。先轮廓，再关键特征，最后按需补色或用线条强调。用 ellipse 和 curve 表现曲线。不要把主体名称写出来当作画。只画新的临时板，不假设存在旧图。
+      '''你是中文粉笔画师。按用户要求用 1 到 4 个步骤画一幅辨识度高的简笔画，而不是讲解题目。先轮廓，再关键特征，最后按需补色或用线条强调。用 ellipse 和 curve 表现曲线。不要把主体名称写出来当作画。你画在一块独立的空白区域里，不假设存在旧图。
 $_boardRules''',
     _ =>
       '''你是中文板书老师。优先用 2 到 3 个简短的关键步骤说明为什么，最多 4 步。每步一句说明、只添加必要的图元，不重复画已有线条；用整数坐标，省略装饰。不要猜缺失条件，核对分格、数量、边长和面积。直接输出板书，不写推导草稿或额外文字。
@@ -73,7 +73,7 @@ String? _directBudgetField(AiConfig config) =>
 
 void _checkTask(String text, AiBoardMode mode) {
   if (mode != AiBoardMode.draw && mode != AiBoardMode.explain) {
-    throw const FormatException('此通道只能生成临时板的画图或图解');
+    throw const FormatException('此通道只能生成画图或图解');
   }
   if (text.isEmpty || text.runes.length > 240) {
     throw const FormatException('请输入 1–240 字的题目');

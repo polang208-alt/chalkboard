@@ -74,7 +74,7 @@ void main() {
     });
     await tester.enterText(find.byKey(const Key('intent-input')), '画一座房子');
     await tester.pump();
-    await tester.tap(find.byKey(const Key('intent-primary-交给 AI')));
+    await tester.tap(find.byKey(const Key('intent-send')));
     await tester.pump();
 
     expect(requests.single.$1, 'intent.submit');

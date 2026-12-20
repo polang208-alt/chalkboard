@@ -5,19 +5,11 @@ import '../../ai/visual_lesson_transport.dart' show visualLessonExample;
 import '../app_palette.dart';
 import '../chrome/chrome.dart';
 
-/// 共用对话入口。发送前显示模式与作用范围，只有「当前板」会读取和修改现有笔迹。
+/// AI 对话面板（聊天式）：问候 + 快捷建议 + 类型分段 + 一行发送范围 + 输入框。
+///
+/// 三种类型都落在**当前板**上，区别只在发送范围：画图 / 图解只发文字，
+/// 只有「当前板」会发送板面截图与相关上下文。意图不明确时不发送。
 class IntentSheet extends StatefulWidget {
-  final bool modelReady;
-  final String? modelHost;
-  final String initialText;
-  final AiBoardMode initialMode;
-  final Future<void> Function(String text, AiBoardMode mode) onSubmit;
-
-  final VoidCallback onClose;
-  final VoidCallback? onOpenSettings;
-  final Future<void> Function()? onOpenSample;
-  final Future<void> Function()? onOpenDoodle;
-
   const IntentSheet({
     super.key,
     required this.modelReady,
@@ -27,9 +19,18 @@ class IntentSheet extends StatefulWidget {
     this.initialText = '',
     this.initialMode = AiBoardMode.auto,
     this.onOpenSettings,
-    this.onOpenSample,
-    this.onOpenDoodle,
   });
+
+  final bool modelReady;
+  final String? modelHost;
+  final String initialText;
+  final AiBoardMode initialMode;
+
+  /// 提交：调用方接手全流程（规划 / 落笔），面板随后关闭。
+  final Future<void> Function(String text, AiBoardMode mode) onSubmit;
+
+  final VoidCallback onClose;
+  final VoidCallback? onOpenSettings;
 
   @override
   State<IntentSheet> createState() => _IntentSheetState();
@@ -46,6 +47,12 @@ class _IntentSheetState extends State<IntentSheet> {
   AiBoardMode? get _mode =>
       _selected == AiBoardMode.auto ? guessAiBoardMode(_ctrl.text) : _selected;
 
+  bool get _canSend =>
+      !_submitting &&
+      widget.modelReady &&
+      _mode != null &&
+      _ctrl.text.trim().isNotEmpty;
+
   @override
   void dispose() {
     _ctrl.dispose();
@@ -53,15 +60,15 @@ class _IntentSheetState extends State<IntentSheet> {
   }
 
   Future<void> _submit() async {
-    final q = _ctrl.text.trim();
     final mode = _mode;
-    if (_submitting ||
-        !widget.modelReady ||
-        mode == null ||
-        (q.isEmpty && mode != AiBoardMode.edit)) {
-      return;
-    }
-    await _handoff(() => widget.onSubmit(q, mode));
+    if (!_canSend || mode == null) return;
+    await _handoff(() => widget.onSubmit(_ctrl.text.trim(), mode));
+  }
+
+  /// 「完善当前板」：面板里的显式动作，与长按 AI 钮是同一件事。
+  Future<void> _enhance() async {
+    if (_submitting || !widget.modelReady) return;
+    await _handoff(() => widget.onSubmit('', AiBoardMode.edit));
   }
 
   Future<void> _handoff(Future<void> Function() action) async {
@@ -74,6 +81,11 @@ class _IntentSheetState extends State<IntentSheet> {
       if (mounted) setState(() => _submitting = false);
     }
   }
+
+  void _fill(String text, AiBoardMode mode) => setState(() {
+        _ctrl.text = text;
+        _selected = mode;
+      });
 
   @override
   Widget build(BuildContext context) {
@@ -93,94 +105,29 @@ class _IntentSheetState extends State<IntentSheet> {
         constraints: BoxConstraints(maxHeight: maxHeight),
         child: ChromeSheetSurface(
           color: _p.sheet,
-          padding: EdgeInsets.fromLTRB(24, 10, 24, 18 + bottom),
+          padding: EdgeInsets.fromLTRB(20, 10, 20, 14 + bottom),
           child: SingleChildScrollView(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: [
                 const ChromeSheetGrabber(),
-                const SizedBox(height: 6),
-                SizedBox(
-                  height: 44,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text('AI 对话',
-                            style: TextStyle(
-                                color: _p.label,
-                                fontSize: 17,
-                                fontWeight: FontWeight.w600)),
-                      ),
-                      _closeButton(),
-                    ],
-                  ),
-                ),
-                if (!widget.modelReady) ...[
-                  Text(
-                    '需要先在设置里配置模型。画图和图解只发送文字；操作当前板需要支持图片的模型。也可以先看离线样例。',
-                    style: TextStyle(
-                        color: _p.secondaryLabel, fontSize: 12, height: 1.7),
-                  ),
+                const SizedBox(height: 8),
+                _header(),
+                const SizedBox(height: 14),
+                _greeting(),
+                const SizedBox(height: 14),
+                if (widget.modelReady) ...[
+                  _suggestions(),
                   const SizedBox(height: 14),
-                  _secondaryButton('去设置', widget.onOpenSettings),
-                ] else ...[
-                  CupertinoTextField(
-                    key: const Key('intent-input'),
-                    controller: _ctrl,
-                    autofocus: false,
-                    maxLength: 240,
-                    placeholder: '画只猫、图解一道题，或整理当前板',
-                    style: TextStyle(color: _p.label, fontSize: 16),
-                    cursorColor: _p.accent,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 12),
-                    decoration: BoxDecoration(
-                      color: _p.field,
-                      borderRadius: BorderRadius.circular(9),
-                      border: Border.all(color: _p.fieldBorder),
-                    ),
-                    onChanged: (_) => setState(() {}),
-                    onSubmitted: (_) => _submit(),
-                  ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final option in AiBoardMode.values)
-                        _modeChip(option),
-                    ],
-                  ),
+                  _modeBar(),
                   const SizedBox(height: 8),
                   _scopeLine(mode),
-                  const SizedBox(height: 8),
-                  _primaryButton(
-                    mode == AiBoardMode.edit && _ctrl.text.trim().isEmpty
-                        ? '智能完善当前板'
-                        : '交给 AI',
-                    !_submitting &&
-                            mode != null &&
-                            (_ctrl.text.trim().isNotEmpty ||
-                                mode == AiBoardMode.edit)
-                        ? _submit
-                        : null,
-                  ),
-                  if (_ctrl.text.trim().isEmpty &&
-                      _selected == AiBoardMode.auto)
-                    Wrap(children: [
-                      _secondaryButton('试试画猫', () => _fill('画一只猫')),
-                      _secondaryButton(
-                          '试试分数图解', () => _fill(visualLessonExample)),
-                    ]),
-                  const SizedBox(height: 6),
-                ],
-                Wrap(alignment: WrapAlignment.center, spacing: 12, children: [
-                  if (widget.onOpenSample case final sample?)
-                    _secondaryButton('离线板书样例', () => _handoff(sample)),
-                  if (widget.onOpenDoodle case final doodle?)
-                    _secondaryButton('离线涂鸦', () => _handoff(doodle)),
-                ]),
+                  const SizedBox(height: 14),
+                  _composer(),
+                ] else
+                  _textButton('去设置', widget.onOpenSettings,
+                      key: 'intent-secondary-去设置'),
               ],
             ),
           ),
@@ -189,83 +136,277 @@ class _IntentSheetState extends State<IntentSheet> {
     );
   }
 
-  void _fill(String text) => setState(() => _ctrl.text = text);
+  Widget _header() {
+    return SizedBox(
+      height: 44,
+      child: Row(
+        children: [
+          Icon(CupertinoIcons.sparkles, size: 20, color: _p.ai),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text('AI 对话',
+                style: TextStyle(
+                    color: _p.label,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600)),
+          ),
+          Semantics(
+            button: true,
+            label: '关闭',
+            child: GestureDetector(
+              key: const Key('intent-close'),
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onClose,
+              child: SizedBox(
+                width: 44,
+                height: 44,
+                child: Center(
+                  child: Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: _p.iconButton,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(CupertinoIcons.xmark, size: 15, color: _p.icon),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _greeting() {
+    final text = widget.modelReady
+        ? '你好！有什么可以帮你的吗？'
+        : '需要先在设置里配置模型。画图和图解只发送文字；操作当前板需要支持图片的模型。';
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _BotAvatar(color: _p.ai),
+        const SizedBox(width: 10),
+        Flexible(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: _p.chip,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Text(text,
+                style:
+                    TextStyle(color: _p.label, fontSize: 15, height: 1.4)),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _suggestions() {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: _p.chip.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('你可以试试：',
+              style: TextStyle(
+                  color: _p.label,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600)),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 8,
+            children: [
+              _suggestion(
+                '完善当前板',
+                CupertinoIcons.sparkles,
+                'intent-suggest-enhance',
+                _enhance,
+              ),
+              _suggestion(
+                '画一只猫',
+                CupertinoIcons.pencil,
+                'intent-suggest-draw',
+                () => _fill('画一只猫', AiBoardMode.draw),
+              ),
+              _suggestion(
+                '图解分数',
+                CupertinoIcons.sum,
+                'intent-suggest-explain',
+                () => _fill(visualLessonExample, AiBoardMode.explain),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _suggestion(
+    String label,
+    IconData icon,
+    String key,
+    VoidCallback onTap,
+  ) {
+    return Semantics(
+      button: true,
+      child: GestureDetector(
+        key: Key(key),
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 40),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: _p.card,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: _p.chipBorder),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 14, color: _p.ai),
+              const SizedBox(width: 4),
+              Text(label,
+                  style: TextStyle(color: _p.label, fontSize: 13.5)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 类型分段：自己画（两端后端一致，测试可按 key 点选）。
+  Widget _modeBar() {
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: _p.track,
+        borderRadius: BorderRadius.circular(11),
+      ),
+      child: Row(
+        children: [
+          for (final m in AiBoardMode.values)
+            Expanded(
+              child: Semantics(
+                button: true,
+                selected: m == _selected,
+                child: GestureDetector(
+                  key: ValueKey('intent-mode-${m.name}'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => setState(() => _selected = m),
+                  child: Container(
+                    height: 36,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: m == _selected ? _p.thumb : const Color(0x00000000),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      m.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: m == _selected ? _p.label : _p.secondaryLabel,
+                        fontSize: 13.5,
+                        fontWeight:
+                            m == _selected ? FontWeight.w600 : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 
   Widget _scopeLine(AiBoardMode? mode) {
     final host = widget.modelHost;
     final target = host == null || host.isEmpty ? '已配置端点' : host;
     final text = switch (mode) {
-      AiBoardMode.draw => '画图 · 临时板｜只发送文字到 $target，不改原板。',
-      AiBoardMode.explain => '图解 · 临时板｜只发送文字到 $target，不改原板。',
+      AiBoardMode.draw => '画图｜只发送文字到 $target，画在当前板，可撤销。',
+      AiBoardMode.explain => '图解｜只发送文字到 $target，画在当前板，可撤销。',
       AiBoardMode.edit => '当前板｜会发送板面截图和相关上下文到 $target，落笔后可用工具坞撤销。',
       _ => _ctrl.text.trim().isEmpty
           ? '输入后显示任务类型和发送范围。'
-          : '还不确定要怎么处理。请选择模式，或把对象和需求补充完整。',
+          : '还不确定要怎么处理。请选择类型，或把对象和需求补充完整。',
     };
     return Text(
       text,
       key: const Key('intent-scope'),
-      style: TextStyle(color: _p.secondaryLabel, fontSize: 11.5, height: 1.6),
+      style: TextStyle(color: _p.secondaryLabel, fontSize: 12, height: 1.5),
     );
   }
 
-  Widget _modeChip(AiBoardMode mode) {
-    final selected = mode == _selected;
-    return Semantics(
-      button: true,
-      selected: selected,
-      child: GestureDetector(
-        key: ValueKey('intent-mode-${mode.name}'),
-        behavior: HitTestBehavior.opaque,
-        onTap: () => setState(() => _selected = mode),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
-          alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-          width: 70,
-          decoration: BoxDecoration(
-            color: selected ? _p.accentWash : _p.chip,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: _p.chipBorder),
+  Widget _composer() {
+    final enabled = _canSend;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
+      decoration: BoxDecoration(
+        color: _p.field,
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(color: _p.fieldBorder),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: CupertinoTextField(
+              key: const Key('intent-input'),
+              controller: _ctrl,
+              autofocus: true,
+              maxLength: 240,
+              placeholder: '输入你的问题…',
+              placeholderStyle:
+                  TextStyle(color: _p.tertiaryLabel, fontSize: 15),
+              style: TextStyle(color: _p.label, fontSize: 15),
+              cursorColor: _p.accent,
+              decoration: const BoxDecoration(),
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              textInputAction: TextInputAction.send,
+              onChanged: (_) => setState(() {}),
+              onSubmitted: (_) => _submit(),
+            ),
           ),
-          child:
-              Text(mode.label, style: TextStyle(color: _p.label, fontSize: 13)),
-        ),
+          const SizedBox(width: 6),
+          Semantics(
+            button: true,
+            enabled: enabled,
+            label: '发送',
+            child: GestureDetector(
+              key: const Key('intent-send'),
+              behavior: HitTestBehavior.opaque,
+              onTap: enabled ? _submit : null,
+              child: Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: enabled ? _p.accent : _p.accent.withValues(alpha: 0.35),
+                ),
+                child: Icon(CupertinoIcons.arrow_up, size: 18, color: _p.onAccent),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _primaryButton(String label, VoidCallback? onTap) {
+  Widget _textButton(String label, VoidCallback? onTap, {String? key}) {
     return Semantics(
       button: true,
       enabled: onTap != null,
       child: GestureDetector(
-        key: const Key('intent-primary-交给 AI'),
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Container(
-          height: 52,
-          decoration: BoxDecoration(
-            color: onTap == null ? _p.accent.withValues(alpha: 0.4) : _p.accent,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          alignment: Alignment.center,
-          child: Text(label,
-              style: TextStyle(
-                  color: _p.onAccent,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w600)),
-        ),
-      ),
-    );
-  }
-
-  Widget _secondaryButton(String label, VoidCallback? onTap) {
-    return Semantics(
-      button: true,
-      enabled: onTap != null,
-      child: GestureDetector(
-        key: Key('intent-secondary-$label'),
+        key: key == null ? null : Key(key),
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: SizedBox(
@@ -280,30 +421,60 @@ class _IntentSheetState extends State<IntentSheet> {
       ),
     );
   }
+}
 
-  Widget _closeButton() {
-    return Semantics(
-      button: true,
-      label: '关闭',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onClose,
-        child: SizedBox(
-          width: 44,
-          height: 44,
-          child: Center(
-            child: Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                color: _p.iconButton,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(CupertinoIcons.xmark, size: 16, color: _p.icon),
-            ),
-          ),
+/// 助手头像：AI 身份色圆底 + 白色机器人脸（纯几何，不依赖图标字体）。
+class _BotAvatar extends StatelessWidget {
+  const _BotAvatar({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 40,
+      height: 40,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [color, color.withValues(alpha: 0.72)],
         ),
       ),
+      child: CustomPaint(painter: _BotFacePainter(color)),
     );
   }
+}
+
+class _BotFacePainter extends CustomPainter {
+  const _BotFacePainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final white = Paint()..color = const Color(0xFFFFFFFF);
+    final ink = Paint()..color = color;
+    final cx = size.width / 2;
+    final cy = size.height / 2;
+    // 天线
+    canvas.drawLine(Offset(cx, cy - 12), Offset(cx, cy - 8), white);
+    canvas.drawCircle(Offset(cx, cy - 12.5), 1.6, white);
+    // 头
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset(cx, cy + 1), width: 19, height: 15),
+        const Radius.circular(4.5),
+      ),
+      white,
+    );
+    // 眼睛
+    canvas.drawCircle(Offset(cx - 4.2, cy), 1.9, ink);
+    canvas.drawCircle(Offset(cx + 4.2, cy), 1.9, ink);
+  }
+
+  @override
+  bool shouldRepaint(covariant _BotFacePainter oldDelegate) =>
+      oldDelegate.color != color;
 }

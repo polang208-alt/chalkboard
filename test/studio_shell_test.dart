@@ -262,29 +262,13 @@ void main() {
   });
 
   group('A · 更多菜单', () {
-    testWidgets('板书讲解实验从更多打开，返回不会改变当前板', (tester) async {
+    testWidgets('板书讲解实验默认不进产品入口（画板是唯一落笔面）', (tester) async {
       await _pumpHome(tester);
-      final board = tester.widget<BoardPage>(find.byType(BoardPage).first);
-      final g = await tester.startGesture(const Offset(195, 300));
-      await g.moveBy(const Offset(40, 10));
-      await g.up();
-      await tester.pump();
-      final before = List.of(board.engine.doc.strokes);
-      expect(before, isNotEmpty);
 
       await tester.tap(find.byKey(const Key('top-more')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('板书讲解实验'));
-      await tester.pump(const Duration(milliseconds: 400));
-      await tester.pumpAndSettle();
-      expect(find.text('三角形面积为什么要除以 2？'), findsOneWidget);
-
-      await tester.tap(find.byKey(const Key('lesson-result')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('lesson-back')));
-      await tester.pumpAndSettle();
-      expect(board.engine.doc.strokes, before);
-      expect(find.textContaining('第 1 块'), findsOneWidget);
+      expect(find.text('板书讲解实验'), findsNothing);
+      expect(find.text('设置'), findsOneWidget);
     });
 
     testWidgets('文档动作收进更多；清空先弹确认', (tester) async {

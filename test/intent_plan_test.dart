@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chalkboard_mvp/ai/board_capture.dart';
+import 'package:chalkboard_mvp/ai/composition_presets.dart';
 import 'package:chalkboard_mvp/ai/intent_plan.dart';
 
 void main() {
@@ -364,6 +365,34 @@ void main() {
           '{"type":"write","text":"x","rect":[10,20,100,40]}]}');
       expect(validateIntentPlan(p), isNotNull, reason: '板面非空必须 readback');
       expect(validateIntentPlan(p, boardEmpty: true), isNull);
+    });
+
+    test('系统提示：智能完善以「完整作品」为目标，并带作品预设；普通请求不带', () {
+      final s = intentSystemPrompt(
+        userText: '',
+        categories: const [],
+        img: img,
+        enhance: true,
+      );
+      expect(s, contains('完整作品'));
+      expect(s, contains('作品类型'));
+      for (final p in kCompositionPresets) {
+        expect(s, contains(p.name), reason: '预设「${p.name}」要进提示词');
+        expect(p.layout, isNotEmpty);
+        expect(p.style, isNotEmpty);
+      }
+      expect(s, contains('自由画面'));
+      // 先定作品与构图，再给动作；不是机械地堆元素。
+      expect(s, contains('note'));
+      expect(s, contains('不要机械地堆元素'));
+
+      final normal = intentSystemPrompt(
+        userText: '画只猫',
+        categories: const [],
+        img: img,
+      );
+      expect(normal, isNot(contains('作品类型')));
+      expect(normal, isNot(contains('黑板报')));
     });
 
     test('系统提示：enhance 段与空板指令；普通请求不带这段', () {

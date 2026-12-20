@@ -37,7 +37,9 @@ import '../ai/intent_layout.dart';
 import '../ai/intent_loop.dart' show StepCommit;
 import '../ai/intent_plan.dart';
 import '../ai/intent_transport.dart';
+import '../ai/lesson_strokes.dart';
 import '../ai/project_observation.dart';
+import '../ai/visual_lesson_transport.dart';
 import '../document/board_document.dart';
 import '../engine/board_engine.dart';
 import '../engine/stroke.dart';
@@ -69,6 +71,7 @@ import 'brush_settings.dart';
 import 'controllers/ai_intent_controller.dart';
 import 'controllers/ai_notice.dart';
 import 'controllers/session_controller.dart';
+import 'controllers/visual_lesson_controller.dart';
 import 'board_thumb.dart';
 import 'bench.dart';
 import 'board_page.dart';
@@ -78,6 +81,7 @@ import 'chalk_tray.dart';
 import 'chrome/chrome.dart';
 import 'compact_dock.dart';
 import 'gestures/pointer_arbiter.dart';
+import 'lab_flags.dart';
 import '../infinite/infinite_view.dart';
 import 'pages/ai_notice_details_sheet.dart';
 import 'pages/board_sheet.dart';
@@ -86,7 +90,6 @@ import 'pages/doodle_sheet.dart';
 import 'pages/intent_sheet.dart';
 import 'pages/projects_page.dart';
 import 'pages/settings_page.dart';
-import 'pages/stream_lesson_page.dart';
 import 'pages/trace_sheet.dart';
 import 'pages/visual_explanation_page.dart';
 import 'sheets/sheet_app.dart';
@@ -104,6 +107,15 @@ class ChalkboardHome extends StatefulWidget {
   /// 测试注入：替换默认项目仓库（用于"启动恢复前落笔"等回归）。
   @visibleForTesting
   static Future<ProjectRepo> Function()? debugRepoOpener;
+
+  /// 测试注入：替换画图 / 图解的流式传输（不联网）。
+  @visibleForTesting
+  static VisualLessonTransport Function(AiConfig config)?
+      debugLessonTransport;
+
+  /// 测试注入：替换「当前板」意图通道（脚本化返回计划，不联网）。
+  @visibleForTesting
+  static IntentTransport Function(AiConfig config)? debugIntentTransport;
 
   @override
   State<ChalkboardHome> createState() => _ChalkboardHomeState();
@@ -130,6 +142,12 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   AiWorkPhase? _aiWorkPhase;
   DateTime? _aiWorkVisibleAt;
   String _aiRunText = '';
+
+  /// 异常提示里的「重试」：画图 / 图解失败时重跑同一句（意图流程直接重开面板）。
+  void Function()? _aiRetry;
+
+  /// 流式「画图 / 图解」：直接落在当前板，状态给字幕条与工具坞。
+  final VisualLessonController _lesson = VisualLessonController();
 
   // ---- AI 助理 ----
 
@@ -198,6 +216,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   void initState() {
     super.initState();
     PerfTrace.mark('initState');
+    _lesson.addListener(_onLessonChanged);
     for (var i = 0; i < 5; i++) {
       _engines.add(BoardEngine(id: i));
     }
@@ -273,6 +292,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     _aiNoticeTimer?.cancel();
     _aiWorkShowTimer?.cancel();
     _aiTerminalDelayTimer?.cancel();
+    _lesson.dispose();
     _sessionCtl.dispose();
     _pages.dispose();
     for (final e in _engines) {
@@ -581,11 +601,12 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           icon: CupertinoIcons.paintbrush,
           onSelected: () => _afterMenu(_openDoodleSheet),
         ),
-        ChromeMenuItem(
-          title: '板书讲解实验',
-          icon: CupertinoIcons.play_circle,
-          onSelected: () => _afterMenu(_openOfflineLesson),
-        ),
+        if (kLabFeatures)
+          ChromeMenuItem(
+            title: '板书讲解实验',
+            icon: CupertinoIcons.play_circle,
+            onSelected: () => _afterMenu(_openOfflineLesson),
+          ),
         ChromeMenuItem(
           title: '设置',
           icon: CupertinoIcons.gear,
@@ -2023,6 +2044,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   void _beginAiNotice(String text) {
     _aiRunText = text;
+    _aiRetry = null;
     _traceTimer?.cancel();
     _traceTimer = null;
     _traceStatus = null;
@@ -2107,6 +2129,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     _aiNoticeDismissAt = null;
     _aiTerminalDelayTimer?.cancel();
     _aiTerminalDelayTimer = null;
+    _aiRetry = null;
     if (mounted) setState(() => _aiNotice = null);
   }
 
@@ -2128,6 +2151,14 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   }
 
   void _onAiNoticeAction(AiNotice notice, AiNoticeAction action) {
+    final retry = _aiRetry;
+    if (action == AiNoticeAction.retry && retry != null) {
+      // 画图 / 图解失败：原样重跑，不重新弹面板。
+      _aiRetry = null;
+      _dismissAiNotice();
+      retry();
+      return;
+    }
     switch (action) {
       case AiNoticeAction.details:
         unawaited(_openAiDetails(notice));
@@ -2157,7 +2188,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final originalDoc = _activeDoc;
     final host = ready ? Uri.tryParse(cfg.endpoint)?.host : null;
     ({String text, AiBoardMode mode})? submission;
-    String? destination;
+    var openSettings = false;
     Future<void> submit(String text, AiBoardMode mode) async {
       if (!ready || mode == AiBoardMode.auto) return;
       final request = text.trim();
@@ -2182,11 +2213,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                   args['text'] as String, AiBoardMode.fromName(args['mode']));
             }
           case 'intent.openSettings':
-            destination = 'settings';
-          case 'intent.sample':
-            destination = 'sample';
-          case 'intent.doodle':
-            destination = 'doodle';
+            openSettings = true;
         }
         return null;
       },
@@ -2201,59 +2228,368 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         onSubmit: submit,
         onClose: () => Navigator.of(ctx).pop(),
         onOpenSettings: () {
-          destination = 'settings';
+          openSettings = true;
           Navigator.of(ctx).pop();
-        },
-        onOpenSample: () async {
-          destination = 'sample';
-        },
-        onOpenDoodle: () async {
-          destination = 'doodle';
         },
       ),
     );
     if (!mounted) return;
     final task = submission;
-    if (task != null && task.mode == AiBoardMode.edit) {
-      if (!identical(_activeDoc, originalDoc) || _canvasBusy) {
-        _toast('当前板已变更或正在书写，请重新提交');
-        return;
-      }
-      unawaited(LocalOcr.instance.warmUp(lang: loadOcrLanguage()));
-      if (task.text.isEmpty) {
-        unawaited(_runEnhance());
+    if (task != null) {
+      if (task.mode == AiBoardMode.edit) {
+        // 「当前板」：发送截图前再确认板面没换、用户没在写。
+        if (!identical(_activeDoc, originalDoc) || _canvasBusy) {
+          _toast('当前板已变更或正在书写，请重新提交');
+          return;
+        }
+        unawaited(LocalOcr.instance.warmUp(lang: loadOcrLanguage()));
+        if (task.text.isEmpty) {
+          unawaited(_runEnhance());
+        } else {
+          unawaited(_runIntent(task.text));
+        }
       } else {
-        unawaited(_runIntent(task.text));
+        // 画图 / 图解：只发文字，流式落在当前板。
+        unawaited(_runVisualLesson(task.text, task.mode));
       }
       return;
     }
-    if (destination == null && task == null) return;
-    // 避免在 UIKit / Flutter 面板退场动画期间叠上新的页面。
-    await Future<void>.delayed(const Duration(milliseconds: 350));
-    if (!mounted) return;
-    if (task != null) {
-      final revise = await Navigator.of(context).push<bool>(CupertinoPageRoute(
-        builder: (_) => StreamLessonPage(
-            initialText: task.text, mode: task.mode, autoStart: true),
-      ));
-      if (revise == true && mounted) {
-        await Future<void>.delayed(const Duration(milliseconds: 350));
-        if (mounted) {
-          unawaited(_openIntentSheet(
-              initialText: task.text, initialMode: task.mode));
+    // 「打开设置」：等面板退场动画走完再 push。
+    if (openSettings) {
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      if (mounted) _openSettings();
+    }
+  }
+
+  // ================= 流式画图 / 图解：直接落在当前板 =================
+
+  void _onLessonChanged() {
+    if (mounted) setState(() {});
+  }
+
+  ui.Color _lessonColor(String name) => switch (name) {
+        'yellow' => ChalkColors.yellow,
+        'blue' => ChalkColors.blue,
+        _ => ChalkColors.cream,
+      };
+
+  /// 板书区域：按 360×260 的比例放进可见画布，再交给空位规划找位置。
+  ui.Rect _lessonRect(ui.Rect area) {
+    final side = math.min(area.width * 0.84,
+        area.height * 0.84 * LessonStrokes.boardWidth / LessonStrokes.boardHeight);
+    return ui.Rect.fromCenter(
+      center: area.center,
+      width: side,
+      height: side * LessonStrokes.boardHeight / LessonStrokes.boardWidth,
+    );
+  }
+
+  /// 流式流程：接收（只发文字）→ 逐步落笔到当前板 → B/C 提示。
+  ///
+  /// 每步一个撤销单元；失败或停止时已经落下的步骤保留。锚点在第一步前定一次，
+  /// 后续步骤沿用同一映射（板书的后一步要接在前一步的图形上）。
+  Future<void> _runVisualLesson(String text, AiBoardMode mode) async {
+    if (_aiIntent.busy || _lesson.busy) return;
+    final cfg = AiConfig.load();
+    if (cfg == null || !cfg.isUsable) {
+      _aiRetry = null;
+      _showAiNotice(noticeFromTerminal(
+          const AiRunTerminal(kind: AiTerminalKind.needsModel)));
+      return;
+    }
+    final doc = _activeDoc;
+    final area = _placementArea();
+    final placed = IntentLayout.placeAll(
+      desired: [_lessonRect(area)],
+      area: area,
+      occupied: _occupiedRects(),
+    );
+    final target = placed.rects.first;
+    final warnings = <String>[];
+    if (placed.hasOverlap) {
+      warnings.add('空位不足：有内容会压到已有笔迹');
+    }
+    final transport = ChalkboardHome.debugLessonTransport?.call(cfg) ??
+        AdaptiveVisualLessonTransport(cfg);
+    _dismissAiNotice();
+    _aiRetry = null;
+    _aiWorkShowTimer?.cancel();
+    _aiWorkPhase = null;
+    _lesson.begin(transport, mode);
+    final steps = <LessonStep>[];
+    var ended = false;
+    Object? failure;
+    final subscription = transport.generate(text, mode: mode).listen(
+      (step) {
+        if (!mounted) return;
+        steps.add(step);
+        _lesson.stepReceived();
+      },
+      onDone: () {
+        if (!mounted) return;
+        ended = true;
+        _lesson.transportDone();
+      },
+      onError: (Object error) {
+        if (!mounted) return;
+        failure = error;
+        ended = true;
+        _lesson.transportDone();
+      },
+      cancelOnError: true,
+    );
+    try {
+      while (mounted && !_lesson.stopRequested) {
+        if (!identical(doc, _activeDoc)) {
+          failure = const IntentRejected('画板已切换，已停止');
+          break;
+        }
+        if (_lesson.paused || _lesson.written >= steps.length) {
+          if (ended && _lesson.written >= steps.length) break;
+          await Future<void>.delayed(const Duration(milliseconds: 40));
+          continue;
+        }
+        final step = steps[_lesson.written];
+        _lesson.stepStarted(step);
+        final built = await LessonStrokes.toSpecs(step,
+            target: target, colorOf: _lessonColor);
+        warnings.addAll(built.warnings);
+        doc.beginBatch();
+        try {
+          if (built.strokes.isNotEmpty) {
+            final speed = _lessonPenSpeed(built.strokes);
+            await _writeIntentStrokes(built.strokes,
+                doc: doc,
+                cancelled: () => _lesson.stopRequested,
+                strokeDuration: (spec) => _lessonStrokeDuration(spec, speed),
+                penLift: _penLift);
+          }
+        } finally {
+          doc.endBatch();
+        }
+        if (!mounted) break; // 页面已销毁：不再碰控制器。
+        _lesson.stepFinished();
+        // 步骤之间停一下：字幕读得完，也看得清「一步一个台阶」。
+        if (!_lesson.stopRequested) {
+          await Future<void>.delayed(_stepHold);
         }
       }
-    } else {
-      switch (destination) {
-        case 'settings':
-          _openSettings();
-        case 'sample':
-          await _openOfflineLesson();
-        case 'doodle':
-          await _openDoodleSheet();
+    } finally {
+      // 不等 cancel 完成：传输已由控制器断开，收尾提示不能被它拖住。
+      unawaited(subscription.cancel());
+      if (mounted) {
+        final written = _lesson.written;
+        final stopped = _lesson.stopRequested;
+        _lesson.end();
+        _finishVisualLesson(text, mode, written, stopped, failure, warnings);
       }
     }
   }
+
+  // ---- 流式板书的落笔节奏：人类写字绘画，稍快一点 ----
+
+  /// 笔在板上的移动速度（世界单位/秒）：比人认真写画快约一倍。
+  static const double _penSpeed = 700;
+
+  /// 抬笔换笔：两笔之间的停顿。
+  static const Duration _penLift = Duration(milliseconds: 60);
+
+  /// 单笔封顶：很长的线也不拖成慢动作。
+  static const Duration _maxStroke = Duration(milliseconds: 900);
+
+  /// 一步封顶：超出就整体加速（一步最多拖 6 秒）。
+  static const Duration _stepBudget = Duration(seconds: 6);
+
+  /// 步骤之间的停顿（读字幕）。
+  static const Duration _stepHold = Duration(milliseconds: 500);
+
+  /// 这一步的笔速：按「正常手速」和「一步 6 秒内画完」取快者。
+  double _lessonPenSpeed(List<AiStrokeSpec> specs) {
+    final total = specs.fold<double>(0, (sum, s) => sum + _pathLength(s.points));
+    return math.max(_penSpeed, total * 1000 / _stepBudget.inMilliseconds);
+  }
+
+  /// 一笔要画多久：按笔画长度计时（笔头沿路径推进），短笔画也有下限。
+  Duration _lessonStrokeDuration(AiStrokeSpec spec, double speed) {
+    final ms = (_pathLength(spec.points) / speed * 1000)
+        .round()
+        .clamp(24, _maxStroke.inMilliseconds);
+    return Duration(milliseconds: ms);
+  }
+
+  static double _pathLength(List<ui.Offset> points) {
+    var len = 0.0;
+    for (var i = 1; i < points.length; i++) {
+      len += (points[i] - points[i - 1]).distance;
+    }
+    return len;
+  }
+
+  void _finishVisualLesson(
+    String text,
+    AiBoardMode mode,
+    int written,
+    bool stopped,
+    Object? failure,
+    List<String> warnings,
+  ) {
+    final head = mode == AiBoardMode.draw ? 'AI 已画好' : 'AI 已讲完';
+    if (failure == null && !stopped) {
+      _showAiNotice(AiNotice(
+        layer: AiNoticeLayer.result,
+        terminal: AiTerminalKind.success,
+        title: '$head（$written 步）',
+        body: warnings.isEmpty ? null : warnings.take(2).join('；'),
+      ));
+      return;
+    }
+    if (stopped && failure == null) {
+      _showAiNotice(AiNotice(
+        layer: AiNoticeLayer.result,
+        terminal: AiTerminalKind.stopped,
+        title: written > 0
+            ? '已停止，保留已画的 $written 步（可撤销）'
+            : '已停止，画布没有改动',
+      ));
+      return;
+    }
+    final reason = failure is FormatException
+        ? failure.message
+        : '连接中断，请检查网络与模型端点后重试';
+    _aiRetry = () => _runVisualLesson(text, mode);
+    _showAiNotice(AiNotice(
+      layer: AiNoticeLayer.error,
+      terminal: AiTerminalKind.error,
+      title: written > 0 ? 'AI 没有画完，已保留 $written 步' : 'AI 这次没有完成',
+      body: reason,
+      error: failure,
+      actions: const [AiNoticeAction.retry, AiNoticeAction.close],
+    ));
+  }
+
+  /// 直接展示一条提示（B 结果态 / C 异常态），沿用 A/B/C 的样式与自动消失规则。
+  void _showAiNotice(AiNotice notice) {
+    if (!mounted) return;
+    _aiWorkShowTimer?.cancel();
+    _aiTerminalDelayTimer?.cancel();
+    _aiWorkPhase = null;
+    _aiWorkVisibleAt = null;
+    _aiNotice = notice;
+    _scheduleAiNoticeDismiss(notice);
+    setState(() {});
+  }
+
+  /// 画图 / 图解的工作态字幕条：当前步骤的标题与说明 + 暂停 / 停止。
+  Widget _lessonCard() {
+    final maxWidth = math.min(MediaQuery.sizeOf(context).width - 32, 380.0);
+    final head = _lesson.paused
+        ? '已暂停'
+        : (_lesson.mode == AiBoardMode.draw ? 'AI 正在画图' : 'AI 正在图解');
+    final current = _lesson.written + (_lesson.writing ? 1 : 0);
+    final waited = _lesson.elapsed.inSeconds;
+    final progress = current == 0
+        ? (waited > 0 ? '正在等第一步…已等 $waited 秒' : '正在等第一步…')
+        : (_lesson.received > current
+            ? '第 $current 步（已收到 ${_lesson.received} 步）'
+            : '第 $current 步');
+    return ConstrainedBox(
+      constraints: BoxConstraints(minWidth: 200, maxWidth: maxWidth),
+      child: Container(
+        key: const Key('lesson-working'),
+        padding: const EdgeInsets.fromLTRB(14, 10, 8, 4),
+        decoration: BoxDecoration(
+          color: const Color(0xCC000000),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0x1FFFFFFF)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                if (_lesson.paused)
+                  const Icon(CupertinoIcons.pause,
+                      size: 14, color: Color(0xFF9FD8E8))
+                else
+                  const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: Color(0xFF9FD8E8)),
+                  ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    '$head · $progress',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+            if (_lesson.title.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(left: 22, right: 6, top: 4),
+                child: Text(
+                  _lesson.caption.isEmpty
+                      ? _lesson.title
+                      : '${_lesson.title}：${_lesson.caption}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      color: Color(0xB8FFFFFF), fontSize: 12.5, height: 1.35),
+                ),
+              )
+            else if (current == 0 && waited >= 8)
+              const Padding(
+                padding: EdgeInsets.only(left: 22, right: 6, top: 4),
+                child: Text(
+                  '模型还在思考；在设置里关掉「思考」通常更快',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      color: Color(0xB8FFFFFF), fontSize: 12.5, height: 1.35),
+                ),
+              ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                _lessonAction(
+                  _lesson.paused ? '继续' : '暂停',
+                  'lesson-toggle',
+                  _lesson.togglePause,
+                ),
+                _lessonAction('停止', 'lesson-stop', _lesson.requestStop),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _lessonAction(String label, String key, VoidCallback onTap) =>
+      GestureDetector(
+        key: Key(key),
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          width: 56,
+          height: 44,
+          child: Center(
+            child: Text(label,
+                style: const TextStyle(
+                    color: Color(0xFF9FD8E8),
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600)),
+          ),
+        ),
+      );
 
   /// 取消：规划中放弃请求；落笔中立刻停笔（已写的那部分仍算一次可撤销的 AI 编辑）。
   void _cancelIntent() {
@@ -2291,6 +2627,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     // 截图范围 = 允许落笔的区域（同一个矩形）：以前截图按内容包围盒、落笔却夹到
     // 可见视口，两个坐标系不一致，模型可能画到看不见的地方再被静默挪回来。
     final area = _placementArea();
+    final free = _freeRatio(area);
+    final freePct = (free * 100).round();
     CapturedBoard? image;
     try {
       // 截图必须有时限：离屏渲染偶发不返回时不能让 AI 一直转圈，
@@ -2325,7 +2663,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     }
 
     if (_aiIntent.cancelRequested) throw const IntentCancelled();
-    final transport = _aiIntent.transport = HttpIntentTransport(cfg);
+    final transport = _aiIntent.transport =
+        ChalkboardHome.debugIntentTransport?.call(cfg) ??
+            HttpIntentTransport(cfg);
     // AI 只能从用户粉笔盒里挑颜色（与黑板底色对比度不够的粉笔已被剔除）。
     final palette = ChalkPalette.fromChalks([
       for (final p in _presets) (chalkColorWord(p.color), p.color),
@@ -2357,14 +2697,16 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
             {bool repair = false,
             ThinkingMode? thinking,
             int? maxTokens,
-            bool compact = false}) =>
+            bool compact = false,
+            String? feedback}) =>
         IntentRequest(
           userText: text,
           // AI 主路径 draw_svg 自由作画，不再需要 345 类目录。
           categories: const [],
           image: obs.image,
           bounds: area,
-          structure: '${obs.summary}\n本次只获准操作当前板，不允许切板或新增板。',
+          structure: '${obs.summary}\n本次只获准操作当前板，不允许切板或新增板。'
+              '\n板面空白约 $freePct%（估算；空白处可以落笔）。',
           board: obs.snapshot,
           repair: repair,
           thinkingOverride: thinking,
@@ -2373,7 +2715,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           palette: palette,
           history: _intentHistory.turns,
           projectSummary: projectObs.summary,
-          stepFeedback: stepFeedback,
+          stepFeedback: feedback ?? stepFeedback,
           maxTokensOverride: maxTokens,
           compact: compact,
         );
@@ -2498,11 +2840,41 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
       // 模型给的位置只是「想画在哪」；真正落笔前必须在本地避开已有笔迹。
       plan = _avoidExisting(plan);
-      final exec = await IntentExecutor.resolve(
+      var exec = await IntentExecutor.resolve(
         plan: plan,
         seed: sceneSeed,
         recentSamples: _doodleRecent,
       );
+      if (enhance &&
+          exec.isEmpty &&
+          !boardEmpty &&
+          free >= 0.25 &&
+          !_aiIntent.cancelRequested) {
+        // 板面还有明显空白却什么都不做：再要一次，必须新增内容（硬上限 1 次）。
+        _onAiWorkPhase(AiWorkPhase.retrying);
+        try {
+          final again = await transport.planFor(req(feedback:
+              '上一轮你没有给出任何可落笔的动作。板面还有约 $freePct% 空白，'
+              '请先在 note 里选定作品类型（预设）与整体构图，再按该类型把作品补足到完整'
+              '（write / draw_svg / move / 装饰都可以），不要只堆元素；'
+              '确实没有可补充的再给空 actions。'));
+          final why = validateIntentPlan(again, boardEmpty: boardEmpty);
+          if (why == null &&
+              again.goal != IntentGoal.done &&
+              again.goal != IntentGoal.unclear) {
+            plan = _avoidExisting(again);
+            exec = await IntentExecutor.resolve(
+              plan: plan,
+              seed: sceneSeed,
+              recentSamples: _doodleRecent,
+            );
+          }
+        } catch (e) {
+          // 取消必须穿透；其它失败保留首轮结果（照常提示，不因此报错）。
+          if (e is IntentCancelled) rethrow;
+          debugPrint('[intent] 智能完善追问失败：$e');
+        }
+      }
       return IntentOutcome(
         goal: plan.goal,
         understanding: plan.understanding,
@@ -2564,7 +2936,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   Future<IntentPlan> _refineByZoom(
     IntentPlan plan,
     String text,
-    HttpIntentTransport transport,
+    IntentTransport transport,
     BoardSnapshot board, {
     bool enhance = false,
     String? emptyDirective,
@@ -2744,6 +3116,17 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     );
   }
 
+  /// 可见画布里大概还有多少空白（0–1）。已有笔迹按包围盒面积粗算，重叠会高估占用。
+  double _freeRatio(ui.Rect area) {
+    if (area.isEmpty) return 0;
+    var used = 0.0;
+    for (final r in _occupiedRects()) {
+      final hit = r.intersect(area);
+      if (hit.width > 0 && hit.height > 0) used += hit.width * hit.height;
+    }
+    return (1 - used / (area.width * area.height)).clamp(0.0, 1.0);
+  }
+
   /// 把「新内容」动作（写字/画物体）推到不压已有笔迹的空位。
   ///
   /// 装饰（框/下划线）与移动指向的是**用户已有内容**，绝不能挪；
@@ -2917,8 +3300,19 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   }
 
   /// 逐笔写入（可取消、不抢笔、带进度），返回实际提交的笔画。
-  Future<List<Stroke>> _writeIntentStrokes(List<AiStrokeSpec> specs) async {
-    final doc = _activeDoc;
+  ///
+  /// [doc] / [cancelled] 给流式画图 / 图解用：钉住开始时的那块板，并用自己的取消位。
+  /// [strokeDuration] 非空时按「人类节奏」把一笔分段画出来（笔头沿路径推进），
+  /// 画完再停 [penLift] 抬笔；默认整笔一次写完、8ms 后写下一笔。
+  Future<List<Stroke>> _writeIntentStrokes(
+    List<AiStrokeSpec> specs, {
+    BoardDocument? doc,
+    bool Function()? cancelled,
+    Duration Function(AiStrokeSpec spec)? strokeDuration,
+    Duration penLift = const Duration(milliseconds: 8),
+  }) async {
+    final target = doc ?? _activeDoc;
+    final stop = cancelled ?? () => _aiIntent.cancelRequested;
     final out = <Stroke>[];
     if (specs.isEmpty) return out;
     final strokeScale = loadStrokeScale();
@@ -2930,10 +3324,10 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     importEngine?.beginImport();
     try {
       for (final spec in specs) {
-        if (_aiIntent.cancelRequested) break; // 用户喊停：立刻收笔
+        if (stop()) break; // 用户喊停：立刻收笔
         // 用户正执笔 → 让笔，最多等 ~8 秒。
         var waited = 0;
-        while (doc.hasActive && waited < 200) {
+        while (target.hasActive && waited < 200) {
           await Future<void>.delayed(const Duration(milliseconds: 40));
           waited++;
         }
@@ -2943,15 +3337,36 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
             streamline: 0.25,
             brush: machineBrush);
         final pres = spec.pressures;
-        doc.beginStroke(
+        target.beginStroke(
             spec.points.first, pres != null ? pres.first : 0.5, style,
             simulatedPressure: false, author: StrokeAuthor.ai);
-        for (var j = 1; j < spec.points.length; j++) {
-          doc.extendStroke(spec.points[j], pres != null ? pres[j] : 0.5);
+        final last = spec.points.length - 1;
+        final total = strokeDuration?.call(spec) ?? Duration.zero;
+        if (total > Duration.zero && last >= 2) {
+          // 分段推进：约每 24ms 一段，最多 40 段；中途喊停就把这一笔收在当前位置。
+          final slices = math.min(40, math.max(1, (total.inMilliseconds / 24).ceil()));
+          final slice =
+              Duration(milliseconds: math.max(1, total.inMilliseconds ~/ slices));
+          var next = 1;
+          for (var s = 1; s <= slices && next <= last; s++) {
+            final end = (last * s / slices).round();
+            for (var j = next; j <= end; j++) {
+              target.extendStroke(spec.points[j], pres != null ? pres[j] : 0.5);
+            }
+            next = end + 1;
+            if (s < slices && next <= last) {
+              await Future<void>.delayed(slice);
+              if (stop()) break;
+            }
+          }
+        } else {
+          for (var j = 1; j <= last; j++) {
+            target.extendStroke(spec.points[j], pres != null ? pres[j] : 0.5);
+          }
         }
-        final committed = doc.endStroke();
+        final committed = target.endStroke();
         if (committed != null) out.add(committed);
-        await Future<void>.delayed(const Duration(milliseconds: 8));
+        await Future<void>.delayed(penLift);
       }
     } finally {
       importEngine?.endImport();
@@ -2970,17 +3385,17 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     return doc.hasActive || doc.erasing;
   }
 
-  /// 长按 AI 钮：打开同一个面板，预选当前板；不再绕过截图提示。
+  /// 长按 AI 钮：智能完善当前板的快捷方式（直接执行，不弹窗）。
   ///
   /// 守卫只有三条：非专注模式（专注模式里工具坞整体隐藏，AI 钮不存在；
   /// 手势助手改由专注把手触发，见 [_onFocusPressStart]）、AI 不忙、
   /// 画布没有进行中的笔画（另一指正在写时，截图本来也不含那一笔）。
   void _onAiLongPress() {
     if (_focusMode) return;
-    if (_aiIntent.busy) return;
+    if (_aiIntent.busy || _lesson.busy) return;
     if (_canvasBusy) return;
     HapticFeedback.mediumImpact();
-    _openIntentSheet(initialMode: AiBoardMode.edit);
+    unawaited(_runEnhance());
   }
 
   // ================= 手势助手（专注模式：按住专注把手 + 画布触点） =================
@@ -3129,7 +3544,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                 presets: _presets,
                 activeChalk: _chalk,
                 trayOpen: _trayOpen,
-                aiBusy: _aiIntent.busy,
+                aiBusy: _aiIntent.busy || _lesson.busy,
                 canUndo: _mode == StudioMode.paged
                     ? _engines[_page].canUndo
                     : _infinite.canUndo,
@@ -3258,6 +3673,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     // AI 提示优先：A 工作态 / B 结果态 / C 异常态，同一时刻只显示一个。
     final notice = _aiNotice;
     if (notice != null) return Center(child: _aiNoticeCard(notice));
+    if (_lesson.busy) return Center(child: _lessonCard());
     final phase = _aiWorkPhase;
     if (phase != null && _aiWorkVisibleAt != null) {
       return Center(child: _aiWorkingCard(phase));

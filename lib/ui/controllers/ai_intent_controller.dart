@@ -2,7 +2,7 @@ import '../../ai/intent_executor.dart' show IntentOutcome;
 import '../../ai/intent_loop.dart';
 import '../../ai/intent_plan.dart';
 import '../../ai/intent_transport.dart'
-    show HttpIntentTransport, IntentCancelled, IntentNeedsModel, IntentRejected;
+    show IntentCancelled, IntentNeedsModel, IntentRejected, IntentTransport;
 import 'ai_notice.dart';
 
 /// AI 意图执行状态（规划/落笔/取消/传输句柄）。
@@ -10,7 +10,7 @@ import 'ai_notice.dart';
 /// 只持有状态与最小转移，具体规划/执行仍由 Home 的流程方法驱动；
 /// 先切断 UI 对这几个布尔量的直接所有权，下一步再把流程搬进来。
 class AiIntentController {
-  HttpIntentTransport? transport;
+  IntentTransport? transport;
   bool planning = false;
   bool writing = false;
 
@@ -104,7 +104,12 @@ class AiIntentController {
       return;
     }
     if (outcome.isEmpty) {
-      finish(AiRunTerminal(kind: AiTerminalKind.empty, outcome: outcome));
+      // 智能完善允许「什么都不做」：板面已经完善时给结果态，不当成失败。
+      final nothingToDo =
+          outcome.goal == IntentGoal.enhance && outcome.warnings.isEmpty;
+      finish(AiRunTerminal(
+          kind: nothingToDo ? AiTerminalKind.success : AiTerminalKind.empty,
+          outcome: outcome));
       return;
     }
     onPhase?.call(AiWorkPhase.writing);
