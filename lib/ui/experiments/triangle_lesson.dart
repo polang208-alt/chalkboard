@@ -2,10 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import '../../engine/stroke.dart';
-import '../../engine/stroke_renderer.dart';
-import '../board_painter.dart' show BackgroundPainter;
 import '../chalk_theme.dart';
+import 'lesson_board.dart';
 
 /// 一组固定的讲解步骤。先验证画与讲解的节奏，不调用模型，也不写入项目。
 abstract final class TriangleLesson {
@@ -66,25 +64,8 @@ class TriangleLessonBoard extends StatelessWidget {
   final Animation<double> playback;
 
   @override
-  Widget build(BuildContext context) {
-    return AspectRatio(
-      aspectRatio: _TrianglePainter.width / _TrianglePainter.height,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(14),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            const RepaintBoundary(
-              child: CustomPaint(painter: BackgroundPainter()),
-            ),
-            RepaintBoundary(
-              child: CustomPaint(painter: _TrianglePainter(playback)),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      LessonBoard(painter: _TrianglePainter(playback));
 }
 
 class _TrianglePainter extends CustomPainter {
@@ -92,26 +73,24 @@ class _TrianglePainter extends CustomPainter {
 
   final Animation<double> playback;
 
-  static const width = 360.0;
-  static const height = 260.0;
   static const a = Offset(64, 192);
   static const b = Offset(230, 192);
   static const c = Offset(120, 64);
   static final foot = Offset(c.dx, a.dy);
   static final hinge = Offset.lerp(b, c, 0.5)!;
 
-  static final _triangle = _ChalkLine([a, b, c, a], ChalkColors.cream);
-  static final _copy = _ChalkLine([a, b, c, a], ChalkColors.cyan);
-  static final _base = _ChalkLine([a, b], ChalkColors.yellow);
+  static final _triangle = LessonChalkLine([a, b, c, a], ChalkColors.cream);
+  static final _copy = LessonChalkLine([a, b, c, a], ChalkColors.cyan);
+  static final _base = LessonChalkLine([a, b], ChalkColors.yellow);
   static final _heightDashes = [
     for (var i = 0; i < 8; i++)
-      _ChalkLine(
+      LessonChalkLine(
         [c + Offset(0, i * 16.0), c + Offset(0, i * 16.0 + 10)],
         ChalkColors.yellow,
         width: 1.9,
       ),
   ];
-  static final _rightAngle = _ChalkLine(
+  static final _rightAngle = LessonChalkLine(
     [
       foot - const Offset(0, 12),
       foot + const Offset(12, -12),
@@ -124,7 +103,7 @@ class _TrianglePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final f = TriangleLesson.frame(playback.value);
-    final scale = size.width / width;
+    final scale = size.width / LessonBoard.width;
     canvas.save();
     canvas.scale(scale);
 
@@ -197,46 +176,4 @@ class _TrianglePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _TrianglePainter oldDelegate) =>
       oldDelegate.playback != playback;
-}
-
-/// 均匀采样，让一条边看得见笔头推进，复用正式黑板的粉笔渲染器。
-class _ChalkLine {
-  _ChalkLine(List<Offset> vertices, Color color, {double width = 2.8})
-      : _stroke = Stroke(
-          StrokeStyle(color: color, size: width, streamline: 0),
-          [
-            StrokePoint(vertices.first, 0.5),
-            for (var i = 1; i < vertices.length; i++)
-              ..._sample(vertices[i - 1], vertices[i]),
-          ],
-          false,
-          id: 'lesson-line',
-        );
-
-  static Iterable<StrokePoint> _sample(Offset start, Offset end) sync* {
-    final n = math.max(1, ((end - start).distance / 3).ceil());
-    for (var i = 1; i <= n; i++) {
-      yield StrokePoint(Offset.lerp(start, end, i / n)!, 0.5);
-    }
-  }
-
-  final Stroke _stroke;
-
-  void paint(Canvas canvas, double progress) {
-    if (progress <= 0) return;
-    if (progress >= 1) {
-      StrokeRenderer.paintStroke(canvas, _stroke, complete: true);
-      return;
-    }
-    final count = 1 + ((_stroke.points.length - 1) * progress).floor();
-    StrokeRenderer.paintStroke(
-      canvas,
-      Stroke(
-        _stroke.style,
-        _stroke.points.sublist(0, count),
-        false,
-        id: _stroke.id,
-      ),
-    );
-  }
 }
