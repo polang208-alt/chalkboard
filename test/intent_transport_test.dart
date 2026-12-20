@@ -237,22 +237,36 @@ void main() {
     expect((b['reasoning'] as Map)['enabled'], false);
   });
 
-  test('输出预算：默认 32K，思考与正文共用；不靠截断递增', () {
-    const on = AiConfig(
-        endpoint: 'e', apiKey: '', model: 'm', thinking: ThinkingMode.on);
-    expect(buildIntentBody(on, req)['max_tokens'], 32768);
-    // auto（默认）也可能在思考：不能只给 3072
-    expect(
-        buildIntentBody(const AiConfig(endpoint: 'e', apiKey: '', model: 'm'),
-            req)['max_tokens'],
-        32768);
-    const off = AiConfig(
-        endpoint: 'e', apiKey: '', model: 'm', thinking: ThinkingMode.off);
-    expect(buildIntentBody(off, req)['max_tokens'], 32768);
+  test('输出预算：自动不发字段，只有用户或调用者指定时才设置', () {
+    for (final thinking in ThinkingMode.values) {
+      final automatic = cfg.copyWith(thinking: thinking);
+      expect(buildIntentBody(automatic, req), isNot(contains('max_tokens')));
+      expect(
+        buildIntentBody(automatic, req, dialect: const AiDialect(maxTokens: MaxTokensField.maxCompletionTokens)),
+        isNot(contains('max_completion_tokens')),
+      );
+      expect(buildIntentBody(automatic.copyWith(maxOutputTokens: 32768), req)['max_tokens'], 32768);
+    }
     expect(
         buildIntentBody(const AiConfig(endpoint: 'e', apiKey: '', model: 'm'),
             req.copyWith(maxTokensOverride: 16384))['max_tokens'],
         16384);
+  });
+
+  test('当前板自动档忽略已缓存额度，端点截断不误报拒绝预算字段', () async {
+    AiBudgetCache.put(cfg.endpoint, cfg.model, 8192);
+    final t = HttpIntentTransport(cfg, clientFactory: () => _FakeClient((r) async {
+      final body = jsonDecode((r as http.Request).body) as Map;
+      expect(body, isNot(contains('max_tokens')));
+      expect(body, isNot(contains('max_completion_tokens')));
+      return _json(jsonEncode({
+        'choices': [{'finish_reason': 'length', 'message': {'content': '{'}}],
+      }));
+    }));
+    await expectLater(t.planFor(req), throwsA(isA<IntentOutputError>()
+        .having((e) => e.kind, 'kind', IntentOutputKind.truncated)
+        .having((e) => e.budgetMissing, 'budgetMissing', false)));
+    expect(AiBudgetCache.get(cfg.endpoint, cfg.model), 8192);
   });
 
   test('端点拒绝思考字段（400）→ 去掉后仍能成功', () async {
@@ -282,7 +296,7 @@ void main() {
 
   test('方言字段：json_schema / max_completion_tokens / 去 temperature / 去思考字段', () {
     const base = AiConfig(
-        endpoint: 'e', apiKey: '', model: 'm', thinking: ThinkingMode.off);
+        endpoint: 'e', apiKey: '', model: 'm', thinking: ThinkingMode.off, maxOutputTokens: 32768);
     final schema = buildIntentBody(base, req,
         dialect: const AiDialect(json: JsonResponseMode.schema));
     final rf = schema['response_format'] as Map;
@@ -381,7 +395,7 @@ void main() {
 
   test('端点 400 预算过大 → 自动降 16K 并缓存实际可用上限', () async {
     final budgets = <int?>[];
-    final t = HttpIntentTransport(cfg,
+    final t = HttpIntentTransport(cfg.copyWith(maxOutputTokens: 32768),
         clientFactory: () => _FakeClient((r) async {
               final body =
                   jsonDecode((r as http.Request).body) as Map<String, dynamic>;
@@ -423,7 +437,7 @@ void main() {
             temperature: false,
             maxTokens: MaxTokensField.maxTokens));
     var calls = 0;
-    final t = HttpIntentTransport(cfg,
+    final t = HttpIntentTransport(cfg.copyWith(maxOutputTokens: 32768),
         clientFactory: () => _FakeClient((_) async {
               calls++;
               return _json('schema not supported', status: 400);
@@ -444,7 +458,7 @@ void main() {
             maxTokens: MaxTokensField.maxTokens));
     var calls = 0;
     var sawCompletionTokens = false;
-    final t = HttpIntentTransport(cfg,
+    final t = HttpIntentTransport(cfg.copyWith(maxOutputTokens: 32768),
         clientFactory: () => _FakeClient((r) async {
               calls++;
               final body =
@@ -695,9 +709,9 @@ void main() {
     expect(system, isNot(contains('深绿')));
   });
 
-  test('compact 重试：提示词要求 ≤3 动作、短 SVG，预算仍 32K', () {
+  test('compact 重试：提示词要求 ≤3 动作、短 SVG，保留显式 32K 预算', () {
     final body =
-        buildIntentBody(cfg, req.copyWith(repair: true, compact: true));
+        buildIntentBody(cfg.copyWith(maxOutputTokens: 32768), req.copyWith(repair: true, compact: true));
     final sys = (body['messages'] as List)[0]['content'] as String;
     expect(sys, contains('预算精简重试'));
     expect(sys, contains('1–3 个动作'));
@@ -706,7 +720,7 @@ void main() {
   });
 
   test('finish_reason 缺失但 completion_tokens 到顶 → truncated', () async {
-    final t = HttpIntentTransport(cfg,
+    final t = HttpIntentTransport(cfg.copyWith(maxOutputTokens: 32768),
         clientFactory: () => _FakeClient((_) async {
               return _json(jsonEncode({
                 'choices': [
@@ -725,7 +739,7 @@ void main() {
   });
 
   test('端点拒绝预算字段且输出截断 → budgetMissing', () async {
-    final t = HttpIntentTransport(cfg,
+    final t = HttpIntentTransport(cfg.copyWith(maxOutputTokens: 32768),
         clientFactory: () => _FakeClient((r) async {
               final body =
                   jsonDecode((r as http.Request).body) as Map<String, dynamic>;

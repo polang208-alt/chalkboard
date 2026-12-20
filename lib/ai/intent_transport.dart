@@ -59,7 +59,7 @@ class IntentRequest {
   /// 多步循环：之前各步的结果摘要（第一轮为 null）。
   final String? stepFeedback;
 
-  /// 覆盖本次请求的 max_tokens（测试/特殊端点用；null = 用配置或默认 32K）。
+  /// 覆盖本次请求的 max_tokens（测试/特殊端点用；null = 使用用户配置）。
   final int? maxTokensOverride;
 
   /// 精简重试：只输出 1–3 个动作、省略可选字段、短 SVG。
@@ -195,14 +195,21 @@ class HttpIntentTransport implements IntentTransport {
       // 成功后把实际能用的组合写进缓存，下次不再反复试错。
       final cached = AiDialectCache.get(config.endpoint, config.model);
       final base = cached ?? const AiDialect(json: JsonResponseMode.schema);
-      final variants = dialectFallbacks(base);
-      final requested =
-          request.maxTokensOverride ?? config.maxOutputTokens ?? 32768;
+      final requested = request.maxTokensOverride ?? config.maxOutputTokens;
+      final options = dialectFallbacks(base);
+      // 没有预算字段时只尝试真实不同的请求，也不要把「没尝试」缓存成「不支持」。
+      final variants = requested == null
+          ? options.map((d) => d.copyWith(maxTokens: base.maxTokens)).toSet()
+          : options;
       final cachedBudget = AiBudgetCache.get(config.endpoint, config.model);
-      final startBudget = cachedBudget != null && cachedBudget < requested
+      final startBudget = requested != null &&
+              cachedBudget != null &&
+              cachedBudget < requested
           ? cachedBudget
           : requested;
-      final budgets = _budgetCandidates(startBudget);
+      final budgets = startBudget == null
+          ? const <int?>[null]
+          : _budgetCandidates(startBudget);
       AiHttpException? lastErr;
       IntentPlan? deferredNoBudget;
       var attempt = 0;
@@ -222,14 +229,18 @@ class HttpIntentTransport implements IntentTransport {
               );
               // 已经因为预算被拒时，不要被“去掉预算字段后成功”骗过去：
               // 先记住它，继续试更小的预算；都失败再退回这个无预算结果。
-              if (d.maxTokens == MaxTokensField.none && budgetRejected) {
+              if (budget != null &&
+                  d.maxTokens == MaxTokensField.none &&
+                  budgetRejected) {
                 deferredNoBudget = plan;
                 continue;
               }
               // 成功值 = 端点实际接受的上限：下次直接从这里开始。
               // 用户主动设了更小的值时不要拿它覆盖端点上限（requested == budget）。
-              if (cachedBudget == null ||
-                  (budget < cachedBudget && requested > budget)) {
+              if (budget != null &&
+                  d.maxTokens != MaxTokensField.none &&
+                  (cachedBudget == null ||
+                      (budget < cachedBudget && requested! > budget))) {
                 AiBudgetCache.put(config.endpoint, config.model, budget);
               }
               return plan;
@@ -244,7 +255,7 @@ class HttpIntentTransport implements IntentTransport {
             }
           }
           // 只有“预算过大”才继续降档；schema/字段错误降预算也没用。
-          if (budgetRejected && budget > 8192) continue;
+          if (budgetRejected && budget != null && budget > 8192) continue;
           break;
         }
         if (deferredNoBudget != null) return deferredNoBudget;
@@ -290,6 +301,8 @@ class HttpIntentTransport implements IntentTransport {
     final body =
         buildIntentBody(config, request, thinking: thinking, dialect: dialect);
     final budget = body['max_tokens'] ?? body['max_completion_tokens'];
+    final budgetMissing = budget == null &&
+        (request.maxTokensOverride ?? config.maxOutputTokens) != null;
     final budgetField = body.containsKey('max_tokens')
         ? 'max_tokens'
         : body.containsKey('max_completion_tokens')
@@ -385,7 +398,7 @@ class HttpIntentTransport implements IntentTransport {
       final err = IntentOutputError(
           IntentOutputKind.reasoningOnly,
           text.truncated ? 'finish_reason=length：思考耗尽输出预算，正文为空' : null,
-          budget == null);
+          budgetMissing);
       IntentDiagnostics.failure(
         endpoint: config.endpoint,
         model: config.model,
@@ -397,7 +410,7 @@ class HttpIntentTransport implements IntentTransport {
       throw err;
     }
     // 有正文但 finish_reason=length：JSON 很可能被截断。
-    // 预算字段没发出去时，加大预算不可能生效，明确标记 budgetMissing。
+    // 只有用户设了额度却因兼容性未发送时才标记 budgetMissing。
     final likelyTruncated = text.finishReason == null &&
         budget is num &&
         text.completionTokens != null &&
@@ -409,7 +422,7 @@ class HttpIntentTransport implements IntentTransport {
           likelyTruncated
               ? 'finish_reason 缺失，但 completion_tokens=${text.completionTokens} 接近预算 $budget'
               : null,
-          budget == null);
+          budgetMissing);
       IntentDiagnostics.failure(
         endpoint: config.endpoint,
         model: config.model,
@@ -642,12 +655,7 @@ Map<String, dynamic> buildIntentBody(
         ]
       : userText.toString();
   final mode = thinking ?? request.thinkingOverride ?? config.thinking;
-  // 推理型模型的思维链也计入输出预算（DeepSeek V4.1 Flash 的 max_tokens 同时
-  // 控制回答+思维链，默认 128K；Gemini 3.8 Flash 的 thinking token 按输出计费）：
-  // 3072 会让思考把预算吃光、正文为空 → 被判成「只有推理」。默认给足；
-  // 端点拒绝时由 planFor 降档覆盖 maxTokensOverride，不在这里做 8K→16K 递增。
-  final maxTokens =
-      request.maxTokensOverride ?? config.maxOutputTokens ?? 32768;
+  final maxTokens = request.maxTokensOverride ?? config.maxOutputTokens;
   final body = <String, dynamic>{
     'model': config.model,
     'messages': <Map<String, dynamic>>[
@@ -672,10 +680,12 @@ Map<String, dynamic> buildIntentBody(
   };
   // 输出预算字段名按方言：max_tokens（经典）→ max_completion_tokens（新推理模型）
   // → 不带（用端点默认）。
-  if (dialect.maxTokens == MaxTokensField.maxTokens) {
-    body['max_tokens'] = maxTokens;
-  } else if (dialect.maxTokens == MaxTokensField.maxCompletionTokens) {
-    body['max_completion_tokens'] = maxTokens;
+  if (maxTokens != null) {
+    if (dialect.maxTokens == MaxTokensField.maxTokens) {
+      body['max_tokens'] = maxTokens;
+    } else if (dialect.maxTokens == MaxTokensField.maxCompletionTokens) {
+      body['max_completion_tokens'] = maxTokens;
+    }
   }
   if (dialect.temperature) {
     body['temperature'] = request.repair ? 0.0 : 0.2;

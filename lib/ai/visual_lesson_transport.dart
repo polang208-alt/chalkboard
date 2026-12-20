@@ -9,7 +9,6 @@ import 'package:http/http.dart' as http;
 import 'package:schemantic/schemantic.dart' show SchemanticType;
 
 import 'ai_board_mode.dart';
-import 'ai_budget.dart';
 import 'ai_config.dart';
 import 'ai_dialect.dart';
 
@@ -25,11 +24,7 @@ typedef LessonStep = ({String title, String caption, List<LessonMark> marks});
 
 const visualLessonExample = '为什么分数乘法 1/2 × 1/3 等于 1/6？用一个长方形的分格解释。';
 const _maxSteps = 4;
-const _idle = Duration(seconds: 30);
-const _maxResponse = 256 * 1024;
-const _drawOutputTokens = 4096;
-const _explainOutputTokens = 16384;
-const _explainRetryTokens = 32768;
+const _idle = Duration(minutes: 2);
 const _boardRules =
     '''每步格式：{"title":"标题（32字内）","caption":"一句通俗解释（120字内）","marks":[{"kind":"line","color":"white","points":[[45,65],[285,65],[285,209],[45,209],[45,65]]}]}。
 所有步骤共用一张 360×260 的板，左上为原点，允许 x=18..342、y=18..242；旧线和字仍在，只追加新笔迹，不重复描旧图。
@@ -67,20 +62,6 @@ class LessonFailure extends FormatException {
     : super(message);
   final LessonFailureKind kind;
   final int? status;
-}
-
-int _lessonOutputTokens(
-  AiConfig config,
-  AiBoardMode mode, {
-  bool expanded = false,
-}) {
-  // 用户可以主动试更高档，不能被另一条请求曾经接受的小预算永久压住。
-  if (config.maxOutputTokens case final explicit?) return explicit;
-  final requested = mode == AiBoardMode.explain
-      ? (expanded ? _explainRetryTokens : _explainOutputTokens)
-      : _drawOutputTokens;
-  final accepted = AiBudgetCache.get(config.endpoint, config.model);
-  return accepted == null ? requested : math.min(requested, accepted);
 }
 
 String? _directBudgetField(AiConfig config) =>
@@ -170,7 +151,10 @@ Future<LessonFailure> _lessonHttpFailure(http.StreamedResponse response) async {
   return _httpFailure(status);
 }
 
-const _timeout = LessonFailure(LessonFailureKind.timeout, '等待模型超时，请重试');
+const _timeout = LessonFailure(
+  LessonFailureKind.timeout,
+  '连续两分钟未收到模型端点的数据，请重试',
+);
 const _network = LessonFailure(
   LessonFailureKind.network,
   '与模型端点的连接中断，请检查网络后重试',
@@ -178,8 +162,9 @@ const _network = LessonFailure(
 const _incomplete = LessonFailure(LessonFailureKind.incomplete, '模型连接在正常结束前关闭');
 const _truncated = LessonFailure(
   LessonFailureKind.truncated,
-  '模型达到输出上限，后续步骤未生成完整',
+  '模型端点报告输出截断，后续步骤未生成完整',
 );
+const _streamFailed = LessonFailure(LessonFailureKind.network, '模型端点报告流式生成失败');
 const _blocked = LessonFailure(LessonFailureKind.blocked, '模型端点拦截了本次输出');
 const _unsupported = LessonFailure(
   LessonFailureKind.unsupported,
@@ -191,20 +176,6 @@ void _checkFinish(Object? reason) {
   if (reason == 'length') throw _truncated;
   if (reason == 'content_filter') throw _blocked;
   throw _incomplete;
-}
-
-Stream<List<int>> _boundedBody(Stream<List<int>> body, Stopwatch clock) {
-  var bytes = 0;
-  return body.timeout(_idle).map((chunk) {
-    bytes += chunk.length;
-    if (bytes > _maxResponse || clock.elapsed > const Duration(seconds: 90)) {
-      throw const LessonFailure(
-        LessonFailureKind.truncated,
-        '板书超过本次生成的大小或时长限制',
-      );
-    }
-    return chunk;
-  });
 }
 
 /// 模型接入点：HTTP 与将来的端侧适配器都只向播放器交付完整的板书步骤。
@@ -258,6 +229,7 @@ class HttpVisualLessonTransport implements VisualLessonTransport {
     final uri = _lessonUrl(config.endpoint);
     final dialect = AiDialectCache.get(config.endpoint, config.model);
     final budgetField = _directBudgetField(config);
+    final budget = _budgetOverride ?? config.maxOutputTokens;
     final request =
         http.AbortableRequest('POST', uri, abortTrigger: _abort.future)
           ..followRedirects = false
@@ -270,8 +242,7 @@ class HttpVisualLessonTransport implements VisualLessonTransport {
           ..body = jsonEncode({
             'model': config.model,
             'stream': true,
-            if (budgetField != null)
-              budgetField: _budgetOverride ?? _lessonOutputTokens(config, mode),
+            if (budgetField != null && budget != null) budgetField: budget,
             if (dialect?.thinkingFields ?? true)
               ...thinkingRequestFields(config.thinking),
             'messages': [
@@ -281,12 +252,11 @@ class HttpVisualLessonTransport implements VisualLessonTransport {
           });
 
     final client = _client = _clientFactory();
-    final clock = Stopwatch()..start();
     try {
       final response = await client.send(request).timeout(_idle);
       if (_abort.isCompleted) return;
       if (response.statusCode != 200) throw await _lessonHttpFailure(response);
-      final input = _boundedBody(response.stream, clock);
+      final input = response.stream.timeout(_idle);
       final records = _LessonRecords(mode);
       final contentType = (response.headers['content-type'] ?? '')
           .toLowerCase();
@@ -311,12 +281,7 @@ class HttpVisualLessonTransport implements VisualLessonTransport {
       _delivery = LessonDelivery.streaming;
       await for (final event in _sseData(input)) {
         if (_abort.isCompleted) return;
-        final packet = event == '[DONE]'
-            ? null
-            : _object(event, limit: _maxResponse);
-        if (packet?['error'] != null) {
-          throw const LessonFailure(LessonFailureKind.network, '模型端点报告流式生成失败');
-        }
+        final packet = event == '[DONE]' ? null : _streamPacket(event);
         final choice = _choice(packet);
         final delta = choice?['delta'];
         final content = delta is Map ? delta['content'] : null;
@@ -359,10 +324,8 @@ class HttpVisualLessonTransport implements VisualLessonTransport {
 }
 
 Future<String> _bufferedContent(Stream<List<int>> input) async {
-  final packet = _object(
-    await utf8.decoder.bind(input).join(),
-    limit: _maxResponse,
-  );
+  final packet = _jsonObject(await utf8.decoder.bind(input).join());
+  if (packet['error'] != null) throw _streamFailed;
   final choice = _choice(packet);
   final reason = choice?['finish_reason'];
   if (reason != null) _checkFinish(reason);
@@ -370,6 +333,12 @@ Future<String> _bufferedContent(Stream<List<int>> input) async {
   final content = message is Map ? message['content'] : null;
   if (content is! String) throw _incomplete;
   return content;
+}
+
+Map<String, dynamic> _streamPacket(String event) {
+  final packet = _jsonObject(event);
+  if (packet['error'] != null) throw _streamFailed;
+  return packet;
 }
 
 Map? _choice(Map<String, dynamic>? packet) {
@@ -449,16 +418,19 @@ Stream<String> _sseData(Stream<List<int>> input) async* {
   if (lines.isNotEmpty) yield lines.join('\n');
 }
 
-Map<String, dynamic> _object(String row, {int limit = 4096}) {
-  if (row.length <= limit) {
-    try {
-      final value = jsonDecode(row);
-      if (value is Map<String, dynamic>) return value;
-    } on FormatException {
-      // 不把模型的原始文本拼进用户可见错误。
-    }
+Map<String, dynamic> _object(String row) {
+  if (row.length > 4096) throw const FormatException('单步板书内容过长');
+  return _jsonObject(row);
+}
+
+Map<String, dynamic> _jsonObject(String text) {
+  try {
+    final value = jsonDecode(text);
+    if (value is Map<String, dynamic>) return value;
+  } on FormatException {
+    // 不把模型的原始文本拼进用户可见错误。
   }
-  throw const FormatException('模型未返回完整的单步 JSON');
+  throw const FormatException('模型未返回完整的 JSON 对象');
 }
 
 LessonFailure _invalidStep(int number, String detail) =>

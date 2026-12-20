@@ -35,10 +35,12 @@ class AdaptiveVisualLessonTransport implements VisualLessonTransport {
         config.apiKey.trim().isNotEmpty &&
         !uri.hasQuery &&
         config.thinking == ThinkingMode.auto;
-    var budget = _lessonOutputTokens(config, mode);
+    var budget = config.maxOutputTokens;
     var delivered = false;
     for (var attempt = 0; attempt < 2 && !_cancelled; attempt++) {
-      final sentBudget = useSdk || _directBudgetField(config) != null;
+      final sentBudget = (useSdk || _directBudgetField(config) != null)
+          ? budget
+          : null;
       final transport = _active = useSdk
           ? _GenkitLessonTransport(config, uri, _newClient, budget)
           : HttpVisualLessonTransport._attempt(config, _newClient, budget);
@@ -52,21 +54,11 @@ class AdaptiveVisualLessonTransport implements VisualLessonTransport {
       } on LessonFailure catch (error) {
         if (_cancelled) return;
         if (attempt == 0 && !delivered) {
-          if (error is _BudgetRejected && sentBudget) {
-            // 能从拒绝响应确认最大值，就按该档试；否则退回原来 4K 的兼容档。
-            final lower = error.limit ?? _drawOutputTokens;
-            if (lower > 0 && lower < budget) {
+          if (error is _BudgetRejected && sentBudget != null) {
+            // 只用端点明确给出的更低额度，不猜另一个应用默认值。
+            final lower = error.limit;
+            if (lower != null && lower > 0 && lower < sentBudget) {
               budget = lower;
-              continue;
-            }
-          }
-          if (identical(error, _truncated) &&
-              sentBudget &&
-              mode == AiBoardMode.explain &&
-              config.maxOutputTokens == null) {
-            final expanded = _lessonOutputTokens(config, mode, expanded: true);
-            if (expanded > budget) {
-              budget = expanded;
               continue;
             }
           }
@@ -76,7 +68,9 @@ class AdaptiveVisualLessonTransport implements VisualLessonTransport {
           }
         }
         if (identical(error, _truncated) || error is _BudgetRejected) {
-          final detail = sentBudget ? '（本次请求上限 $budget tokens）' : '';
+          final detail = sentBudget != null
+              ? '（本次请求上限 $sentBudget tokens）'
+              : '（应用未设置 token 上限）';
           throw LessonFailure(
             error.kind,
             '${error.message}$detail。可在设置里检查「思考」和「输出上限」，或把问题缩成一个要点。',
@@ -145,7 +139,7 @@ class _GenkitLessonTransport implements VisualLessonTransport {
   final AiConfig config;
   final Uri uri;
   final http.Client Function() newClient;
-  final int budget;
+  final int? budget;
   final _cancel = kit.CancellationController();
   _LessonWire? _wire;
   @override
@@ -186,7 +180,9 @@ class _GenkitLessonTransport implements VisualLessonTransport {
         model: compat.openAI.model(config.model),
         system: _promptFor(mode, structured: true),
         prompt: text,
-        config: compat.OpenAIChatOptions(maxTokens: budget),
+        config: budget == null
+            ? null
+            : compat.OpenAIChatOptions(maxTokens: budget),
         outputSchema: _lessonSchema,
         maxTurns: 1,
         cancel: _cancel.token,
@@ -267,11 +263,10 @@ class _LessonWire extends http.BaseClient {
     }
     _sent = true;
     request.followRedirects = false;
-    final clock = Stopwatch()..start();
     try {
       final response = await inner.send(request).timeout(_idle);
       if (response.statusCode != 200) throw await _lessonHttpFailure(response);
-      final input = _boundedBody(response.stream, clock);
+      final input = response.stream.timeout(_idle);
       final type = response.headers['content-type']?.toLowerCase() ?? '';
       if (type.startsWith('application/json')) {
         buffered = await _bufferedContent(input);
@@ -288,22 +283,46 @@ class _LessonWire extends http.BaseClient {
         );
       }
       return http.StreamedResponse(
-        _sseData(input)
-            .map((event) {
-              if (event == '[DONE]') sawDone = true;
-              return utf8.encode(
-                '${event.split('\n').map((line) => 'data: $line').join('\n')}\n\n',
-              );
-            })
-            .handleError((Object error) {
-              throw failure = _wireFailure(error);
-            }),
+        _sseData(input).expand(_visibleEvent).handleError((Object error) {
+          throw failure = _wireFailure(error);
+        }),
         200,
         headers: response.headers,
       );
     } catch (error) {
       throw failure = _wireFailure(error);
     }
+  }
+
+  /// The timeout sees all wire bytes. Hidden thinking keeps the connection
+  /// alive, but never reaches the SDK's accumulator or the board parser.
+  Iterable<List<int>> _visibleEvent(String event) sync* {
+    if (event == '[DONE]') {
+      sawDone = true;
+      yield utf8.encode('data: [DONE]\n\n');
+      return;
+    }
+    final packet = _streamPacket(event);
+    final choice = _choice(packet);
+    final delta = choice?['delta'];
+    final content = delta is Map ? delta['content'] : null;
+    final reason = choice?['finish_reason'];
+    if ((content is! String || content.isEmpty) && reason == null) return;
+    // Forward only text used by the lesson and terminal events, not hidden
+    // reasoning, tool calls or other provider extensions.
+    yield utf8.encode(
+      'data: ${jsonEncode({
+        for (final name in ['id', 'object', 'created', 'model'])
+          if (packet[name] != null) name: packet[name],
+        'choices': [
+          {
+            'index': 0,
+            'delta': {if (content is String) 'content': content},
+            'finish_reason': reason,
+          },
+        ],
+      })}\n\n',
+    );
   }
 
   @override

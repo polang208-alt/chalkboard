@@ -67,7 +67,7 @@ class AiConfig {
   /// 思考开关：默认不干预。关掉后端点若忽略该字段，仍可能在正文外给推理。
   final ThinkingMode thinking;
 
-  /// 单次输出上限（token）。null = 自动：按端点能力，默认 32K。
+  /// 单次输出上限（token）。null = 自动：不发送上限，使用端点默认值。
   /// 这是远端生成上限，不是本地截断；短输出不会因上限高而多收费（以端点计费为准）。
   final int? maxOutputTokens;
 

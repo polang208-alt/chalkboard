@@ -18,7 +18,7 @@ const _config = AiConfig(
 const _step =
     '{"title":"画轮廓","caption":"先画一个格子。","marks":[{"kind":"line","color":"white","points":[[30,30],[200,30]]}]}';
 
-String _event(String content, {String? reason}) =>
+String _event(String content, {String? reason, String? reasoning}) =>
     'data: ${jsonEncode({
       'id': 'test-chunk',
       'object': 'chat.completion.chunk',
@@ -27,7 +27,7 @@ String _event(String content, {String? reason}) =>
       'choices': [
         {
           'index': 0,
-          'delta': {'content': content},
+          'delta': {'content': content, if (reasoning != null) 'reasoning_content': reasoning},
           'finish_reason': reason,
         },
       ],
@@ -66,8 +66,9 @@ void main() {
   });
 
   for (final withKey in [true, false]) {
-    test('图解自动预算遇到零落笔截断，只在同一端点补一次：${withKey ? 'Genkit' : '直连'}', () async {
-      final sent = <int>[];
+    test('自动不发预算，超过旧大小限制的推理不阻止落笔：${withKey ? 'Genkit' : '直连'}', () async {
+      AiBudgetCache.put(_config.endpoint, _config.model, 4096);
+      var calls = 0;
       final source = AdaptiveVisualLessonTransport(
         AiConfig(
           endpoint: _config.endpoint,
@@ -75,6 +76,7 @@ void main() {
           apiKey: withKey ? _config.apiKey : '',
         ),
         clientFactory: () => MockClient((request) async {
+          calls++;
           final body = jsonDecode(request.body) as Map;
           expect(request.url.toString(), _config.endpoint);
           expect(body['model'], _config.model);
@@ -83,18 +85,19 @@ void main() {
             withKey ? 'Bearer test-key' : null,
           );
           if (withKey) _expectStructured(request);
-          sent.add(
-            body[withKey ? 'max_completion_tokens' : 'max_tokens'] as int,
-          );
-          if (sent.length == 1) return _sse(_event('', reason: 'length'));
+          expect(body, isNot(contains('max_tokens')));
+          expect(body, isNot(contains('max_completion_tokens')));
           final content = withKey
               ? '{"steps":[$_step,$_step]}'
               : '$_step\n$_step';
-          return _sse(_event(content, reason: 'stop'));
+          return _sse(
+            _event('', reasoning: '思考' * 60000) +
+                _event(content, reason: 'stop'),
+          );
         }),
       );
       expect(await source.generate('为什么是六分之一').toList(), hasLength(2));
-      expect(sent, [16384, 32768]);
+      expect(calls, 1);
     });
   }
 
@@ -122,28 +125,36 @@ void main() {
     expect(sent, [32768]);
   });
 
-  test('自动档尊重已知端点预算，不把相同额度当成一次补救', () async {
+  test('自动档只报告端点截断，不注入缓存额度、不补发', () async {
     AiBudgetCache.put(_config.endpoint, _config.model, 8192);
-    final sent = <int>[];
+    var calls = 0;
     final source = AdaptiveVisualLessonTransport(
       _config,
       clientFactory: () => MockClient((request) async {
+        calls++;
         final body = jsonDecode(request.body) as Map;
-        sent.add(body['max_completion_tokens'] as int);
+        expect(body, isNot(contains('max_tokens')));
+        expect(body, isNot(contains('max_completion_tokens')));
         return _sse(_event('', reason: 'length'));
       }),
     );
     await expectLater(
       source.generate('为什么是六分之一').toList(),
-      _failure(LessonFailureKind.truncated),
+      throwsA(
+        isA<LessonFailure>().having(
+          (e) => e.message,
+          '原因',
+          contains('应用未设置 token 上限'),
+        ),
+      ),
     );
-    expect(sent, [8192]);
+    expect(calls, 1);
   });
 
   test('端点明确拒绝输出预算，只在原端点试一次旧兼容档', () async {
     final sent = <int>[];
     final source = AdaptiveVisualLessonTransport(
-      _config,
+      _config.copyWith(maxOutputTokens: 16384),
       clientFactory: () => MockClient((request) async {
         expect(request.url.toString(), _config.endpoint);
         final body = jsonDecode(request.body) as Map;
@@ -226,7 +237,10 @@ void main() {
             'choices': [
               {
                 'finish_reason': 'stop',
-                'message': {'content': '{"steps":[$_step]}'},
+                'message': {
+                  'content': '{"steps":[$_step]}',
+                  'reasoning_content': '思考' * 60000,
+                },
               },
             ],
           }),
@@ -254,8 +268,8 @@ void main() {
         if (calls == 1) {
           _expectStructured(request);
           expect(
-            (jsonDecode(request.body) as Map)['max_completion_tokens'],
-            4096,
+            jsonDecode(request.body),
+            isNot(contains('max_completion_tokens')),
           );
           return http.Response(
             '{"error":{"message":"unknown stream_options or response_format"}}',
