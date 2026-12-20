@@ -23,8 +23,10 @@ class _Source implements VisualLessonTransport {
   LessonDelivery? get delivery => LessonDelivery.streaming;
 
   @override
-  Stream<LessonStep> generate(String question,
-      {AiBoardMode mode = AiBoardMode.explain}) {
+  Stream<LessonStep> generate(
+    String question, {
+    AiBoardMode mode = AiBoardMode.explain,
+  }) {
     expect(question, visualLessonExample);
     expect(mode, AiBoardMode.explain);
     return input.stream;
@@ -38,30 +40,35 @@ class _Source implements VisualLessonTransport {
 }
 
 LessonStep _step(String title) => (
-      title: title,
-      caption: '沿着格线看面积。',
-      marks: [
-        (
-          kind: 'line',
-          color: 'white',
-          points: const [Offset(28, 30), Offset(140, 30)],
-          text: null
-        )
-      ],
-    );
+  title: title,
+  caption: '沿着格线看面积。',
+  marks: [
+    (
+      kind: 'line',
+      color: 'white',
+      points: const [Offset(28, 30), Offset(140, 30)],
+      text: null,
+    ),
+  ],
+);
 
-Future<void> _launch(WidgetTester tester, _Source source,
-    {bool reduceMotion = false}) async {
+Future<void> _launch(
+  WidgetTester tester,
+  _Source source, {
+  bool reduceMotion = false,
+}) async {
   tester.view.physicalSize = const Size(1024, 768);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(CupertinoApp(
-    builder: (context, child) => MediaQuery(
-      data: MediaQuery.of(context).copyWith(disableAnimations: reduceMotion),
-      child: child!,
+  await tester.pumpWidget(
+    CupertinoApp(
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(disableAnimations: reduceMotion),
+        child: child!,
+      ),
+      home: StreamLessonPage(transportFactory: (_) => source),
     ),
-    home: StreamLessonPage(transportFactory: (_) => source),
-  ));
+  );
   await tester.tap(find.byKey(_start));
   await tester.pump();
 }
@@ -71,8 +78,15 @@ StreamLessonPainter _painter(WidgetTester tester) =>
         as StreamLessonPainter;
 
 void main() {
-  setUp(() => AiConfig.save(const AiConfig(
-      endpoint: 'https://example.test/v1', apiKey: '', model: 'm')));
+  setUp(
+    () => AiConfig.save(
+      const AiConfig(
+        endpoint: 'https://example.test/v1',
+        apiKey: '',
+        model: 'm',
+      ),
+    ),
+  );
   tearDown(() => kv.write('chalkboard_ai_config', ''));
 
   testWidgets('未收齐时第一步已经落笔，停顿后下一步续上', (tester) async {
@@ -135,7 +149,7 @@ void main() {
     source.input.add(_step('画出整体'));
     source.input.addError(const FormatException('讲解中断'));
     await tester.pumpAndSettle();
-    expect(find.text('讲解中断'), findsOneWidget);
+    expect(find.text('已保留 1 步。讲解中断'), findsOneWidget);
     expect(find.text('第 1 步 · 画出整体'), findsOneWidget);
     expect(_painter(tester).progress.value, 1);
     expect(find.text('暂停'), findsNothing);

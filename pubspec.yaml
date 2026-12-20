@@ -4,7 +4,7 @@ publish_to: 'none'
 version: 0.9.11+13
 
 environment:
-  sdk: '>=3.4.0 <4.0.0'
+  sdk: '>=3.12.0 <4.0.0'
 
 dependencies:
   flutter:
@@ -19,6 +19,9 @@ dependencies:
   veneer: ^0.25.7
   cupertino_icons: ^1.0.8
   http: ^1.2.2
+  genkit: 1.0.3
+  genkit_openai: 1.0.3
+  schemantic: ^1.0.0
   image_picker: ^1.1.2
   # 项目仓库根目录（Documents/ChalkboardProjects）；仅原生端使用。
   path_provider: ^2.1.6

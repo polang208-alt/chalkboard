@@ -12,12 +12,13 @@ import '../experiments/stream_lesson_board.dart';
 import 'settings_page.dart';
 
 class StreamLessonPage extends StatefulWidget {
-  const StreamLessonPage(
-      {super.key,
-      this.transportFactory,
-      this.initialText = visualLessonExample,
-      this.mode = AiBoardMode.explain,
-      this.autoStart = false});
+  const StreamLessonPage({
+    super.key,
+    this.transportFactory,
+    this.initialText = visualLessonExample,
+    this.mode = AiBoardMode.explain,
+    this.autoStart = false,
+  });
 
   final VisualLessonTransport Function(AiConfig)? transportFactory;
   final String initialText;
@@ -59,17 +60,19 @@ class _StreamLessonPageState extends State<StreamLessonPage>
   @override
   void initState() {
     super.initState();
-    _clock = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 1400))
-      ..addStatusListener((status) {
-        if (status == AnimationStatus.completed && _autoPlay) {
-          _hold = Timer(const Duration(milliseconds: 1800), () {
-            _hold = null;
-            if (mounted) setState(_advance);
-          });
-          setState(() {});
-        }
-      });
+    _clock =
+        AnimationController(
+          vsync: this,
+          duration: const Duration(milliseconds: 1400),
+        )..addStatusListener((status) {
+          if (status == AnimationStatus.completed && _autoPlay) {
+            _hold = Timer(const Duration(milliseconds: 1800), () {
+              _hold = null;
+              if (mounted) setState(_advance);
+            });
+            setState(() {});
+          }
+        });
     if (widget.autoStart) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -100,8 +103,9 @@ class _StreamLessonPageState extends State<StreamLessonPage>
     final question = _question.text.trim();
     if (_receiving || question.isEmpty) return;
     FocusScope.of(context).unfocus();
-    final transport = widget.transportFactory?.call(config) ??
-        HttpVisualLessonTransport(config);
+    final transport =
+        widget.transportFactory?.call(config) ??
+        AdaptiveVisualLessonTransport(config);
     setState(() {
       _stopPlayback();
       _reduceMotion = MediaQuery.disableAnimationsOf(context);
@@ -117,33 +121,41 @@ class _StreamLessonPageState extends State<StreamLessonPage>
         ..reset()
         ..start();
     });
-    _subscription = transport.generate(question, mode: widget.mode).listen(
-      (step) {
-        if (!mounted || _transport != transport) return;
-        setState(() {
-          _drawings.add(LessonDrawing(step));
-          _delivery = transport.delivery;
-          _arrivals.add(_latency.elapsedMilliseconds);
-          if (_index < 0 && _reduceMotion) {
-            _select(0);
-          } else if (_autoPlay && !_clock.isAnimating && _hold == null) {
-            _advance();
-          }
-        });
-      },
-      onDone: () {
-        if (!mounted || _transport != transport) return;
-        setState(() => _end(complete: true));
-      },
-      onError: (Object error) {
-        if (!mounted || _transport != transport) return;
-        setState(() => _end(
-            error: error is FormatException
+    _subscription = transport
+        .generate(question, mode: widget.mode)
+        .listen(
+          (step) {
+            if (!mounted || _transport != transport) return;
+            setState(() {
+              _drawings.add(LessonDrawing(step));
+              _delivery = transport.delivery;
+              _arrivals.add(_latency.elapsedMilliseconds);
+              if (_index < 0 && _reduceMotion) {
+                _select(0);
+              } else if (_autoPlay && !_clock.isAnimating && _hold == null) {
+                _advance();
+              }
+            });
+          },
+          onDone: () {
+            if (!mounted || _transport != transport) return;
+            setState(() => _end(complete: true));
+          },
+          onError: (Object error) {
+            if (!mounted || _transport != transport) return;
+            final reason = error is FormatException
                 ? error.message
-                : '连接中断，请检查网络与模型端点后重试'));
-      },
-      cancelOnError: true,
-    );
+                : '连接中断，请检查网络与模型端点后重试';
+            setState(
+              () => _end(
+                error: _drawings.isEmpty
+                    ? reason
+                    : '已保留 ${_drawings.length} 步。$reason',
+              ),
+            );
+          },
+          cancelOnError: true,
+        );
   }
 
   void _end({bool complete = false, String? error}) {
@@ -180,21 +192,21 @@ class _StreamLessonPageState extends State<StreamLessonPage>
   }
 
   void _toggle() => setState(() {
-        if (_autoPlay) {
-          _stopPlayback();
-        } else if (_reduceMotion) {
-          _select(_hasNext ? _index + 1 : 0);
-        } else {
-          _autoPlay = true;
-          if (!_clock.isCompleted) {
-            _clock.forward();
-          } else if (!_hasNext && !_receiving) {
-            _select(0, animate: true);
-          } else {
-            _advance();
-          }
-        }
-      });
+    if (_autoPlay) {
+      _stopPlayback();
+    } else if (_reduceMotion) {
+      _select(_hasNext ? _index + 1 : 0);
+    } else {
+      _autoPlay = true;
+      if (!_clock.isCompleted) {
+        _clock.forward();
+      } else if (!_hasNext && !_receiving) {
+        _select(0, animate: true);
+      } else {
+        _advance();
+      }
+    }
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -214,18 +226,25 @@ class _StreamLessonPageState extends State<StreamLessonPage>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('${widget.mode.label} · 临时板',
-                      style: TextStyle(
-                          color: p.label,
-                          fontSize: 24,
-                          fontWeight: FontWeight.w700)),
+                  Text(
+                    '${widget.mode.label} · 临时板',
+                    style: TextStyle(
+                      color: p.label,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                   const SizedBox(height: 6),
-                  Text('只发送本次文字，不读取或改动现有黑板。临时板退出后不保存。',
-                      style: TextStyle(color: p.secondaryLabel, fontSize: 13)),
+                  Text(
+                    '只发送本次文字，不读取或改动现有黑板。临时板退出后不保存。',
+                    style: TextStyle(color: p.secondaryLabel, fontSize: 13),
+                  ),
                   const SizedBox(height: 8),
                   if (widget.autoStart)
-                    Text(widget.initialText,
-                        style: TextStyle(color: p.label, fontSize: 16))
+                    Text(
+                      widget.initialText,
+                      style: TextStyle(color: p.label, fontSize: 16),
+                    )
                   else
                     CupertinoTextField(
                       key: const Key('stream-lesson-question'),
@@ -237,57 +256,70 @@ class _StreamLessonPageState extends State<StreamLessonPage>
                     ),
                   Align(
                     alignment: Alignment.centerLeft,
-                    child: Wrap(children: [
-                      CupertinoButton(
-                        key: const Key('stream-lesson-start'),
-                        onPressed: _receiving
-                            ? () =>
-                                setState(() => _end(error: '已停止生成，保留已收到的步骤'))
-                            : ready
-                                ? () => _start(config)
-                                : () async {
-                                    await Navigator.of(context).push<void>(
-                                        CupertinoPageRoute(
-                                            builder: (_) =>
-                                                const SettingsPage()));
-                                    if (mounted) setState(() {});
-                                  },
-                        child: Text(_receiving
-                            ? '停止生成'
-                            : ready
-                                ? widget.autoStart
-                                    ? '重新生成'
-                                    : '开始讲解'
-                                : '先配置模型'),
-                      ),
-                      if (widget.autoStart)
+                    child: Wrap(
+                      children: [
                         CupertinoButton(
-                          onPressed: () {
-                            _cancelStream();
-                            Navigator.of(context).pop(true);
-                          },
-                          child: const Text('修改指令'),
+                          key: const Key('stream-lesson-start'),
+                          onPressed: _receiving
+                              ? () => setState(
+                                  () => _end(error: '已停止生成，保留已收到的步骤'),
+                                )
+                              : ready
+                              ? () => _start(config)
+                              : () async {
+                                  await Navigator.of(context).push<void>(
+                                    CupertinoPageRoute(
+                                      builder: (_) => const SettingsPage(),
+                                    ),
+                                  );
+                                  if (mounted) setState(() {});
+                                },
+                          child: Text(
+                            _receiving
+                                ? '停止生成'
+                                : ready
+                                ? widget.autoStart
+                                      ? '重新生成'
+                                      : '开始讲解'
+                                : '先配置模型',
+                          ),
                         ),
-                    ]),
+                        if (widget.autoStart)
+                          CupertinoButton(
+                            onPressed: () {
+                              _cancelStream();
+                              Navigator.of(context).pop(true);
+                            },
+                            child: const Text('修改指令'),
+                          ),
+                      ],
+                    ),
                   ),
-                  LayoutBuilder(builder: (context, constraints) {
-                    final board = LessonBoard(
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final board = LessonBoard(
                         painter: StreamLessonPainter(
-                            _drawings.take(_index + 1).toList(), _clock));
-                    final details = _details(p);
-                    if (constraints.maxWidth >= 688) {
-                      return Row(
+                          _drawings.take(_index + 1).toList(),
+                          _clock,
+                        ),
+                      );
+                      final details = _details(p);
+                      if (constraints.maxWidth >= 688) {
+                        return Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Expanded(flex: 3, child: board),
                             const SizedBox(width: 16),
                             Expanded(flex: 2, child: details),
-                          ]);
-                    }
-                    return Column(
+                          ],
+                        );
+                      }
+                      return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [board, const SizedBox(height: 8), details]);
-                  }),
+                        children: [board, const SizedBox(height: 8), details],
+                      );
+                    },
+                  ),
                 ],
               ),
             ),
@@ -299,69 +331,98 @@ class _StreamLessonPageState extends State<StreamLessonPage>
 
   Widget _details(AppPalette p) {
     final step = _index >= 0 ? _drawings[_index].step : null;
-    final status = _error ??
+    final status =
+        _error ??
         (_complete
             ? '已收齐 ${_drawings.length} 步'
             : _receiving
-                ? (_index < 0
-                    ? '正在等第一步…'
-                    : _waiting
-                        ? '正在等下一步…'
-                        : '已收到 ${_drawings.length} 步，继续接收中')
-                : _drawing
-                    ? '可以试试小猫、房子或简单物件'
-                    : '适合先试分数、面积一类能画出来的问题');
+            ? (_index < 0
+                  ? '正在等第一步…'
+                  : _waiting
+                  ? '正在等下一步…'
+                  : '已收到 ${_drawings.length} 步，继续接收中')
+            : _drawing
+            ? '可以试试小猫、房子或简单物件'
+            : '适合先试分数、面积一类能画出来的问题');
     final canToggle =
         step != null && (!_reduceMotion || _hasNext || !_receiving);
     final resumeLabel = _reduceMotion
         ? (_hasNext ? '继续看' : '从头看')
         : (_clock.isCompleted && !_hasNext && !_receiving ? '从头看' : '继续播放');
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Semantics(
-          liveRegion: true,
-          child: Text(status,
-              style: TextStyle(color: p.secondaryLabel, fontSize: 13))),
-      if (step != null) ...[
-        const SizedBox(height: 6),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
         Semantics(
+          liveRegion: true,
+          child: Text(
+            status,
+            style: TextStyle(color: p.secondaryLabel, fontSize: 13),
+          ),
+        ),
+        if (step != null) ...[
+          const SizedBox(height: 6),
+          Semantics(
             liveRegion: true,
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('第 ${_index + 1} 步 · ${step.title}',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '第 ${_index + 1} 步 · ${step.title}',
                   style: TextStyle(
-                      color: p.label,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w600)),
-              const SizedBox(height: 4),
-              Text(step.caption,
+                    color: p.label,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  step.caption,
                   style: TextStyle(
-                      color: p.secondaryLabel, fontSize: 15, height: 1.4)),
-            ])),
-        Wrap(alignment: WrapAlignment.center, children: [
-          _button(
-              '上一步', 'previous', _index > 0 ? () => _jump(_index - 1) : null),
-          _button(_autoPlay ? '暂停' : resumeLabel, 'toggle',
-              canToggle ? _toggle : null),
-          _button('下一步', 'next', _hasNext ? () => _jump(_index + 1) : null),
-          if (_complete)
-            _button(
-                _drawing ? '查看成图' : '直接看结论',
-                'result',
-                _hasNext || !_clock.isCompleted
-                    ? () => _jump(_drawings.length - 1)
-                    : null),
-        ]),
-        Text(
+                    color: p.secondaryLabel,
+                    fontSize: 15,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Wrap(
+            alignment: WrapAlignment.center,
+            children: [
+              _button(
+                '上一步',
+                'previous',
+                _index > 0 ? () => _jump(_index - 1) : null,
+              ),
+              _button(
+                _autoPlay ? '暂停' : resumeLabel,
+                'toggle',
+                canToggle ? _toggle : null,
+              ),
+              _button('下一步', 'next', _hasNext ? () => _jump(_index + 1) : null),
+              if (_complete)
+                _button(
+                  _drawing ? '查看成图' : '直接看结论',
+                  'result',
+                  _hasNext || !_clock.isCompleted
+                      ? () => _jump(_drawings.length - 1)
+                      : null,
+                ),
+            ],
+          ),
+          Text(
             '${_delivery == LessonDelivery.buffered ? '完整回复后播放' : '首步收到'}：${(_arrivals.first / 1000).toStringAsFixed(1)} 秒',
-            style: TextStyle(color: p.secondaryLabel, fontSize: 12)),
+            style: TextStyle(color: p.secondaryLabel, fontSize: 12),
+          ),
+        ],
       ],
-    ]);
+    );
   }
 
   void _jump(int index) => setState(() {
-        _stopPlayback();
-        _select(index);
-      });
+    _stopPlayback();
+    _select(index);
+  });
 
   Widget _button(String text, String key, VoidCallback? onPressed) =>
       CupertinoButton(
