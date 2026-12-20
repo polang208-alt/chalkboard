@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chalkboard_mvp/ai/ai_board_mode.dart';
 import 'package:chalkboard_mvp/ai/ai_config.dart';
 import 'package:chalkboard_mvp/ai/ai_storage.dart' as kv;
 import 'package:chalkboard_mvp/ai/visual_lesson_transport.dart';
@@ -19,8 +20,13 @@ class _Source implements VisualLessonTransport {
   bool cancelled = false;
 
   @override
-  Stream<LessonStep> generate(String question) {
+  LessonDelivery? get delivery => LessonDelivery.streaming;
+
+  @override
+  Stream<LessonStep> generate(String question,
+      {AiBoardMode mode = AiBoardMode.explain}) {
     expect(question, visualLessonExample);
+    expect(mode, AiBoardMode.explain);
     return input.stream;
   }
 

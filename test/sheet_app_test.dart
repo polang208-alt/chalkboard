@@ -72,13 +72,13 @@ void main() {
       'modelHost': 'example.com',
       'initialText': '',
     });
-    await tester.enterText(find.byKey(const Key('intent-input')), '房子');
+    await tester.enterText(find.byKey(const Key('intent-input')), '画一座房子');
     await tester.pump();
     await tester.tap(find.byKey(const Key('intent-primary-交给 AI')));
     await tester.pump();
 
     expect(requests.single.$1, 'intent.submit');
-    expect((requests.single.$2! as Map)['text'], '房子');
+    expect(requests.single.$2, {'text': '画一座房子', 'mode': 'draw'});
   });
 
   testWidgets('画一张：落笔与「让 AI 排场景」都发回主 app', (tester) async {

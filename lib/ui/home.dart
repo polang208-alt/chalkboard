@@ -19,6 +19,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import '../ai/ai_board_mode.dart';
 import '../ai/ai_config.dart';
 import '../ai/ai_task.dart' show TransformPlan;
 import '../ai/board_capture.dart';
@@ -85,6 +86,7 @@ import 'pages/doodle_sheet.dart';
 import 'pages/intent_sheet.dart';
 import 'pages/projects_page.dart';
 import 'pages/settings_page.dart';
+import 'pages/stream_lesson_page.dart';
 import 'pages/trace_sheet.dart';
 import 'pages/visual_explanation_page.dart';
 import 'sheets/sheet_app.dart';
@@ -128,7 +130,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   AiWorkPhase? _aiWorkPhase;
   DateTime? _aiWorkVisibleAt;
   String _aiRunText = '';
-  bool _aiRunEnhance = false;
 
   // ---- AI 助理 ----
 
@@ -583,11 +584,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         ChromeMenuItem(
           title: '板书讲解实验',
           icon: CupertinoIcons.play_circle,
-          onSelected: () => _afterMenu(() async {
-            await Navigator.of(context).push<void>(
-              CupertinoPageRoute(builder: (_) => const VisualExplanationPage()),
-            );
-          }),
+          onSelected: () => _afterMenu(_openOfflineLesson),
         ),
         ChromeMenuItem(
           title: '设置',
@@ -698,7 +695,10 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     // 回落路径的 Flutter sheet 同样需要等退场动画走完）。
     if (askAi && mounted) {
       await Future<void>.delayed(const Duration(milliseconds: 350));
-      if (mounted) await _openIntentSheet(initialText: _doodleLastQuery);
+      if (mounted) await _openIntentSheet(
+        initialText: _doodleLastQuery,
+        initialMode: AiBoardMode.draw,
+      );
     }
   }
 
@@ -1972,34 +1972,57 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   /// 全程在弹窗关闭后进行，用户不用在弹窗里等。
   Future<void> _runIntent(String text) async {
     if (_aiIntent.busy) return;
-    _beginAiNotice(text: text, enhance: false);
+    final target = _activeDoc;
+    var revision = target.revision;
+    _beginAiNotice(text);
     await _aiIntent.runLoop(
       text,
-      plan: (step, feedback) => _planIntent(text, stepFeedback: feedback),
-      commit: _commitIntent,
+      plan: (step, feedback) {
+        if (!identical(target, _activeDoc)) {
+          throw const IntentRejected('画板已切换，请重新提交');
+        }
+        revision = target.revision;
+        return _planIntent(text, stepFeedback: feedback);
+      },
+      commit: (outcome) => _commitToConfirmedBoard(outcome, target, revision),
       trace: (m, s) {},
       onPhase: _onAiWorkPhase,
       onTerminal: _onAiTerminal,
     );
   }
 
-  /// 长按 AI：智能完善当前黑板（统一提示词，模型自行判断；空板随机发挥）。
+  /// 用户确认后智能完善当前黑板（统一提示词，空板随机发挥）。
   Future<void> _runEnhance() async {
     if (_aiIntent.busy) return;
-    _beginAiNotice(text: '', enhance: true);
+    final target = _activeDoc;
+    final revision = target.revision;
+    _beginAiNotice('');
     await _aiIntent.run(
       '',
       plan: (text) => _planIntent(text, enhance: true),
-      commit: _commitIntent,
+      commit: (outcome) => _commitToConfirmedBoard(outcome, target, revision),
       trace: (m, s) {},
       onPhase: _onAiWorkPhase,
       onTerminal: _onAiTerminal,
     );
   }
 
-  void _beginAiNotice({required String text, required bool enhance}) {
+  Future<StepCommit> _commitToConfirmedBoard(
+      IntentOutcome outcome, BoardDocument target, int revision) {
+    if (!identical(target, _activeDoc) ||
+        revision != target.revision ||
+        _canvasBusy) {
+      throw const IntentRejected('当前板在 AI 规划期间发生变化，未落笔，请重新提交');
+    }
+    if (outcome.execution.navigation.any((action) =>
+        action.kind == IntentKind.switchBoard || action.kind == IntentKind.addBoard)) {
+      throw const IntentRejected('此请求只获准操作当前板，不会切板或新增板');
+    }
+    return _commitIntent(outcome);
+  }
+
+  void _beginAiNotice(String text) {
     _aiRunText = text;
-    _aiRunEnhance = enhance;
     _traceTimer?.cancel();
     _traceTimer = null;
     _traceStatus = null;
@@ -2111,34 +2134,37 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       case AiNoticeAction.close:
         _dismissAiNotice();
       case AiNoticeAction.retry:
-        _dismissAiNotice();
-        unawaited(_aiRunEnhance ? _runEnhance() : _runIntent(_aiRunText));
       case AiNoticeAction.rephrase:
         _dismissAiNotice();
-        unawaited(_openIntentSheet(initialText: _aiRunText));
+        unawaited(_openIntentSheet(
+            initialText: _aiRunText, initialMode: AiBoardMode.edit));
       case AiNoticeAction.settings:
         _dismissAiNotice();
         _openSettings();
     }
   }
 
-  Future<void> _openIntentSheet({String initialText = ''}) async {
+  Future<void> _openOfflineLesson() => Navigator.of(context).push<void>(
+      CupertinoPageRoute(builder: (_) => const VisualExplanationPage()));
+
+  Future<void> _openIntentSheet({
+    String initialText = '',
+    AiBoardMode initialMode = AiBoardMode.auto,
+  }) async {
     if (_trayOpen) setState(() => _trayOpen = false);
     final cfg = AiConfig.load();
     final ready = cfg != null && cfg.isUsable;
-    // 预热本地 OCR，但避开弹窗进场动画：动画结束后再做（原生端）。
-    // 首帧/字体加载已经完成，模型加载只影响接下来这一小段时间。
-    if (ready) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        Future<void>.delayed(const Duration(milliseconds: 380), () {
-          if (mounted) {
-            unawaited(LocalOcr.instance.warmUp(lang: loadOcrLanguage()));
-          }
-        });
-      });
-    }
+    final originalDoc = _activeDoc;
     final host = ready ? Uri.tryParse(cfg.endpoint)?.host : null;
-    var openSettings = false;
+    ({String text, AiBoardMode mode})? submission;
+    String? destination;
+    Future<void> submit(String text, AiBoardMode mode) async {
+      if (!ready || mode == AiBoardMode.auto) return;
+      final request = text.trim();
+      if (request.runes.length > 240 ||
+          (request.isEmpty && mode != AiBoardMode.edit)) return;
+      submission = (text: request, mode: mode);
+    }
     await showChromeNativeSheet<void>(
       context,
       entrypoint: chromeSheetEntrypoint,
@@ -2146,15 +2172,21 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         'modelReady': ready,
         'modelHost': host,
         'initialText': initialText,
+        'initialMode': initialMode.name,
       }),
       onRequest: (name, args) async {
         switch (name) {
           case 'intent.submit':
-            unawaited(_runIntent((args! as Map)['text'] as String));
+            if (args is Map && args['text'] is String) {
+              await submit(
+                  args['text'] as String, AiBoardMode.fromName(args['mode']));
+            }
           case 'intent.openSettings':
-            // 不在面板仍呈现时 push 设置页（路由交错）：记下意图，
-            // 等下面 showChromeNativeSheet 返回（面板退场）后再打开。
-            openSettings = true;
+            destination = 'settings';
+          case 'intent.sample':
+            destination = 'sample';
+          case 'intent.doodle':
+            destination = 'doodle';
         }
         return null;
       },
@@ -2165,19 +2197,61 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         modelReady: ready,
         modelHost: host,
         initialText: initialText,
-        onSubmit: (q) => unawaited(_runIntent(q)),
+        initialMode: initialMode,
+        onSubmit: submit,
         onClose: () => Navigator.of(ctx).pop(),
         onOpenSettings: () {
-          // 回落路径同样先 pop 再由下面统一打开（与原生路径一致）。
-          openSettings = true;
+          destination = 'settings';
           Navigator.of(ctx).pop();
+        },
+        onOpenSample: () async {
+          destination = 'sample';
+        },
+        onOpenDoodle: () async {
+          destination = 'doodle';
         },
       ),
     );
-    // 「打开设置」：等面板退场动画走完再 push。
-    if (openSettings && mounted) {
-      await Future<void>.delayed(const Duration(milliseconds: 350));
-      if (mounted) _openSettings();
+    if (!mounted) return;
+    final task = submission;
+    if (task != null && task.mode == AiBoardMode.edit) {
+      if (!identical(_activeDoc, originalDoc) || _canvasBusy) {
+        _toast('当前板已变更或正在书写，请重新提交');
+        return;
+      }
+      unawaited(LocalOcr.instance.warmUp(lang: loadOcrLanguage()));
+      if (task.text.isEmpty) {
+        unawaited(_runEnhance());
+      } else {
+        unawaited(_runIntent(task.text));
+      }
+      return;
+    }
+    if (destination == null && task == null) return;
+    // 避免在 UIKit / Flutter 面板退场动画期间叠上新的页面。
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    if (!mounted) return;
+    if (task != null) {
+      final revise = await Navigator.of(context).push<bool>(CupertinoPageRoute(
+        builder: (_) => StreamLessonPage(
+            initialText: task.text, mode: task.mode, autoStart: true),
+      ));
+      if (revise == true && mounted) {
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+        if (mounted) {
+          unawaited(_openIntentSheet(
+              initialText: task.text, initialMode: task.mode));
+        }
+      }
+    } else {
+      switch (destination) {
+        case 'settings':
+          _openSettings();
+        case 'sample':
+          await _openOfflineLesson();
+        case 'doodle':
+          await _openDoodleSheet();
+      }
     }
   }
 
@@ -2290,7 +2364,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           categories: const [],
           image: obs.image,
           bounds: area,
-          structure: obs.summary,
+          structure: '${obs.summary}\n本次只获准操作当前板，不允许切板或新增板。',
           board: obs.snapshot,
           repair: repair,
           thinkingOverride: thinking,
@@ -2896,7 +2970,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     return doc.hasActive || doc.erasing;
   }
 
-  /// 长按 AI 钮：智能完善当前黑板。
+  /// 长按 AI 钮：打开同一个面板，预选当前板；不再绕过截图提示。
   ///
   /// 守卫只有三条：非专注模式（专注模式里工具坞整体隐藏，AI 钮不存在；
   /// 手势助手改由专注把手触发，见 [_onFocusPressStart]）、AI 不忙、
@@ -2906,7 +2980,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     if (_aiIntent.busy) return;
     if (_canvasBusy) return;
     HapticFeedback.mediumImpact();
-    _runEnhance();
+    _openIntentSheet(initialMode: AiBoardMode.edit);
   }
 
   // ================= 手势助手（专注模式：按住专注把手 + 画布触点） =================

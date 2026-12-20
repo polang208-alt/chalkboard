@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalMaterialLocalizations, GlobalWidgetsLocalizations;
 
+import '../../ai/ai_board_mode.dart';
 import '../../ai/stroke_library.dart' show AiStrokeSpec;
 import '../../document/board_document.dart';
 import '../../engine/stroke.dart';
@@ -220,8 +221,18 @@ Widget buildChromeSheetPanel(BuildContext context, Map<String, Object?> payload)
         modelReady: payload['modelReady'] as bool? ?? false,
         modelHost: payload['modelHost'] as String?,
         initialText: payload['initialText'] as String? ?? '',
-        onSubmit: (q) => send('intent.submit', {'text': q}),
+        initialMode: AiBoardMode.fromName(payload['initialMode']),
+        onSubmit: (q, mode) async {
+          await chromeSheetRequest(
+              'intent.submit', {'text': q, 'mode': mode.name});
+        },
         onClose: close,
+        onOpenSample: () async {
+          await chromeSheetRequest('intent.sample');
+        },
+        onOpenDoodle: () async {
+          await chromeSheetRequest('intent.doodle');
+        },
         onOpenSettings: () async {
           // 先让主 app 打开设置页，再关掉自己（请求要趁面板还开着发出去）。
           await chromeSheetRequest('intent.openSettings');

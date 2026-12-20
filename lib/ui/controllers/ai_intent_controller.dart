@@ -110,6 +110,9 @@ class AiIntentController {
     onPhase?.call(AiWorkPhase.writing);
     try {
       await commit(outcome);
+    } on IntentRejected catch (error) {
+      finish(AiRunTerminal(kind: AiTerminalKind.rejected, error: error));
+      return;
     } catch (e) {
       finish(AiRunTerminal(
           kind: outcome.execution.strokes.isNotEmpty

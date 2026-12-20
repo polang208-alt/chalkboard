@@ -5,6 +5,7 @@ import 'dart:ui' show Offset;
 
 import 'package:http/http.dart' as http;
 
+import 'ai_board_mode.dart';
 import 'ai_config.dart';
 import 'ai_dialect.dart';
 import 'http_ai_transport.dart' show normalizeChatUrl;
@@ -19,15 +20,28 @@ typedef LessonStep = ({String title, String caption, List<LessonMark> marks});
 
 const visualLessonExample = '为什么分数乘法 1/2 × 1/3 等于 1/6？用一个长方形的分格解释。';
 const _maxSteps = 4;
-const _prompt =
-    '''你是中文板书老师。用 2 到 4 个简短步骤解释一个能用几何图或分格图说明的问题。解释为什么，不只给答案。若不适合用图，输出 {"unsupported":true}。不要猜缺失的题目条件。
-输出 JSON Lines（每行一个完整对象，行尾换行），不用数组、Markdown 或任何额外文字。最后一行 {"done":true}。
+const _boardRules =
+    '''输出 JSON Lines（每行一个完整对象，行尾换行），不用数组、Markdown 或任何额外文字。最后一行 {"done":true}。
 每步格式：{"title":"标题（20字内）","caption":"一句通俗解释（76字内）","marks":[{"kind":"line","color":"white","points":[[45,65],[285,65],[285,209],[45,209],[45,65]]}]}。
-全课共用一张 360×260 的板，左上为原点，允许 x=18..342、y=18..242；旧线和字仍在，只追加新笔迹，不重复描旧图。预留位置给后续变化和标注。
-每步 1–6 个 marks，颜色只用 white/yellow/blue。kind 为 line（折线，2–8 个点；闭合则首尾相同）、arrow（起点和终点）、label（一个居中坐标，并带 text 字段，最长 12 字）。最后一步可以只写短公式。对齐同一条线上的坐标，保留干净留白，突出每一步改变的位置。严谨检查分格、数量、边长和面积。''';
+所有步骤共用一张 360×260 的板，左上为原点，允许 x=18..342、y=18..242；旧线和字仍在，只追加新笔迹，不重复描旧图。
+每步 1–6 个 marks，颜色只用 white/yellow/blue。kind 为 line（折线，2–8 个点；闭合则首尾相同）、arrow（起点和终点）、label（一个居中坐标，并带 text 字段，最长 12 字）、ellipse（外接框左上、右下）、curve（三次贝塞尔，起点、两个控制点、终点；可追加一段的两个控制点和终点）。保留留白，预留位置给后续变化。''';
 
+String _promptFor(AiBoardMode mode) => switch (mode) {
+      AiBoardMode.draw =>
+        '''你是中文粉笔画师。按用户要求用 1 到 4 个步骤画一幅辨识度高的简笔画，而不是讲解题目。先轮廓，再关键特征，最后按需补色或用线条强调。用 ellipse 和 curve 表现曲线。不要把主体名称写出来当作画。只画新的临时板，不假设存在旧图。
+$_boardRules''',
+      _ =>
+        '''你是中文板书老师。用 2 到 4 个简短步骤解释一个能用几何图或分格图说明的问题。解释为什么，不只给答案。若不适合用图，输出 {"unsupported":true}。不要猜缺失的题目条件。对齐同一条线上的坐标，严谨检查分格、数量、边长和面积。
+$_boardRules''',
+    };
+
+enum LessonDelivery { streaming, buffered }
+
+/// 模型接入点：HTTP 与将来的端侧适配器都只向播放器交付完整的板书步骤。
 abstract interface class VisualLessonTransport {
-  Stream<LessonStep> generate(String question);
+  LessonDelivery? get delivery;
+  Stream<LessonStep> generate(String question,
+      {AiBoardMode mode = AiBoardMode.explain});
   void cancel();
 }
 
@@ -41,6 +55,9 @@ class HttpVisualLessonTransport implements VisualLessonTransport {
   final http.Client Function() _clientFactory;
   final _abort = Completer<void>();
   http.Client? _client;
+  @override
+  LessonDelivery? get delivery => _delivery;
+  LessonDelivery? _delivery;
 
   @override
   void cancel() {
@@ -50,8 +67,12 @@ class HttpVisualLessonTransport implements VisualLessonTransport {
   }
 
   @override
-  Stream<LessonStep> generate(String question) async* {
+  Stream<LessonStep> generate(String question,
+      {AiBoardMode mode = AiBoardMode.explain}) async* {
     if (_abort.isCompleted) return;
+    if (mode != AiBoardMode.draw && mode != AiBoardMode.explain) {
+      throw const FormatException('此通道只能生成临时板的画图或图解');
+    }
     final text = question.trim();
     if (text.isEmpty || text.runes.length > 240) {
       throw const FormatException('请输入 1–240 字的题目');
@@ -73,7 +94,7 @@ class HttpVisualLessonTransport implements VisualLessonTransport {
           ..followRedirects = false
           ..headers.addAll({
             'Content-Type': 'application/json',
-            'Accept': 'text/event-stream',
+            'Accept': 'text/event-stream, application/json;q=0.8',
             if (config.apiKey.isNotEmpty)
               'Authorization': 'Bearer ${config.apiKey}',
           })
@@ -85,7 +106,7 @@ class HttpVisualLessonTransport implements VisualLessonTransport {
             if (dialect?.thinkingFields == true)
               ...thinkingRequestFields(config.thinking),
             'messages': [
-              {'role': 'system', 'content': _prompt},
+              {'role': 'system', 'content': _promptFor(mode)},
               {'role': 'user', 'content': text},
             ],
           });
@@ -99,12 +120,6 @@ class HttpVisualLessonTransport implements VisualLessonTransport {
       if (response.statusCode != 200) {
         throw FormatException('模型端点拒绝请求（HTTP ${response.statusCode}）');
       }
-      if (!(response.headers['content-type'] ?? '')
-          .toLowerCase()
-          .startsWith('text/event-stream')) {
-        throw const FormatException('此端点没有返回 SSE 流，请更换兼容端点');
-      }
-
       var bytes = 0;
       final input = response.stream.timeout(idle).map((chunk) {
         bytes += chunk.length;
@@ -113,8 +128,32 @@ class HttpVisualLessonTransport implements VisualLessonTransport {
         }
         return chunk;
       });
-      var pending = '';
-      var steps = 0;
+      final records = _LessonRecords(mode);
+      final contentType =
+          (response.headers['content-type'] ?? '').toLowerCase();
+      if (contentType.startsWith('application/json')) {
+        // 有些兼容端点忽略 stream=true。只消费这次响应；完整校验后才本地回放。
+        _delivery = LessonDelivery.buffered;
+        final packet =
+            _object(await utf8.decoder.bind(input).join(), limit: 256 * 1024);
+        final choice = _choice(packet);
+        final message = choice?['message'];
+        final content = message is Map ? message['content'] : null;
+        if (content is! String || choice?['finish_reason'] != 'stop') {
+          throw const FormatException('模型未返回完整的板书');
+        }
+        final steps = records.add(content, ended: true).toList();
+        records.checkDone();
+        for (final step in steps) {
+          if (_abort.isCompleted) return;
+          yield step;
+        }
+        return;
+      }
+      if (!contentType.startsWith('text/event-stream')) {
+        throw const FormatException('模型端点没有返回兼容的 SSE 或 JSON 响应');
+      }
+      _delivery = LessonDelivery.streaming;
       await for (final event in _sseData(input)) {
         if (_abort.isCompleted) return;
         final packet =
@@ -122,41 +161,20 @@ class HttpVisualLessonTransport implements VisualLessonTransport {
         if (packet?['error'] != null) {
           throw const FormatException('模型返回了无效的流式数据');
         }
-        final choices = packet?['choices'];
-        final choice =
-            choices is List && choices.isNotEmpty ? choices.first : null;
-        final delta = choice is Map ? choice['delta'] : null;
+        final choice = _choice(packet);
+        final delta = choice?['delta'];
         final content = delta is Map ? delta['content'] : null;
-        final reason = choice is Map ? choice['finish_reason'] : null;
+        final reason = choice?['finish_reason'];
         final ended = event == '[DONE]' || reason == 'stop';
-        if (content is String) pending += content;
-        if (ended) pending += '\n'; // 正常结束可补齐最后一条记录的换行。
-        int split;
-        while ((split = pending.indexOf('\n')) >= 0) {
-          final row = pending.substring(0, split).trim();
-          pending = pending.substring(split + 1);
-          if (row.isEmpty) continue;
-          final data = _object(row);
-          if (data.length == 1 &&
-              data['done'] == true &&
-              steps >= 2 &&
-              (reason == null || ended)) {
-            return;
-          }
-          if (data['unsupported'] == true && steps == 0) {
-            throw const FormatException('这道题不适合当前的单板图解，请试试面积或分数题');
-          }
-          if (steps >= _maxSteps) throw const FormatException('讲解超过四步');
-          final step = _parseStep(data);
-          steps++;
+        for (final step in records.add(content is String ? content : '',
+            ended: ended, allowDone: reason == null || ended)) {
           if (_abort.isCompleted) return;
           yield step;
         }
-        if (pending.length > 4096) throw const FormatException('单步讲解过长');
-        if (reason != null && reason != 'stop') break;
-        if (ended) break;
+        if (records.done) return;
+        if (ended || reason != null) break;
       }
-      if (!_abort.isCompleted) throw const FormatException('讲解中断，未收到完整的结束标记');
+      if (!_abort.isCompleted) records.checkDone();
     } on TimeoutException {
       throw const FormatException('等待模型超时，请重试');
     } finally {
@@ -165,6 +183,54 @@ class HttpVisualLessonTransport implements VisualLessonTransport {
         client.close();
       }
     }
+  }
+}
+
+Map? _choice(Map<String, dynamic>? packet) {
+  final choices = packet?['choices'];
+  return choices is List && choices.isNotEmpty && choices.first is Map
+      ? choices.first as Map
+      : null;
+}
+
+class _LessonRecords {
+  _LessonRecords(this.mode);
+  final AiBoardMode mode;
+  String _pending = '';
+  int _steps = 0;
+  bool done = false;
+
+  Iterable<LessonStep> add(String content,
+      {bool ended = false, bool allowDone = true}) sync* {
+    _pending += content;
+    if (ended) _pending += '\n'; // 正常结束可补齐最后一条记录的换行。
+    int split;
+    while ((split = _pending.indexOf('\n')) >= 0) {
+      final row = _pending.substring(0, split).trim();
+      _pending = _pending.substring(split + 1);
+      if (row.isEmpty) continue;
+      final data = _object(row);
+      if (data.length == 1 && data['done'] == true) {
+        final minSteps = mode == AiBoardMode.draw ? 1 : 2;
+        if (!allowDone || _steps < minSteps || _pending.trim().isNotEmpty) {
+          throw const FormatException('板书没有按要求完整结束');
+        }
+        done = true;
+        return;
+      }
+      if (data['unsupported'] == true && _steps == 0) {
+        throw const FormatException('这个请求不适合当前的单板绘图，请换个简单例子');
+      }
+      if (_steps >= _maxSteps) throw const FormatException('板书超过四步');
+      final step = _parseStep(data);
+      _steps++;
+      yield step;
+    }
+    if (_pending.length > 4096) throw const FormatException('单步板书过长');
+  }
+
+  void checkDone() {
+    if (!done) throw const FormatException('板书生成中断，未收到完整的结束标记');
   }
 }
 
@@ -228,6 +294,8 @@ LessonStep _parseStep(Map<String, dynamic> data) {
     final validLength = switch (kind) {
       'line' => coords.length >= 2 && coords.length <= 8,
       'arrow' => coords.length == 2,
+      'ellipse' => coords.length == 2,
+      'curve' => coords.length == 4 || coords.length == 7,
       'label' => coords.length == 1,
       _ => false,
     };
@@ -250,6 +318,11 @@ LessonStep _parseStep(Map<String, dynamic> data) {
       points.add(Offset(x.toDouble(), y.toDouble()));
     }
     if (kind != 'label' && points.every((p) => p == points.first)) throw error;
+    if (kind == 'ellipse' &&
+        (points.last.dx - points.first.dx < 2 ||
+            points.last.dy - points.first.dy < 2)) {
+      throw error;
+    }
     marks.add((
       kind: kind,
       color: color,

@@ -4,6 +4,7 @@ import 'package:chalkboard_mvp/ai/ai_config.dart';
 import 'package:chalkboard_mvp/document/board_document.dart';
 import 'package:chalkboard_mvp/ui/board_page.dart';
 import 'package:chalkboard_mvp/ui/home.dart';
+import 'package:chalkboard_mvp/ui/pages/stream_lesson_page.dart';
 import 'package:chalkboard_mvp/ui/studio_mode.dart';
 
 void main() {
@@ -26,6 +27,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('intent-input')), text);
     await tester.pump();
+    await tester.tap(find.byKey(const Key('intent-mode-edit')));
+    await tester.pump();
     await tester.tap(find.byKey(const Key('intent-primary-交给 AI')));
     await tester.pumpAndSettle();
   }
@@ -44,8 +47,9 @@ void main() {
     await tester.tap(find.byKey(const Key('ai-fab')));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('需要先在设置里配置视觉模型'), findsOneWidget);
+    expect(find.textContaining('需要先在设置里配置模型'), findsOneWidget);
     expect(find.byKey(const Key('intent-secondary-去设置')), findsOneWidget);
+    expect(find.text('离线板书样例'), findsOneWidget);
     expect(find.byKey(const Key('intent-input')), findsNothing);
     expect(board(tester).engine.doc.strokes, isEmpty);
   });
@@ -121,6 +125,8 @@ void main() {
     await tester.tap(find.byKey(const Key('ai-fab')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('intent-input')), '房子');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('intent-mode-edit')));
     await tester.pump();
     await tester.tap(find.byKey(const Key('intent-primary-交给 AI')));
     await tester.pump();
@@ -226,7 +232,7 @@ void main() {
     await tester.pump(const Duration(seconds: 31));
   });
 
-  testWidgets('单击 AI：直接弹输入框，菜单不再出现', (tester) async {
+  testWidgets('单击 AI：打开统一对话和可改的模式标签', (tester) async {
     AiConfig.save(const AiConfig(
         endpoint: 'http://127.0.0.1:9/v1', apiKey: '', model: 'm'));
     await boot(tester);
@@ -235,10 +241,46 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('intent-input')), findsOneWidget);
+    expect(find.text('AI 对话'), findsOneWidget);
     expect(find.text('AI 助理'), findsNothing);
     expect(find.text('粗稿整理'), findsNothing);
     expect(find.text('粗稿美化'), findsNothing);
     expect(find.text('撤销 AI 修改'), findsNothing);
+  });
+
+  testWidgets('含糊指令不会提交；明确画图走临时板，不动当前板', (tester) async {
+    AiConfig.save(const AiConfig(endpoint: 'http://127.0.0.1:9/v1', apiKey: '', model: 'm'));
+    await boot(tester);
+    final doc = board(tester).engine.doc;
+    final original = doc.revision;
+    await tester.tap(find.byKey(const Key('ai-fab')));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const Key('intent-input'));
+    final submitButton = find.byKey(const Key('intent-primary-交给 AI'));
+    await tester.enterText(field, '解释这一步');
+    await tester.pump();
+    expect(find.textContaining('还不确定要怎么处理'), findsOneWidget);
+    await tester.tap(submitButton);
+    await tester.pumpAndSettle();
+    expect(find.byType(StreamLessonPage), findsNothing);
+    expect(find.byKey(const Key('ai-working-notice')), findsNothing);
+
+    await tester.enterText(field, '画一只猫');
+    await tester.pump();
+    expect(find.textContaining('画图 · 临时板｜只发送文字'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('intent-mode-explain')));
+    await tester.pump();
+    expect(find.textContaining('图解 · 临时板｜只发送文字'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('intent-mode-auto')));
+    await tester.pump();
+    await tester.tap(submitButton);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(find.byType(StreamLessonPage), findsOneWidget);
+    expect(find.text('画图 · 临时板'), findsOneWidget);
+    expect(doc.revision, original);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('长按 AI：智能完善（非空板 + 模型不可用 → 明说需要模型，不落笔）', (tester) async {
@@ -256,6 +298,10 @@ void main() {
     expect(doc.strokes.length, 1);
 
     await tester.longPress(find.byKey(const Key('ai-fab')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('会发送板面截图'), findsOneWidget);
+    expect(find.byKey(const Key('ai-working-notice')), findsNothing);
+    await tester.tap(find.text('智能完善当前板'));
     for (var i = 0; i < 60; i++) {
       await tester.pump(const Duration(milliseconds: 200));
       if (find.textContaining('需要模型').evaluate().isNotEmpty) break;
@@ -296,6 +342,8 @@ void main() {
     expect(doc.strokes, isEmpty);
 
     await tester.longPress(find.byKey(const Key('ai-fab')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('智能完善当前板'));
     for (var i = 0; i < 80; i++) {
       await tester.pump(const Duration(milliseconds: 200));
       if (doc.strokes.isNotEmpty ||

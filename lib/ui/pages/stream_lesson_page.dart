@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 
+import '../../ai/ai_board_mode.dart';
 import '../../ai/ai_config.dart';
 import '../../ai/visual_lesson_transport.dart';
 import '../app_palette.dart';
@@ -11,9 +12,17 @@ import '../experiments/stream_lesson_board.dart';
 import 'settings_page.dart';
 
 class StreamLessonPage extends StatefulWidget {
-  const StreamLessonPage({super.key, this.transportFactory});
+  const StreamLessonPage(
+      {super.key,
+      this.transportFactory,
+      this.initialText = visualLessonExample,
+      this.mode = AiBoardMode.explain,
+      this.autoStart = false});
 
   final VisualLessonTransport Function(AiConfig)? transportFactory;
+  final String initialText;
+  final AiBoardMode mode;
+  final bool autoStart;
 
   @override
   State<StreamLessonPage> createState() => _StreamLessonPageState();
@@ -21,7 +30,7 @@ class StreamLessonPage extends StatefulWidget {
 
 class _StreamLessonPageState extends State<StreamLessonPage>
     with SingleTickerProviderStateMixin {
-  final _question = TextEditingController(text: visualLessonExample);
+  late final _question = TextEditingController(text: widget.initialText);
   final _drawings = <LessonDrawing>[];
   final _arrivals = <int>[];
   final _latency = Stopwatch();
@@ -34,6 +43,9 @@ class _StreamLessonPageState extends State<StreamLessonPage>
   bool _reduceMotion = false;
   bool _complete = false;
   String? _error;
+  LessonDelivery? _delivery;
+
+  bool get _drawing => widget.mode == AiBoardMode.draw;
 
   bool get _receiving => _transport != null;
   bool get _hasNext => _index + 1 < _drawings.length;
@@ -58,6 +70,13 @@ class _StreamLessonPageState extends State<StreamLessonPage>
           setState(() {});
         }
       });
+    if (widget.autoStart) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final config = AiConfig.load();
+        if (config != null && config.isUsable) _start(config);
+      });
+    }
   }
 
   @override
@@ -91,17 +110,19 @@ class _StreamLessonPageState extends State<StreamLessonPage>
       _arrivals.clear();
       _index = -1;
       _error = null;
+      _delivery = null;
       _complete = false;
       _transport = transport;
       _latency
         ..reset()
         ..start();
     });
-    _subscription = transport.generate(question).listen(
+    _subscription = transport.generate(question, mode: widget.mode).listen(
       (step) {
         if (!mounted || _transport != transport) return;
         setState(() {
           _drawings.add(LessonDrawing(step));
+          _delivery = transport.delivery;
           _arrivals.add(_latency.elapsedMilliseconds);
           if (_index < 0 && _reduceMotion) {
             _select(0);
@@ -181,8 +202,8 @@ class _StreamLessonPageState extends State<StreamLessonPage>
     final config = AiConfig.load();
     final ready = config != null && config.isUsable;
     return ChromePage(
-      title: 'AI 流式讲解',
-      backLabel: '样例',
+      title: _drawing ? 'AI 画图' : 'AI 图解',
+      backLabel: '画布',
       onBack: () => Navigator.of(context).maybePop(),
       child: SafeArea(
         child: SingleChildScrollView(
@@ -193,44 +214,61 @@ class _StreamLessonPageState extends State<StreamLessonPage>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('让 AI 用图讲明白',
+                  Text('${widget.mode.label} · 临时板',
                       style: TextStyle(
                           color: p.label,
                           fontSize: 24,
                           fontWeight: FontWeight.w700)),
                   const SizedBox(height: 6),
-                  Text('仅发送题目文字到你配置的模型端点。不读取或改动现有黑板。',
+                  Text('只发送本次文字，不读取或改动现有黑板。临时板退出后不保存。',
                       style: TextStyle(color: p.secondaryLabel, fontSize: 13)),
                   const SizedBox(height: 8),
-                  CupertinoTextField(
-                    key: const Key('stream-lesson-question'),
-                    controller: _question,
-                    enabled: !_receiving,
-                    maxLines: 2,
-                    maxLength: 240,
-                    placeholder: '输入一道适合用简单图形讲解的题目',
-                  ),
+                  if (widget.autoStart)
+                    Text(widget.initialText,
+                        style: TextStyle(color: p.label, fontSize: 16))
+                  else
+                    CupertinoTextField(
+                      key: const Key('stream-lesson-question'),
+                      controller: _question,
+                      enabled: !_receiving,
+                      maxLines: 2,
+                      maxLength: 240,
+                      placeholder: '输入一道适合用简单图形讲解的题目',
+                    ),
                   Align(
                     alignment: Alignment.centerLeft,
-                    child: CupertinoButton(
-                      key: const Key('stream-lesson-start'),
-                      onPressed: _receiving
-                          ? () => setState(() => _end(error: '已停止生成，保留已收到的步骤'))
-                          : ready
-                              ? () => _start(config)
-                              : () async {
-                                  await Navigator.of(context).push<void>(
-                                      CupertinoPageRoute(
-                                          builder: (_) =>
-                                              const SettingsPage()));
-                                  if (mounted) setState(() {});
-                                },
-                      child: Text(_receiving
-                          ? '停止生成'
-                          : ready
-                              ? '开始讲解'
-                              : '先配置模型'),
-                    ),
+                    child: Wrap(children: [
+                      CupertinoButton(
+                        key: const Key('stream-lesson-start'),
+                        onPressed: _receiving
+                            ? () =>
+                                setState(() => _end(error: '已停止生成，保留已收到的步骤'))
+                            : ready
+                                ? () => _start(config)
+                                : () async {
+                                    await Navigator.of(context).push<void>(
+                                        CupertinoPageRoute(
+                                            builder: (_) =>
+                                                const SettingsPage()));
+                                    if (mounted) setState(() {});
+                                  },
+                        child: Text(_receiving
+                            ? '停止生成'
+                            : ready
+                                ? widget.autoStart
+                                    ? '重新生成'
+                                    : '开始讲解'
+                                : '先配置模型'),
+                      ),
+                      if (widget.autoStart)
+                        CupertinoButton(
+                          onPressed: () {
+                            _cancelStream();
+                            Navigator.of(context).pop(true);
+                          },
+                          child: const Text('修改指令'),
+                        ),
+                    ]),
                   ),
                   LayoutBuilder(builder: (context, constraints) {
                     final board = LessonBoard(
@@ -270,7 +308,9 @@ class _StreamLessonPageState extends State<StreamLessonPage>
                     : _waiting
                         ? '正在等下一步…'
                         : '已收到 ${_drawings.length} 步，继续接收中')
-                : '适合先试分数、面积一类能画出来的问题');
+                : _drawing
+                    ? '可以试试小猫、房子或简单物件'
+                    : '适合先试分数、面积一类能画出来的问题');
     final canToggle =
         step != null && (!_reduceMotion || _hasNext || !_receiving);
     final resumeLabel = _reduceMotion
@@ -305,13 +345,14 @@ class _StreamLessonPageState extends State<StreamLessonPage>
           _button('下一步', 'next', _hasNext ? () => _jump(_index + 1) : null),
           if (_complete)
             _button(
-                '直接看结论',
+                _drawing ? '查看成图' : '直接看结论',
                 'result',
                 _hasNext || !_clock.isCompleted
                     ? () => _jump(_drawings.length - 1)
                     : null),
         ]),
-        Text('首步收到：${(_arrivals.first / 1000).toStringAsFixed(1)} 秒',
+        Text(
+            '${_delivery == LessonDelivery.buffered ? '完整回复后播放' : '首步收到'}：${(_arrivals.first / 1000).toStringAsFixed(1)} 秒',
             style: TextStyle(color: p.secondaryLabel, fontSize: 12)),
       ],
     ]);

@@ -161,6 +161,8 @@ void main() {
 
     await tester.enterText(find.byKey(const Key('intent-input')), '房子');
     await tester.pump();
+    await tester.tap(find.byKey(const Key('intent-mode-edit')));
+    await tester.pump();
     await tester.tap(find.byKey(const Key('intent-primary-交给 AI')));
     await tester.pumpAndSettle();
 

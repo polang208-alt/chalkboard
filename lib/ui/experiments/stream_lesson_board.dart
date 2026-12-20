@@ -42,7 +42,7 @@ class LessonDrawing {
         text.dispose();
       };
     }
-    final line = LessonChalkLine(mark.points, color);
+    final line = LessonChalkLine(_vertices(mark), color);
     if (mark.kind != 'arrow') return line.paint;
 
     final end = mark.points.last;
@@ -56,6 +56,28 @@ class LessonDrawing {
       line.paint(canvas, _unit(progress / 0.8));
       head.paint(canvas, _unit((progress - 0.8) / 0.2));
     };
+  }
+
+  static List<Offset> _vertices(LessonMark mark) {
+    final points = mark.points;
+    if (mark.kind != 'ellipse' && mark.kind != 'curve') return points;
+    final path = Path();
+    if (mark.kind == 'ellipse') {
+      path.addOval(Rect.fromPoints(points.first, points.last));
+    } else {
+      path.moveTo(points.first.dx, points.first.dy);
+      for (var i = 1; i + 2 < points.length; i += 3) {
+        path.cubicTo(points[i].dx, points[i].dy, points[i + 1].dx,
+            points[i + 1].dy, points[i + 2].dx, points[i + 2].dy);
+      }
+    }
+    final metric = path.computeMetrics().firstOrNull;
+    if (metric == null || metric.length < 1) return [points.first];
+    final count = (metric.length / 4).ceil().clamp(2, 200);
+    return [
+      for (var i = 0; i <= count; i++)
+        metric.getTangentForOffset(metric.length * i / count)!.position,
+    ];
   }
 
   void paint(Canvas canvas, double progress) {

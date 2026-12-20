@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:chalkboard_mvp/ai/ai_board_mode.dart';
 import 'package:chalkboard_mvp/ai/ai_config.dart';
 import 'package:chalkboard_mvp/ai/visual_lesson_transport.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 const _config = AiConfig(
     endpoint: 'https://example.test/v1', apiKey: 'test-key', model: 'm');
@@ -21,6 +23,9 @@ String _event(String? text, {String? reason}) => 'data: ${jsonEncode({
         })}\r\n\r\n';
 
 class _Endpoint extends http.BaseClient {
+  _Endpoint({this.question = '分数题', this.drawing = false});
+  final String question;
+  final bool drawing;
   final input = StreamController<List<int>>();
   bool closed = false;
 
@@ -30,7 +35,9 @@ class _Endpoint extends http.BaseClient {
     expect(request.headers['authorization'], 'Bearer test-key');
     final body = jsonDecode((request as http.Request).body) as Map;
     expect(body['stream'], true);
-    expect(body['messages'].last, {'role': 'user', 'content': '分数题'});
+    expect(body['messages'].last, {'role': 'user', 'content': question});
+    expect((body['messages'].first['content'] as String).contains('是中文粉笔画师'),
+        drawing);
     expect(body, isNot(contains('response_format')));
     return http.StreamedResponse(input.stream, 200,
         headers: {'content-type': 'text/event-stream; charset=utf-8'});
@@ -119,4 +126,56 @@ void main() {
     expect(await done, isEmpty);
     expect(endpoint.closed, isTrue);
   });
+
+  test('画图模式只发送文字，接受一张画的椭圆与曲线', () async {
+    final endpoint = _Endpoint(question: '画小猫', drawing: true);
+    final source =
+        HttpVisualLessonTransport(_config, clientFactory: () => endpoint);
+    final done = source.generate('画小猫', mode: AiBoardMode.draw).toList();
+    endpoint.add(_event(
+        '''{"title":"画猫脸","caption":"用椭圆画脸，曲线画耳朵。","marks":[{"kind":"ellipse","color":"white","points":[[80,70],[250,210]]},{"kind":"curve","color":"yellow","points":[[90,85],[80,40],[120,25],[135,75]]}]}
+{"done":true}
+'''));
+    final steps = await done;
+    expect(source.delivery, LessonDelivery.streaming);
+    expect(steps.single.marks.map((mark) => mark.kind), ['ellipse', 'curve']);
+  });
+
+  for (final valid in [true, false]) {
+    test('非流式 JSON ${valid ? '完整校验后播放，不补发请求' : '第二步不合法时连第一步也不播放'}', () async {
+      var requests = 0;
+      final source = HttpVisualLessonTransport(_config,
+          clientFactory: () => MockClient((_) async {
+                requests++;
+                final second =
+                    valid ? _step : _step.replaceFirst('[200,30]', '[900,30]');
+                return http.Response(
+                    jsonEncode({
+                      'choices': [
+                        {
+                          'message': {
+                            'content': '$_step\n$second\n{"done":true}'
+                          },
+                          'finish_reason': 'stop',
+                        }
+                      ]
+                    }),
+                    200,
+                    headers: {
+                      'content-type': 'application/json; charset=utf-8'
+                    });
+              }));
+      final steps = <LessonStep>[];
+      final done = source.generate('分数题').forEach(steps.add);
+      if (valid) {
+        await done;
+        expect(steps, hasLength(2));
+      } else {
+        await expectLater(done, throwsFormatException);
+        expect(steps, isEmpty);
+      }
+      expect(source.delivery, LessonDelivery.buffered);
+      expect(requests, 1);
+    });
+  }
 }

@@ -3,7 +3,6 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import '../app_palette.dart';
 import '../chrome/chrome.dart';
 import '../experiments/triangle_lesson.dart';
-import 'stream_lesson_page.dart';
 
 typedef _Cue = ({int step, bool playing, bool started, bool finished});
 
@@ -124,20 +123,6 @@ class _VisualExplanationPageState extends State<VisualExplanationPage>
                         const SizedBox(height: 12),
                         details,
                       ],
-                      const SizedBox(height: 12),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: CupertinoButton(
-                          key: const Key('lesson-open-stream'),
-                          onPressed: () {
-                            if (_clock.isAnimating) _toggle();
-                            Navigator.of(context).push<void>(CupertinoPageRoute(
-                              builder: (_) => const StreamLessonPage(),
-                            ));
-                          },
-                          child: const Text('试用 AI 流式讲解'),
-                        ),
-                      ),
                     ],
                   ),
                 ),

@@ -33,7 +33,7 @@ class CompactDock extends StatelessWidget {
   /// 单击 AI 钮：弹出输入框（自定义指令）。
   final VoidCallback onAi;
 
-  /// 长按 AI 钮：智能完善当前黑板。null = 不识别长按。
+  /// 长按 AI 钮：打开预选当前板的对话面板。null = 不识别长按。
   final VoidCallback? onAiLongPress;
 
   /// 显式进入专注：隐藏顶栏与工具坞，只留恢复把手。
@@ -267,7 +267,7 @@ class CompactDock extends StatelessWidget {
     final color = light ? p.ai : ChalkColors.cyan;
     return Semantics(
       button: true,
-      label: 'AI 助手：单击说一句话，长按智能完善',
+      label: 'AI 对话：单击打开，长按预选当前板',
       child: GestureDetector(
         key: const Key('ai-fab'),
         behavior: HitTestBehavior.opaque,
