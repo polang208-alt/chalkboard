@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'board_capture.dart';
+import 'board_skill.dart';
 import 'chalk_palette.dart';
 import 'composition_presets.dart';
 import 'http_ai_transport.dart'
@@ -11,6 +12,9 @@ import 'http_ai_transport.dart'
         extractJsonBlock,
         parsePointField,
         parseRectField;
+
+// 动作种类定义在技能注册表里；这里继续导出，旧代码 import 本文件不用改。
+export 'board_skill.dart' show IntentKind;
 
 /// 意图目标分类（封闭枚举）。
 ///
@@ -159,37 +163,6 @@ class IntentTarget {
   final ui.Rect? rect;
   final String? note;
   const IntentTarget({this.rect, this.note});
-}
-
-/// AI 意图动作：模型只给语义，几何与笔画全部本地执行。
-enum IntentKind {
-  /// 在指定区域写一段文字（本地走 TextStrokes 字形）。
-  write,
-
-  /// 在指定区域画一个物体（本地走 Quick Draw 真实笔顺；仅离线兜底用）。
-  draw,
-
-  /// 在指定区域画一个物体/图形：模型出 SVG path，本地采样成粉笔笔画。
-  drawSvg,
-
-  /// 板面整理/美化沿用既有变换语义。
-  move,
-  box,
-  underline,
-  arrow,
-  divide,
-
-  /// 切换当前板（0-based，见 [IntentAction.board]）。
-  switchBoard,
-
-  /// 新增一块空板并切过去。
-  addBoard,
-
-  /// 无限画布：把区域聚焦到视野（板组 no-op）。
-  focusRegion,
-
-  /// 无限画布：适配当前内容到视野（板组 no-op）。
-  fitBoard,
 }
 
 class IntentAction {
@@ -583,45 +556,12 @@ IntentAction? _parseIntentAction(
   final typeRaw = (e['type'] ?? '').toString().toLowerCase().trim();
   final svgRaw = e['svg'] ?? e['path'] ?? e['d'];
   final hasSvg = svgRaw is String && svgRaw.trim().isNotEmpty;
-  final kind = switch (typeRaw) {
-    'write' || 'text' || '写' || 'write_text' => IntentKind.write,
-    // 模型有时把画图动作的类型写成 draw / draw_object，但带了 svg 路径 → 按 draw_svg 处理
-    'draw' ||
-    'doodle' ||
-    'object' ||
-    '画' ||
-    'draw_object' ||
-    'drawobject' =>
-      hasSvg ? IntentKind.drawSvg : IntentKind.draw,
-    'draw_svg' ||
-    'drawsvg' ||
-    'svg' ||
-    'sketch' ||
-    'svg_draw' =>
-      IntentKind.drawSvg,
-    'move' || 'group' => IntentKind.move,
-    'box' || 'rect' || '框' => IntentKind.box,
-    'underline' || 'line' => IntentKind.underline,
-    'arrow' => IntentKind.arrow,
-    'divide' || 'separator' || 'divider' => IntentKind.divide,
-    'switch_board' ||
-    'switchboard' ||
-    'goto_board' ||
-    '切板' =>
-      IntentKind.switchBoard,
-    'add_board' || 'addboard' || 'new_board' => IntentKind.addBoard,
-    'focus_region' ||
-    'focusregion' ||
-    'focus' ||
-    'zoom_to' =>
-      IntentKind.focusRegion,
-    'fit_board' || 'fitboard' || 'fit' => IntentKind.fitBoard,
-    _ => null,
-  };
-  if (kind == null) {
+  final skill = boardSkillForType(typeRaw, hasSvg: hasSvg);
+  if (skill == null) {
     warnings.add('未识别的动作类型「$typeRaw」已跳过');
     return null;
   }
+  final kind = skill.kind;
 
   final label = e['label']?.toString();
   final colorRaw = e['color'];
@@ -978,9 +918,7 @@ String intentSystemPrompt({
       'enhance（智能完善｜全部动作可用，必须 readback）、'
       'done（完成｜actions 必须为空，多步任务收工）。\n'
       'goal 的取值必须是上面列出的英文名之一（画东西写 draw_object，不要写成动作名 draw_svg / draw）。\n'
-      '动作：write{text,rect}、draw_svg{svg,rect,label}、move{from,to}、box{around,label}、'
-      'underline{around}、arrow{from,to}、divide{at}、switch_board{index}、add_board、'
-      'focus_region{rect}、fit_board；rect=[x,y,宽,高]；每个动作都可以加一个 color 字段。\n'
+      '${boardActionPromptLine()}\n'
       'actions 字段始终是数组（没有动作也要写 "actions":[]）；'
       'understanding/note/targets/warnings 都可省略，不要为了凑字段而写。\n'
       'switch_board 的 index 从 0 开始（第 1 块是 0，第 2 块是 1）；'

@@ -8,6 +8,7 @@ import '../trace/svg_sketch.dart';
 import '../trace/japanese_strokes.dart';
 import '../trace/text_strokes.dart' show TextStrokes;
 import 'ai_task.dart' show TransformAction, TransformKind, TransformPlan;
+import 'board_skill.dart';
 import 'intent_plan.dart';
 import 'stroke_library.dart' show AiStrokeSpec;
 
@@ -101,6 +102,9 @@ class IntentOutcome {
 /// - 加框/下划线/箭头/分隔线 → 既有 [TransformPlan] + BoardTransform
 /// - 移动已有内容 → 同上（本地几何，模型只给区域）
 ///
+/// 每个技能一个处理函数（[_SkillRun] 的静态方法），按 [IntentKind] 查分派表；
+/// 技能的名字、参数与作用范围在 `board_skill.dart` 的注册表里。
+///
 /// 模型不产出任何点坐标；未收录的类别/字形一律进 warnings，绝不静默丢弃。
 class IntentExecutor {
   IntentExecutor._();
@@ -119,13 +123,6 @@ class IntentExecutor {
     // Quick Draw 只保留给本地兜底（AI 主路径画图走 draw_svg）。
     bool allowQuickDraw = false,
   }) async {
-    final warnings = <String>[...plan.warnings];
-    final summary = <String>[];
-    final strokes = <AiStrokeSpec>[];
-    final skipped = <String>{};
-    final transformActions = <TransformAction>[];
-    final navigation = <IntentAction>[];
-
     final needHanzi = plan.actions.any((a) => a.kind == IntentKind.write);
     final hanziLoaded = needHanzi && await HanziStrokes.ensureLoaded();
     final needJapanese = plan.actions.any((a) =>
@@ -134,153 +131,32 @@ class IntentExecutor {
     final japaneseLoaded =
         needJapanese && await JapaneseStrokes.ensureKanjiLoaded();
 
+    final run = _SkillRun(
+      router: router,
+      library: library,
+      seed: seed,
+      color: color,
+      recentSamples: recentSamples,
+      allowQuickDraw: allowQuickDraw,
+      hanziLoaded: hanziLoaded,
+      japaneseLoaded: japaneseLoaded,
+      warnings: [...plan.warnings],
+    );
     for (final a in plan.actions) {
-      switch (a.kind) {
-        case IntentKind.write:
-          final rect = a.rect!;
-          final text = a.text!;
-          final size = (rect.height * 0.028).clamp(1.2, 4.5);
-          final r = TextStrokes.write(
-            text: text,
-            rect: rect,
-            color: a.color ?? color,
-            strokeSize: size,
-            hanziLoaded: hanziLoaded,
-            japaneseLoaded: japaneseLoaded,
-          );
-          if (r.strokes.isEmpty) {
-            warnings.add(r.skipped.isEmpty
-                ? '「${_clip(text)}」没有可用的字形，已跳过'
-                : '「${_clip(text)}」里的 ${r.skipped.take(6).join()} 没有字形，已跳过');
-            continue;
-          }
-          strokes.addAll(r.strokes);
-          skipped.addAll(r.skipped);
-          for (final w in r.warnings) {
-            if (!warnings.contains(w)) warnings.add(w);
-          }
-          summary.add(a.summary);
-
-        case IntentKind.drawSvg:
-          final rect = a.rect!;
-          final res = SvgSketch.toSpecs(
-            a.svg ?? '',
-            target: rect,
-            color: a.color ?? color,
-            strokeSize: SvgSketch.strokeSizeFor(rect.shortestSide),
-          );
-          if (res.isEmpty) {
-            warnings.add('「${_clip(a.label ?? '图形')}」的 SVG 路径无法绘制，已跳过');
-          } else {
-            strokes.addAll(res.strokes);
-            summary.add(a.summary);
-          }
-          for (final w in res.warnings) {
-            if (!warnings.contains(w)) warnings.add(w);
-          }
-
-        case IntentKind.draw:
-          if (!allowQuickDraw) {
-            warnings.add(
-                'AI 不再用 Quick Draw 画图（${_clip(a.category ?? '')}），已跳过；请改用 draw_svg');
-            continue;
-          }
-          if (router == null || library == null) {
-            warnings.add('本地涂鸦库未加载，已跳过「${_clip(a.category ?? '')}」');
-            continue;
-          }
-          final word = a.category!;
-          final match = router.resolve(word);
-          if (match == null || !library.has(match.name)) {
-            warnings.add('没有「$word」的画法，已跳过');
-            continue;
-          }
-          final count = library.sampleCount(match.name);
-          final ds = DoodleSeed(DoodleSeed.hash(match.name, roll: seed));
-          // 与「画一张」共用最近画过的样本表：连续让 AI 画同一句也会换图。
-          final recent = recentSamples?.putIfAbsent(match.name, () => <int>{});
-          final index = ds.pickSample(count, avoid: recent ?? const <int>{});
-          if (recent != null) {
-            recent.add(index);
-            if (recent.length > 24) recent.remove(recent.first);
-          }
-          final sample = library.sample(match.name, index);
-          if (sample == null || sample.strokes.isEmpty) {
-            warnings.add('「${match.zh}」的样本是空的，已跳过');
-            continue;
-          }
-          final rect = a.rect!;
-          final side = rect.shortestSide;
-          final built = DoodlePlayer.build(
-            sample: sample,
-            target: rect,
-            seed: ds,
-            strokeSize: (side * 0.007).clamp(1.6, 4.5),
-            label: 'AI 画 · ${match.zh}',
-            color: a.color ?? color,
-          );
-          strokes.addAll(built.strokes);
-          summary.add('画：${match.zh}');
-
-        case IntentKind.move:
-          transformActions.add(TransformAction(
-              kind: TransformKind.move,
-              from: a.rect,
-              to: a.to,
-              label: a.label,
-              color: a.color));
-          summary.add(a.summary);
-
-        case IntentKind.box:
-          transformActions.add(TransformAction(
-              kind: TransformKind.box,
-              around: a.rect,
-              label: a.label,
-              color: a.color));
-          summary.add(a.summary);
-
-        case IntentKind.underline:
-          transformActions.add(TransformAction(
-              kind: TransformKind.underline, around: a.rect, color: a.color));
-          summary.add(a.summary);
-
-        case IntentKind.arrow:
-          transformActions.add(TransformAction(
-              kind: TransformKind.arrow,
-              arrowFrom: a.arrowFrom,
-              arrowTo: a.arrowTo,
-              color: a.color));
-          summary.add(a.summary);
-
-        case IntentKind.divide:
-          transformActions.add(TransformAction(
-              kind: TransformKind.divide, at: a.at, color: a.color));
-          summary.add(a.summary);
-
-        case IntentKind.switchBoard ||
-              IntentKind.addBoard ||
-              IntentKind.focusRegion ||
-              IntentKind.fitBoard:
-          navigation.add(a);
-          summary.add(a.summary);
-      }
-    }
-
-    if (skipped.isNotEmpty) {
-      warnings.add('这些字符没有字形：${skipped.take(8).join()}');
+      await _skillHandlers[a.kind]?.call(run, a);
     }
 
     return IntentExecution(
-      strokes: strokes,
+      strokes: run.strokes,
       transform: TransformPlan(
         understanding: plan.understanding,
-        actions: transformActions,
+        actions: run.transformActions,
         note: plan.note,
       ),
-      warnings: warnings.take(6).toList(),
-      summary: summary,
-      skippedChars: skipped,
-      navigation: navigation,
+      warnings: run.warnings.take(6).toList(),
+      summary: run.summary,
+      skippedChars: run.skipped,
+      navigation: run.navigation,
     );
   }
 
@@ -289,3 +165,190 @@ class IntentExecutor {
     return t.length > 12 ? '${t.substring(0, 12)}…' : t;
   }
 }
+
+/// 一次执行里各技能共享的累加器；每个技能一个静态方法。
+class _SkillRun {
+  _SkillRun({
+    required this.router,
+    required this.library,
+    required this.seed,
+    required this.color,
+    required this.recentSamples,
+    required this.allowQuickDraw,
+    required this.hanziLoaded,
+    required this.japaneseLoaded,
+    required this.warnings,
+  });
+
+  final DoodleRouter? router;
+  final DoodleLibrary? library;
+  final int seed;
+  final ui.Color color;
+  final Map<String, Set<int>>? recentSamples;
+  final bool allowQuickDraw;
+  final bool hanziLoaded;
+  final bool japaneseLoaded;
+
+  final List<String> warnings;
+  final summary = <String>[];
+  final strokes = <AiStrokeSpec>[];
+  final skipped = <String>{};
+  final transformActions = <TransformAction>[];
+  final navigation = <IntentAction>[];
+
+  /// 写字 → 真实笔顺字形。
+  static Future<void> write(_SkillRun run, IntentAction a) async {
+    final rect = a.rect!;
+    final text = a.text!;
+    final size = (rect.height * 0.028).clamp(1.2, 4.5);
+    final r = TextStrokes.write(
+      text: text,
+      rect: rect,
+      color: a.color ?? run.color,
+      strokeSize: size,
+      hanziLoaded: run.hanziLoaded,
+      japaneseLoaded: run.japaneseLoaded,
+    );
+    if (r.strokes.isEmpty) {
+      run.warnings.add(r.skipped.isEmpty
+          ? '「${IntentExecutor._clip(text)}」没有可用的字形，已跳过'
+          : '「${IntentExecutor._clip(text)}」里的 ${r.skipped.take(6).join()} 没有字形，已跳过');
+      return;
+    }
+    run.strokes.addAll(r.strokes);
+    run.skipped.addAll(r.skipped);
+    for (final w in r.warnings) {
+      if (!run.warnings.contains(w)) run.warnings.add(w);
+    }
+    run.summary.add(a.summary);
+  }
+
+  /// 画图（AI 主路径）→ SVG path 本地粉笔化。
+  static Future<void> drawSvg(_SkillRun run, IntentAction a) async {
+    final rect = a.rect!;
+    final res = SvgSketch.toSpecs(
+      a.svg ?? '',
+      target: rect,
+      color: a.color ?? run.color,
+      strokeSize: SvgSketch.strokeSizeFor(rect.shortestSide),
+    );
+    if (res.isEmpty) {
+      run.warnings.add(
+          '「${IntentExecutor._clip(a.label ?? '图形')}」的 SVG 路径无法绘制，已跳过');
+    } else {
+      run.strokes.addAll(res.strokes);
+      run.summary.add(a.summary);
+    }
+    for (final w in res.warnings) {
+      if (!run.warnings.contains(w)) run.warnings.add(w);
+    }
+  }
+
+  /// 画物体（仅本地兜底）→ Quick Draw 真实笔顺。
+  static Future<void> draw(_SkillRun run, IntentAction a) async {
+    if (!run.allowQuickDraw) {
+      run.warnings.add(
+          'AI 不再用 Quick Draw 画图（${IntentExecutor._clip(a.category ?? '')}），已跳过；请改用 draw_svg');
+      return;
+    }
+    final router = run.router;
+    final library = run.library;
+    if (router == null || library == null) {
+      run.warnings
+          .add('本地涂鸦库未加载，已跳过「${IntentExecutor._clip(a.category ?? '')}」');
+      return;
+    }
+    final word = a.category!;
+    final match = router.resolve(word);
+    if (match == null || !library.has(match.name)) {
+      run.warnings.add('没有「$word」的画法，已跳过');
+      return;
+    }
+    final count = library.sampleCount(match.name);
+    final ds = DoodleSeed(DoodleSeed.hash(match.name, roll: run.seed));
+    // 与「画一张」共用最近画过的样本表：连续让 AI 画同一句也会换图。
+    final recent = run.recentSamples?.putIfAbsent(match.name, () => <int>{});
+    final index = ds.pickSample(count, avoid: recent ?? const <int>{});
+    if (recent != null) {
+      recent.add(index);
+      if (recent.length > 24) recent.remove(recent.first);
+    }
+    final sample = library.sample(match.name, index);
+    if (sample == null || sample.strokes.isEmpty) {
+      run.warnings.add('「${match.zh}」的样本是空的，已跳过');
+      return;
+    }
+    final rect = a.rect!;
+    final side = rect.shortestSide;
+    final built = DoodlePlayer.build(
+      sample: sample,
+      target: rect,
+      seed: ds,
+      strokeSize: (side * 0.007).clamp(1.6, 4.5),
+      label: 'AI 画 · ${match.zh}',
+      color: a.color ?? run.color,
+    );
+    run.strokes.addAll(built.strokes);
+    run.summary.add('画：${match.zh}');
+  }
+
+  static Future<void> move(_SkillRun run, IntentAction a) async {
+    run.transformActions.add(TransformAction(
+        kind: TransformKind.move,
+        from: a.rect,
+        to: a.to,
+        label: a.label,
+        color: a.color));
+    run.summary.add(a.summary);
+  }
+
+  static Future<void> box(_SkillRun run, IntentAction a) async {
+    run.transformActions.add(TransformAction(
+        kind: TransformKind.box, around: a.rect, label: a.label, color: a.color));
+    run.summary.add(a.summary);
+  }
+
+  static Future<void> underline(_SkillRun run, IntentAction a) async {
+    run.transformActions.add(TransformAction(
+        kind: TransformKind.underline, around: a.rect, color: a.color));
+    run.summary.add(a.summary);
+  }
+
+  static Future<void> arrow(_SkillRun run, IntentAction a) async {
+    run.transformActions.add(TransformAction(
+        kind: TransformKind.arrow,
+        arrowFrom: a.arrowFrom,
+        arrowTo: a.arrowTo,
+        color: a.color));
+    run.summary.add(a.summary);
+  }
+
+  static Future<void> divide(_SkillRun run, IntentAction a) async {
+    run.transformActions.add(TransformAction(
+        kind: TransformKind.divide, at: a.at, color: a.color));
+    run.summary.add(a.summary);
+  }
+
+  /// 视图 / 板组动作：只登记，执行在 Home（切板 / 加板 / 聚焦 / 适配）。
+  static Future<void> view(_SkillRun run, IntentAction a) async {
+    run.navigation.add(a);
+    run.summary.add(a.summary);
+  }
+}
+
+/// 技能分派表：每个 [IntentKind] 一个处理函数（与注册表一一对应）。
+final Map<IntentKind, Future<void> Function(_SkillRun, IntentAction)>
+    _skillHandlers = {
+  IntentKind.write: _SkillRun.write,
+  IntentKind.drawSvg: _SkillRun.drawSvg,
+  IntentKind.draw: _SkillRun.draw,
+  IntentKind.move: _SkillRun.move,
+  IntentKind.box: _SkillRun.box,
+  IntentKind.underline: _SkillRun.underline,
+  IntentKind.arrow: _SkillRun.arrow,
+  IntentKind.divide: _SkillRun.divide,
+  IntentKind.switchBoard: _SkillRun.view,
+  IntentKind.addBoard: _SkillRun.view,
+  IntentKind.focusRegion: _SkillRun.view,
+  IntentKind.fitBoard: _SkillRun.view,
+};

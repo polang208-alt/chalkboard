@@ -25,6 +25,7 @@ import '../ai/ai_task.dart' show TransformPlan;
 import '../ai/board_capture.dart';
 import '../ai/board_annotations.dart';
 import '../ai/board_observation.dart';
+import '../ai/board_skill.dart';
 import '../ai/readback_guard.dart';
 import '../ai/readback_check.dart';
 import '../ai/region_ocr.dart';
@@ -3136,10 +3137,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final desired = <ui.Rect>[];
     for (var i = 0; i < plan.actions.length; i++) {
       final a = plan.actions[i];
-      if ((a.kind == IntentKind.write ||
-              a.kind == IntentKind.draw ||
-              a.kind == IntentKind.drawSvg) &&
-          a.rect != null) {
+      // 哪些动作算「新内容」由技能注册表决定（content 范围）。
+      if (boardSkillFor(a.kind)?.scope == SkillScope.content && a.rect != null) {
         idx.add(i);
         desired.add(a.rect!);
       }

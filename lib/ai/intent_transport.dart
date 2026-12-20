@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'ai_budget.dart';
 import 'ai_config.dart';
 import 'ai_dialect.dart';
+import 'board_skill.dart';
 import 'board_capture.dart';
 import 'board_observation.dart' show BoardSnapshot;
 import 'chalk_palette.dart';
@@ -484,38 +485,8 @@ bool _looksLikeBudgetError(AiHttpException e) {
       body.contains('maximum number of tokens');
 }
 
-const Map<String, dynamic> _rectSchema = <String, dynamic>{
-  'type': 'array',
-  'items': <String, dynamic>{'type': 'number'},
-  'minItems': 4,
-  'maxItems': 4,
-};
-
-const Map<String, dynamic> _pointSchema = <String, dynamic>{
-  'type': 'array',
-  'items': <String, dynamic>{'type': 'number'},
-  'minItems': 2,
-  'maxItems': 2,
-};
-
-Map<String, dynamic> _actionVariant(
-  String type,
-  List<String> required, [
-  Map<String, dynamic> properties = const {},
-]) =>
-    <String, dynamic>{
-      'type': 'object',
-      'properties': <String, dynamic>{
-        'type': <String, dynamic>{'const': type},
-        'color': <String, dynamic>{'type': 'string'},
-        ...properties,
-      },
-      'required': <String>['type', ...required],
-      'additionalProperties': true,
-    };
-
 /// IntentPlan v2 的严格判别式 schema：顶层 version + goal 枚举，
-/// actions 用 `oneOf` 按 `type` 区分（write/draw_svg/...）。
+/// actions 用 `oneOf` 按 `type` 区分——每个变体由技能注册表生成。
 ///
 /// 仍保留 `additionalProperties: true` 与 `strict: false`：不同端点对
 /// 严格 structured outputs 的支持差异很大，schema 负责“教形状”，
@@ -539,7 +510,7 @@ final Map<String, dynamic> intentPlanJsonSchema = <String, dynamic>{
       'type': 'array',
       'items': <String, dynamic>{
         'type': 'object',
-        'properties': <String, dynamic>{'rect': _rectSchema},
+        'properties': <String, dynamic>{'rect': kRectSchema},
         'additionalProperties': true,
       },
     },
@@ -547,45 +518,7 @@ final Map<String, dynamic> intentPlanJsonSchema = <String, dynamic>{
       'type': 'array',
       'items': <String, dynamic>{
         'oneOf': <Map<String, dynamic>>[
-          _actionVariant('write', [
-            'text',
-            'rect'
-          ], {
-            'text': {'type': 'string'},
-            'rect': _rectSchema
-          }),
-          _actionVariant('draw_svg', [
-            'svg',
-            'rect'
-          ], {
-            'svg': {'type': 'string'},
-            'rect': _rectSchema,
-            'label': {'type': 'string'},
-          }),
-          _actionVariant('move', ['from', 'to'],
-              {'from': _rectSchema, 'to': _pointSchema}),
-          _actionVariant('box', [
-            'around'
-          ], {
-            'around': _rectSchema,
-            'label': {'type': 'string'}
-          }),
-          _actionVariant('underline', ['around'], {'around': _rectSchema}),
-          _actionVariant('arrow', ['from', 'to'],
-              {'from': _pointSchema, 'to': _pointSchema}),
-          _actionVariant('divide', [
-            'at'
-          ], {
-            'at': {'type': 'number'}
-          }),
-          _actionVariant('switch_board', [
-            'index'
-          ], {
-            'index': {'type': 'integer'}
-          }),
-          _actionVariant('add_board', const []),
-          _actionVariant('focus_region', ['rect'], {'rect': _rectSchema}),
-          _actionVariant('fit_board', const []),
+          for (final skill in exposedBoardSkills) boardActionSchema(skill),
         ],
       },
     },

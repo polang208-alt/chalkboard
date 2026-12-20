@@ -17,13 +17,11 @@
 
 ## 1. 阶段一：skill 注册表（零行为变化）
 
-- [ ] 把现有执行分支封装成 `BoardSkill`：schema、本地执行、权限范围、撤销单元、告警。
-  - 观察：`observe_board` / `observe_region`
-  - 内容：`write_text` / `draw_svg` / `draw_doodle`（离线）
-  - 修饰：`move` / `box` / `underline` / `arrow` / `divide`
-  - 视图：`switch_board` / `add_board` / `focus_region` / `fit_board`
-- [ ] 提示词里的工具说明、schema、本地校验、执行分派都从注册表生成（`IntentExecutor`、`BoardTransform`、`IntentLayout` 收进 skill 内部）。
-- 验收：现有 727 项全绿；提示词与行为不变；新增注册表单测。
+- [x] 动作技能入表：`lib/ai/board_skill.dart`（write / draw_svg / draw / move / box / underline / arrow / divide / switch_board / add_board / focus_region / fit_board），每项带 type、别名、参数 schema、作用范围、是否对模型开放。
+- [x] 单一真源：JSON schema（`intentPlanJsonSchema`）、提示词动作清单、type/别名解析、执行分派（`IntentExecutor` 改为按技能查表）、空位规划的范围判断都从注册表生成。
+- [ ] 观察技能：`observe_board` / `observe_region`（现在还是 Home 里的截图 + 板面快照流程）。
+- [ ] 撤销单元与权限范围写进技能元数据（当前范围只用于空位规划；撤销仍由 `beginBatch/endBatch` 统一处理）。
+- 验收：全量测试 734 项通过；提示词与行为不变；新增 `test/board_skill_test.dart`。
 - 风险：低（纯重构）。
 
 ## 2. 阶段二：工具调用 agent 循环（「当前板」路径）
