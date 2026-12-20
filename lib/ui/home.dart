@@ -35,11 +35,13 @@ import '../ai/chalk_palette.dart';
 import '../ai/intent_executor.dart';
 import '../ai/intent_history.dart';
 import '../ai/intent_layout.dart';
-import '../ai/intent_loop.dart' show StepCommit;
+import '../ai/intent_loop.dart' show IntentLoopResult, StepCommit, StepReport;
 import '../ai/intent_plan.dart';
 import '../ai/intent_transport.dart';
 import '../ai/lesson_strokes.dart';
 import '../ai/project_observation.dart';
+import '../ai/tool_agent.dart';
+import '../ai/tool_transport.dart';
 import '../ai/visual_lesson_transport.dart';
 import '../document/board_document.dart';
 import '../engine/board_engine.dart';
@@ -117,6 +119,10 @@ class ChalkboardHome extends StatefulWidget {
   /// 测试注入：替换「当前板」意图通道（脚本化返回计划，不联网）。
   @visibleForTesting
   static IntentTransport Function(AiConfig config)? debugIntentTransport;
+
+  /// 测试注入：替换工具调用通道（脚本化返回工具调用，不联网）。
+  @visibleForTesting
+  static ToolTransport Function(AiConfig config)? debugToolTransport;
 
   @override
   State<ChalkboardHome> createState() => _ChalkboardHomeState();
@@ -1990,6 +1996,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   final AiIntentController _aiIntent = AiIntentController();
 
+  /// 工具调用通道（agent 运行时；取消时由 [_cancelIntent] 断开）。
+  ToolTransport? _toolTransport;
+
   /// 一步式意图流程：规划 → 避让 → 落笔 → A/B/C 提示。
   /// 全程在弹窗关闭后进行，用户不用在弹窗里等。
   Future<void> _runIntent(String text) async {
@@ -2246,6 +2255,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         unawaited(LocalOcr.instance.warmUp(lang: loadOcrLanguage()));
         if (task.text.isEmpty) {
           unawaited(_runEnhance());
+        } else if (cfg != null && _toolAgentUsable(cfg)) {
+          // 工具调用 agent（阶段二）；端点不支持时自动退回 JSON 计划。
+          unawaited(_runToolAgent(task.text));
         } else {
           unawaited(_runIntent(task.text));
         }
@@ -2594,9 +2606,192 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   /// 取消：规划中放弃请求；落笔中立刻停笔（已写的那部分仍算一次可撤销的 AI 编辑）。
   void _cancelIntent() {
+    _toolTransport?.cancel();
     if (!_aiIntent.busy) return;
     _aiIntent.requestCancel();
     _onAiWorkPhase(AiWorkPhase.stopping);
+  }
+
+  // ================= 工具调用 agent（阶段二） =================
+
+  bool _toolAgentUsable(AiConfig cfg) =>
+      ChalkboardHome.debugToolTransport != null ||
+      (kToolAgentEnabled &&
+          !ToolSupportCache.knownUnsupported(cfg.endpoint, cfg.model));
+
+  /// 工具调用循环：模型按工具逐个调用，本地校验并执行，结果回传后再决定下一步。
+  ///
+  /// 端点不支持工具调用、或一笔没动就传输失败时，退回 [_runIntent]（JSON 计划，
+  /// 带本地兜底）；已经动过板之后失败则如实报告。
+  Future<void> _runToolAgent(String text) async {
+    if (_aiIntent.busy) return;
+    final cfg = AiConfig.load();
+    if (cfg == null || !cfg.isUsable) {
+      await _runIntent(text);
+      return;
+    }
+    final doc = _activeDoc;
+    final area = _placementArea();
+    // 提示与忙碌位先立起来：截图期间用户就能看到「AI 正在看画布」并可取消。
+    _beginAiNotice(text);
+    _aiIntent.beginPlanning();
+    _onAiWorkPhase(AiWorkPhase.preparing);
+    CapturedBoard? image;
+    try {
+      image = await BoardCapture.captureRegion(doc, area)
+          .timeout(const Duration(seconds: 3));
+    } catch (_) {
+      image = null;
+    }
+    if (_aiIntent.cancelRequested) {
+      _aiIntent.endPlanning();
+      _onAiTerminal(const AiRunTerminal(kind: AiTerminalKind.cancelled));
+      return;
+    }
+    final obs = BoardObservation.build(
+        doc: doc, area: area, image: image, annotations: _annotations);
+    final palette = ChalkPalette.fromChalks([
+      for (final p in _presets) (chalkColorWord(p.color), p.color),
+    ]);
+    final userText = StringBuffer()
+      ..writeln('用户的话：$text')
+      ..writeln(image != null ? '当前黑板截图见附图（已有内容请避开）。' : '本次没有截图。')
+      ..writeln(obs.summary)
+      ..writeln('板面快照：rev ${obs.snapshot.revision}，'
+          '${obs.snapshot.regions.length} 个区域');
+    final messages = <Map<String, dynamic>>[
+      {
+        'role': 'system',
+        'content': toolSystemPrompt(img: image, bounds: area, palette: palette),
+      },
+      {
+        'role': 'user',
+        'content': image != null
+            ? <Map<String, dynamic>>[
+                {'type': 'text', 'text': userText.toString()},
+                {
+                  'type': 'image_url',
+                  'image_url': {'url': 'data:image/png;base64,${image.base64Png}'},
+                },
+              ]
+            : userText.toString(),
+      },
+    ];
+    final transport = _toolTransport =
+        ChalkboardHome.debugToolTransport?.call(cfg) ?? HttpToolTransport(cfg);
+    ToolAgentResult result;
+    try {
+      result = await runToolAgent(
+        messages: messages,
+        transport: transport,
+        execute: _executeToolAction,
+        parse: (skill, args, warnings) =>
+            parseToolAction(skill, args, image, palette, warnings),
+        boardSnapshot: () {
+          final d = _activeDoc;
+          final n = d.strokes.where((s) => !s.style.eraser).length;
+          return '板面：rev ${d.revision}，共 $n 笔';
+        },
+        isCancelled: () => _aiIntent.cancelRequested,
+        onStep: (step) => _onAiWorkPhase(
+            step == 1 ? AiWorkPhase.preparing : AiWorkPhase.continuing),
+      );
+    } finally {
+      _toolTransport = null;
+    }
+    if (!mounted) return;
+    _aiIntent.endPlanning();
+    if (result.steps.isEmpty &&
+        (result.stopReason == 'error' || result.stopReason == 'done')) {
+      // 一笔没动：传输失败，或模型压根没调工具。退回 JSON 计划（带本地兜底）。
+      debugPrint('[agent] 工具通道没有产出（${result.stopReason}），改走 JSON 计划');
+      _dismissAiNotice();
+      await _runIntent(text);
+      return;
+    }
+    _finishToolAgent(text, result);
+  }
+
+  /// 执行一个工具调用：范围校验 → 空位规划 → 本地执行（一次调用一个撤销单元）。
+  Future<ToolExecution> _executeToolAction(IntentAction a) async {
+    if (a.kind == IntentKind.switchBoard || a.kind == IntentKind.addBoard) {
+      return const ToolExecution(rejected: '此请求只获准操作当前板，不会切板或新增板');
+    }
+    final doc = _activeDoc;
+    _onAiWorkPhase(AiWorkPhase.writing);
+    var plan = IntentPlan(
+      goal: IntentGoal.enhance,
+      understanding: '',
+      note: '',
+      actions: [a],
+    );
+    if (boardSkillFor(a.kind)?.scope == SkillScope.content) {
+      plan = _avoidExisting(plan);
+    }
+    final exec = await IntentExecutor.resolve(
+      plan: plan,
+      seed: DoodleSeed.hash('tool', roll: _intentSceneRoll++),
+      recentSamples: _doodleRecent,
+    );
+    final nav = _applyNavigation(exec.navigation);
+    final boardBefore = doc.contentBounds;
+    doc.beginBatch();
+    try {
+      final moved = BoardTransform.applyMoves(doc, exec.transform);
+      final decorations = BoardTransform.decorationsFor(doc, exec.transform,
+          boardBounds: boardBefore);
+      final specs = [...exec.strokes, ...decorations];
+      final added = specs.isEmpty
+          ? const <Stroke>[]
+          : await _writeIntentStrokes(specs,
+              doc: doc, cancelled: () => _aiIntent.cancelRequested);
+      return ToolExecution(
+        strokes: added.length,
+        changed: added.isNotEmpty || moved || nav.changed,
+        viewChanged: nav.viewChanged,
+        summary: exec.summary,
+        warnings: [...exec.warnings, ...nav.warnings],
+      );
+    } finally {
+      doc.endBatch();
+    }
+  }
+
+  void _finishToolAgent(String text, ToolAgentResult result) {
+    final understanding =
+        result.finalText.isEmpty ? '（模型未说明）' : result.finalText;
+    final steps = [
+      for (final s in result.steps)
+        StepReport(
+          step: s.step,
+          goal: IntentGoal.done,
+          understanding: understanding,
+          summary: s.summary,
+          warnings: s.warnings,
+          strokesWritten: s.strokes,
+          viewChanged: s.viewChanged,
+        ),
+    ];
+    final outcome = IntentOutcome(
+      goal: IntentGoal.done,
+      understanding: understanding,
+      note: '',
+      summary: const [],
+      warnings: [for (final s in result.steps) ...s.warnings].take(6).toList(),
+      execution: const IntentExecution(
+        strokes: [],
+        transform: TransformPlan(understanding: '', actions: [], note: ''),
+        warnings: [],
+        summary: [],
+      ),
+      userText: text,
+    );
+    _onAiTerminal(terminalFromLoop(IntentLoopResult(
+      steps,
+      result.stopReason,
+      outcome: outcome,
+      error: result.error,
+    )));
   }
 
   /// 规划：AI 看整板截图给语义动作；失败**只**落本地规则，不换服务再试。

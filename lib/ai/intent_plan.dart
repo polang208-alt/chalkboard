@@ -562,7 +562,35 @@ IntentAction? _parseIntentAction(
     return null;
   }
   final kind = skill.kind;
+  return _buildIntentAction(kind, e, bounds, warnings, palette);
+}
 
+/// 工具调用参数 → 动作（与 JSON 计划共用同一套字段解析、上限与坐标映射）。
+///
+/// [img] 非空时把图片像素坐标映射回世界坐标。返回 null 时 [warnings] 里是给模型的原因。
+IntentAction? parseToolAction(
+  BoardSkill skill,
+  Map args,
+  CapturedBoard? img,
+  ChalkPalette palette,
+  List<String> warnings,
+) {
+  final bounds = img == null
+      ? null
+      : ui.Rect.fromLTWH(0, 0, img.pxW.toDouble(), img.pxH.toDouble());
+  final a = _buildIntentAction(skill.kind, args, bounds, warnings, palette);
+  if (a == null) return null;
+  return img == null ? a : _mapToWorld(a, img);
+}
+
+/// 已知动作种类 + 字段表 → 动作；字段缺失/无效时写 [warnings] 并返回 null。
+IntentAction? _buildIntentAction(
+  IntentKind kind,
+  Map e,
+  ui.Rect? bounds,
+  List<String> warnings,
+  ChalkPalette palette,
+) {
   final label = e['label']?.toString();
   final colorRaw = e['color'];
   final color = palette.parse(colorRaw);
@@ -956,4 +984,40 @@ String intentSystemPrompt({
       '视图操作示例：{"version":2,"goal":"navigate",'
       '"actions":[{"type":"switch_board","index":1}]}\n'
       '现在只输出这个 JSON 对象本身：不要 markdown 围栏、不要解释、不要任何前后缀。';
+}
+
+/// 工具调用（function calling）模式的系统提示：模型通过技能注册表里的工具操作画板。
+///
+/// 与 [intentSystemPrompt] 的区别：不要求输出 JSON 计划，改用工具调用；
+/// 工具清单由注册表生成，坐标约定、颜色与数学式写法与 JSON 模式保持一致。
+String toolSystemPrompt({
+  CapturedBoard? img,
+  ui.Rect? bounds,
+  ChalkPalette palette = ChalkPalette.builtin,
+}) {
+  final coord = img != null
+      ? '随附图片是用户当前黑板的截图，尺寸 ${img.pxW}x${img.pxH} 像素。'
+          '所有坐标使用【图片像素坐标】：左上角 (0,0)，右下角 (${img.pxW},${img.pxH})。'
+          '这张图覆盖的就是**允许落笔的整个区域**——落笔区域必须落在这张图之内。'
+      : '本次没有截图。坐标使用世界坐标，内容范围 '
+          'x${bounds?.left.round()}~${bounds?.right.round()} '
+          'y${bounds?.top.round()}~${bounds?.bottom.round()}。';
+  final tools = [
+    for (final s in exposedBoardSkills)
+      '· ${s.type}：${s.description}（参数：${s.properties.keys.join('、')}）',
+  ].join('\n');
+  return '你是智能黑板上的 AI 执笔者。用户正在黑板上写写画画，你通过工具接过画笔。\n'
+      '$coord\n'
+      '可用工具：\n$tools\n'
+      '规则：\n'
+      '· 实际笔画与几何全部由应用在本地执行；你不要输出笔画坐标。rect=[x,y,宽,高]，点=[x,y]。\n'
+      '· 一次可以调用多个工具；每个工具执行后会告诉你结果（落笔数、告警、当前板面）。\n'
+      '· 需要读板上已有内容时，先在回复文字里原文写出你读到的内容，再调用工具。\n'
+      '· 只允许操作当前板：不要切换或新增黑板。\n'
+      '· 颜色：color 只能从这些粉笔色名里选：${palette.names.join('、')}；不写就用默认色。\n'
+      '· 画任何东西（物体、场景、图形）都用 draw_svg：svg 是标准 SVG path 的 d 字符串'
+      '（M/L/H/V/C/Q/T/S/A/Z），坐标 0~100；rect 是目标区域。\n'
+      '· 写数学式用 \$...\$，只支持 \\frac{}{}、^{}、_{}、\\sqrt{} 与 '
+      '\\times \\div \\pm \\le \\ge \\ne \\approx \\pi \\sum \\int \\infty。\n'
+      '· 全部做完后，不再调用工具，用一句话说明你做了什么。\n';
 }

@@ -17,7 +17,13 @@ class HanziStrokes {
   static Future<bool>? _pending;
 
   /// 首次调用加载 asset；失败返回 false（调用方回退到字体管线）。
-  static Future<bool> ensureLoaded() => _pending ??= _load();
+  ///
+  /// 数据已装入时直接返回已完成的 Future（不复用首次加载留下的那个 Future），
+  /// 这样不同调用上下文（测试里是各自独立的异步区）都能立刻拿到结果。
+  static Future<bool> ensureLoaded() {
+    if (_data != null) return Future.value(true);
+    return _pending ??= _load();
+  }
 
   static Future<bool> _load() async {
     try {

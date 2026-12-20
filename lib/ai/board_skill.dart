@@ -5,6 +5,7 @@
 /// （`IntentExecutor` / `BoardTransform` / Home 的导航）。
 ///
 /// 阶段一目标：零行为变化。后续 agent 化时，工具定义也直接取自这张表。
+library;
 
 /// AI 意图动作：模型只给语义，几何与笔画全部本地执行。
 enum IntentKind {
