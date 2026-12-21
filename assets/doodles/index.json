@@ -5,7 +5,7 @@
       "name": "aircraft carrier",
       "zh": "航空母舰",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "airplane",
@@ -14,7 +14,7 @@
         "客机",
         "航班"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "alarm clock",
@@ -22,7 +22,7 @@
       "aliases": [
         "闹铃"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "ambulance",
@@ -30,31 +30,31 @@
       "aliases": [
         "急救车"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "angel",
       "zh": "天使",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "animal migration",
       "zh": "动物迁徙",
       "aliases": [],
-      "samples": 78
+      "samples": 12
     },
     {
       "name": "ant",
       "zh": "蚂蚁",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "anvil",
       "zh": "铁砧",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "apple",
@@ -62,25 +62,25 @@
       "aliases": [
         "红苹果"
       ],
-      "samples": 70
+      "samples": 12
     },
     {
       "name": "arm",
       "zh": "手臂",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "asparagus",
       "zh": "芦笋",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "axe",
       "zh": "斧头",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "backpack",
@@ -89,19 +89,19 @@
         "双肩包",
         "书包"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "banana",
       "zh": "香蕉",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "bandage",
       "zh": "绷带",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "barn",
@@ -109,13 +109,13 @@
       "aliases": [
         "粮仓"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "baseball",
       "zh": "棒球",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "baseball bat",
@@ -123,25 +123,25 @@
       "aliases": [
         "球棒"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "basket",
       "zh": "篮子",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "basketball",
       "zh": "篮球",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "bat",
       "zh": "蝙蝠",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "bathtub",
@@ -149,7 +149,7 @@
       "aliases": [
         "浴盆"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "beach",
@@ -157,7 +157,7 @@
       "aliases": [
         "沙滩"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "bear",
@@ -165,7 +165,7 @@
       "aliases": [
         "小熊"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "beard",
@@ -173,7 +173,7 @@
       "aliases": [
         "络腮胡"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "bed",
@@ -181,13 +181,13 @@
       "aliases": [
         "床铺"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "bee",
       "zh": "蜜蜂",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "belt",
@@ -195,7 +195,7 @@
       "aliases": [
         "皮带"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "bench",
@@ -204,7 +204,7 @@
         "板凳",
         "长凳"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "bicycle",
@@ -213,7 +213,7 @@
         "单车",
         "脚踏车"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "binoculars",
@@ -221,7 +221,7 @@
       "aliases": [
         "双筒望远镜"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "bird",
@@ -230,7 +230,7 @@
         "小鸟",
         "鸟儿"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "birthday cake",
@@ -238,19 +238,19 @@
       "aliases": [
         "生日糕"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "blackberry",
       "zh": "黑莓",
       "aliases": [],
-      "samples": 78
+      "samples": 12
     },
     {
       "name": "blueberry",
       "zh": "蓝莓",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "book",
@@ -258,55 +258,55 @@
       "aliases": [
         "书本"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "boomerang",
       "zh": "回旋镖",
       "aliases": [],
-      "samples": 78
+      "samples": 12
     },
     {
       "name": "bottlecap",
       "zh": "瓶盖",
       "aliases": [],
-      "samples": 75
+      "samples": 12
     },
     {
       "name": "bowtie",
       "zh": "领结",
       "aliases": [],
-      "samples": 77
+      "samples": 12
     },
     {
       "name": "bracelet",
       "zh": "手链",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "brain",
       "zh": "大脑",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "bread",
       "zh": "面包",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "bridge",
       "zh": "桥",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "broccoli",
       "zh": "西兰花",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "broom",
@@ -314,7 +314,7 @@
       "aliases": [
         "扫把"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "bucket",
@@ -322,13 +322,13 @@
       "aliases": [
         "水桶"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "bulldozer",
       "zh": "推土机",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "bus",
@@ -337,7 +337,7 @@
         "巴士",
         "公交"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "bush",
@@ -345,7 +345,7 @@
       "aliases": [
         "树丛"
       ],
-      "samples": 78
+      "samples": 12
     },
     {
       "name": "butterfly",
@@ -353,13 +353,13 @@
       "aliases": [
         "蝴蝶"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "cactus",
       "zh": "仙人掌",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "cake",
@@ -367,61 +367,61 @@
       "aliases": [
         "糕点"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "calculator",
       "zh": "计算器",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "calendar",
       "zh": "日历",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "camel",
       "zh": "骆驼",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "camera",
       "zh": "相机",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "camouflage",
       "zh": "迷彩",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "campfire",
       "zh": "篝火",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "candle",
       "zh": "蜡烛",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "cannon",
       "zh": "大炮",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "canoe",
       "zh": "独木舟",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "car",
@@ -431,13 +431,13 @@
         "轿车",
         "车子"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "carrot",
       "zh": "胡萝卜",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "castle",
@@ -445,7 +445,7 @@
       "aliases": [
         "城堡"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "cat",
@@ -455,19 +455,19 @@
         "猫咪",
         "喵喵"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "ceiling fan",
       "zh": "吊扇",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "cello",
       "zh": "大提琴",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "cell phone",
@@ -475,7 +475,7 @@
       "aliases": [
         "智能手机"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "chair",
@@ -483,13 +483,13 @@
       "aliases": [
         "凳子"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "chandelier",
       "zh": "吊灯",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "church",
@@ -497,25 +497,25 @@
       "aliases": [
         "礼拜堂"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "circle",
       "zh": "圆",
       "aliases": [],
-      "samples": 46
+      "samples": 12
     },
     {
       "name": "clarinet",
       "zh": "单簧管",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "clock",
       "zh": "时钟",
       "aliases": [],
-      "samples": 76
+      "samples": 12
     },
     {
       "name": "cloud",
@@ -524,7 +524,7 @@
         "云朵",
         "白云"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "coffee cup",
@@ -532,7 +532,7 @@
       "aliases": [
         "咖啡"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "compass",
@@ -540,7 +540,7 @@
       "aliases": [
         "罗盘"
       ],
-      "samples": 76
+      "samples": 12
     },
     {
       "name": "computer",
@@ -548,7 +548,7 @@
       "aliases": [
         "计算机"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "cookie",
@@ -556,13 +556,13 @@
       "aliases": [
         "曲奇"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "cooler",
       "zh": "冷藏箱",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "couch",
@@ -570,7 +570,7 @@
       "aliases": [
         "长沙发"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "cow",
@@ -578,7 +578,7 @@
       "aliases": [
         "母牛"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "crab",
@@ -586,13 +586,13 @@
       "aliases": [
         "蟹"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "crayon",
       "zh": "蜡笔",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "crocodile",
@@ -600,7 +600,7 @@
       "aliases": [
         "鳄"
       ],
-      "samples": 78
+      "samples": 12
     },
     {
       "name": "crown",
@@ -608,7 +608,7 @@
       "aliases": [
         "皇冠"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "cruise ship",
@@ -616,7 +616,7 @@
       "aliases": [
         "邮轮"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "cup",
@@ -626,25 +626,25 @@
         "水杯",
         "杯子"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "diamond",
       "zh": "钻石",
       "aliases": [],
-      "samples": 73
+      "samples": 12
     },
     {
       "name": "dishwasher",
       "zh": "洗碗机",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "diving board",
       "zh": "跳板",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "dog",
@@ -654,7 +654,7 @@
         "狗狗",
         "汪"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "dolphin",
@@ -662,7 +662,7 @@
       "aliases": [
         "海豚"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "donut",
@@ -670,7 +670,7 @@
       "aliases": [
         "多纳圈"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "door",
@@ -678,7 +678,7 @@
       "aliases": [
         "大门"
       ],
-      "samples": 69
+      "samples": 12
     },
     {
       "name": "dragon",
@@ -686,25 +686,25 @@
       "aliases": [
         "巨龙"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "dresser",
       "zh": "梳妆台",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "drill",
       "zh": "电钻",
       "aliases": [],
-      "samples": 78
+      "samples": 12
     },
     {
       "name": "drums",
       "zh": "架子鼓",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "duck",
@@ -713,13 +713,13 @@
         "小鸭",
         "鸭子"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "dumbbell",
       "zh": "哑铃",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "ear",
@@ -727,13 +727,13 @@
       "aliases": [
         "耳朵"
       ],
-      "samples": 64
+      "samples": 12
     },
     {
       "name": "elbow",
       "zh": "手肘",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "elephant",
@@ -741,7 +741,7 @@
       "aliases": [
         "大象"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "envelope",
@@ -749,13 +749,13 @@
       "aliases": [
         "信封"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "eraser",
       "zh": "橡皮",
       "aliases": [],
-      "samples": 76
+      "samples": 12
     },
     {
       "name": "eye",
@@ -763,7 +763,7 @@
       "aliases": [
         "眼睛"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "eyeglasses",
@@ -771,13 +771,13 @@
       "aliases": [
         "眼镜"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "face",
       "zh": "脸",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "fan",
@@ -785,13 +785,13 @@
       "aliases": [
         "电扇"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "feather",
       "zh": "羽毛",
       "aliases": [],
-      "samples": 78
+      "samples": 12
     },
     {
       "name": "fence",
@@ -799,13 +799,13 @@
       "aliases": [
         "篱笆"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "finger",
       "zh": "手指",
       "aliases": [],
-      "samples": 78
+      "samples": 12
     },
     {
       "name": "fire hydrant",
@@ -813,7 +813,7 @@
       "aliases": [
         "消防龙头"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "fireplace",
@@ -821,7 +821,7 @@
       "aliases": [
         "火炉"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "firetruck",
@@ -829,7 +829,7 @@
       "aliases": [
         "救火车"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "fish",
@@ -838,13 +838,13 @@
         "小鱼",
         "鱼儿"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "flamingo",
       "zh": "火烈鸟",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "flashlight",
@@ -852,7 +852,7 @@
       "aliases": [
         "电筒"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "flip flops",
@@ -860,13 +860,13 @@
       "aliases": [
         "拖鞋"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "floor lamp",
       "zh": "落地灯",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "flower",
@@ -876,7 +876,7 @@
         "小花",
         "鲜花"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "flying saucer",
@@ -885,7 +885,7 @@
         "UFO",
         "幽浮"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "foot",
@@ -893,7 +893,7 @@
       "aliases": [
         "脚丫"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "fork",
@@ -901,7 +901,7 @@
       "aliases": [
         "餐叉"
       ],
-      "samples": 76
+      "samples": 12
     },
     {
       "name": "frog",
@@ -909,7 +909,7 @@
       "aliases": [
         "蛙"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "frying pan",
@@ -917,7 +917,7 @@
       "aliases": [
         "煎锅"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "garden",
@@ -925,7 +925,7 @@
       "aliases": [
         "菜园"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "garden hose",
@@ -933,25 +933,25 @@
       "aliases": [
         "软管"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "giraffe",
       "zh": "长颈鹿",
       "aliases": [],
-      "samples": 76
+      "samples": 12
     },
     {
       "name": "goatee",
       "zh": "山羊胡",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "golf club",
       "zh": "高尔夫球杆",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "grapes",
@@ -959,7 +959,7 @@
       "aliases": [
         "葡萄串"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "grass",
@@ -967,7 +967,7 @@
       "aliases": [
         "草地"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "guitar",
@@ -975,7 +975,7 @@
       "aliases": [
         "六弦琴"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "hamburger",
@@ -983,7 +983,7 @@
       "aliases": [
         "汉堡包"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "hammer",
@@ -991,19 +991,19 @@
       "aliases": [
         "铁锤"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "hand",
       "zh": "手",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "harp",
       "zh": "竖琴",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "hat",
@@ -1011,7 +1011,7 @@
       "aliases": [
         "帽子"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "headphones",
@@ -1019,13 +1019,13 @@
       "aliases": [
         "耳麦"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "hedgehog",
       "zh": "刺猬",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "helicopter",
@@ -1033,7 +1033,7 @@
       "aliases": [
         "直升飞机"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "helmet",
@@ -1041,25 +1041,25 @@
       "aliases": [
         "安全帽"
       ],
-      "samples": 77
+      "samples": 12
     },
     {
       "name": "hexagon",
       "zh": "六边形",
       "aliases": [],
-      "samples": 70
+      "samples": 12
     },
     {
       "name": "hockey puck",
       "zh": "冰球",
       "aliases": [],
-      "samples": 78
+      "samples": 12
     },
     {
       "name": "hockey stick",
       "zh": "冰球杆",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "horse",
@@ -1067,13 +1067,13 @@
       "aliases": [
         "小马"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "hospital",
       "zh": "医院",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "hot air balloon",
@@ -1081,25 +1081,25 @@
       "aliases": [
         "热气球"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "hot dog",
       "zh": "热狗",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "hot tub",
       "zh": "浴桶",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "hourglass",
       "zh": "沙漏",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "house",
@@ -1110,7 +1110,7 @@
         "家",
         "屋子"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "house plant",
@@ -1119,7 +1119,7 @@
         "绿植",
         "盆栽植物"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "hurricane",
@@ -1127,7 +1127,7 @@
       "aliases": [
         "台风"
       ],
-      "samples": 78
+      "samples": 12
     },
     {
       "name": "ice cream",
@@ -1136,7 +1136,7 @@
         "雪糕",
         "冰淇淋"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "jacket",
@@ -1144,7 +1144,7 @@
       "aliases": [
         "外套"
       ],
-      "samples": 77
+      "samples": 12
     },
     {
       "name": "jail",
@@ -1152,13 +1152,13 @@
       "aliases": [
         "牢房"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "kangaroo",
       "zh": "袋鼠",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "key",
@@ -1166,19 +1166,19 @@
       "aliases": [
         "钥匙"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "keyboard",
       "zh": "键盘",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "knee",
       "zh": "膝盖",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "knife",
@@ -1186,19 +1186,19 @@
       "aliases": [
         "小刀"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "ladder",
       "zh": "梯子",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "lantern",
       "zh": "灯笼",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "laptop",
@@ -1206,19 +1206,19 @@
       "aliases": [
         "笔记本"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "leaf",
       "zh": "叶子",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "leg",
       "zh": "腿",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "light bulb",
@@ -1226,19 +1226,19 @@
       "aliases": [
         "电灯泡"
       ],
-      "samples": 78
+      "samples": 12
     },
     {
       "name": "lighter",
       "zh": "打火机",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "lighthouse",
       "zh": "灯塔",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "lightning",
@@ -1246,13 +1246,13 @@
       "aliases": [
         "雷电"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "line",
       "zh": "线",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "lion",
@@ -1260,25 +1260,25 @@
       "aliases": [
         "狮子"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "lipstick",
       "zh": "口红",
       "aliases": [],
-      "samples": 76
+      "samples": 12
     },
     {
       "name": "lobster",
       "zh": "龙虾",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "lollipop",
       "zh": "棒棒糖",
       "aliases": [],
-      "samples": 78
+      "samples": 12
     },
     {
       "name": "mailbox",
@@ -1286,13 +1286,13 @@
       "aliases": [
         "信箱"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "map",
       "zh": "地图",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "marker",
@@ -1300,13 +1300,13 @@
       "aliases": [
         "记号笔"
       ],
-      "samples": 78
+      "samples": 12
     },
     {
       "name": "matches",
       "zh": "火柴",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "megaphone",
@@ -1314,13 +1314,13 @@
       "aliases": [
         "喇叭筒"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "mermaid",
       "zh": "美人鱼",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "microphone",
@@ -1328,13 +1328,13 @@
       "aliases": [
         "话筒"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "microwave",
       "zh": "微波炉",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "monkey",
@@ -1342,7 +1342,7 @@
       "aliases": [
         "猴"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "moon",
@@ -1351,13 +1351,13 @@
         "弯月",
         "明月"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "mosquito",
       "zh": "蚊子",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "motorbike",
@@ -1365,7 +1365,7 @@
       "aliases": [
         "机车"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "mountain",
@@ -1375,7 +1375,7 @@
         "山峰",
         "高山"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "mouse",
@@ -1383,7 +1383,7 @@
       "aliases": [
         "小鼠"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "moustache",
@@ -1391,7 +1391,7 @@
       "aliases": [
         "小胡子"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "mouth",
@@ -1399,7 +1399,7 @@
       "aliases": [
         "嘴巴"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "mug",
@@ -1407,13 +1407,13 @@
       "aliases": [
         "马克杯"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "mushroom",
       "zh": "蘑菇",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "nail",
@@ -1421,13 +1421,13 @@
       "aliases": [
         "铁钉"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "necklace",
       "zh": "项链",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "nose",
@@ -1435,7 +1435,7 @@
       "aliases": [
         "鼻子"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "ocean",
@@ -1443,13 +1443,13 @@
       "aliases": [
         "大海"
       ],
-      "samples": 77
+      "samples": 12
     },
     {
       "name": "octagon",
       "zh": "八边形",
       "aliases": [],
-      "samples": 68
+      "samples": 12
     },
     {
       "name": "octopus",
@@ -1457,19 +1457,19 @@
       "aliases": [
         "八爪鱼"
       ],
-      "samples": 78
+      "samples": 12
     },
     {
       "name": "onion",
       "zh": "洋葱",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "oven",
       "zh": "烤箱",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "owl",
@@ -1477,7 +1477,7 @@
       "aliases": [
         "猫头鹰"
       ],
-      "samples": 77
+      "samples": 12
     },
     {
       "name": "paintbrush",
@@ -1485,19 +1485,19 @@
       "aliases": [
         "刷子"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "paint can",
       "zh": "油漆桶",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "palm tree",
       "zh": "棕榈树",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "panda",
@@ -1505,7 +1505,7 @@
       "aliases": [
         "大熊猫"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "pants",
@@ -1513,7 +1513,7 @@
       "aliases": [
         "长裤"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "paper clip",
@@ -1521,13 +1521,13 @@
       "aliases": [
         "曲别针"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "parachute",
       "zh": "降落伞",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "parrot",
@@ -1535,19 +1535,19 @@
       "aliases": [
         "鹦鹉"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "passport",
       "zh": "护照",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "peanut",
       "zh": "花生",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "pear",
@@ -1555,19 +1555,19 @@
       "aliases": [
         "梨子"
       ],
-      "samples": 67
+      "samples": 12
     },
     {
       "name": "peas",
       "zh": "豌豆",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "pencil",
       "zh": "铅笔",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "penguin",
@@ -1575,13 +1575,13 @@
       "aliases": [
         "企鹅"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "piano",
       "zh": "钢琴",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "pickup truck",
@@ -1589,7 +1589,7 @@
       "aliases": [
         "小货车"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "picture frame",
@@ -1597,7 +1597,7 @@
       "aliases": [
         "画框"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "pig",
@@ -1605,13 +1605,13 @@
       "aliases": [
         "小猪"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "pillow",
       "zh": "枕头",
       "aliases": [],
-      "samples": 78
+      "samples": 12
     },
     {
       "name": "pineapple",
@@ -1619,7 +1619,7 @@
       "aliases": [
         "凤梨"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "pizza",
@@ -1627,7 +1627,7 @@
       "aliases": [
         "比萨"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "pliers",
@@ -1635,7 +1635,7 @@
       "aliases": [
         "老虎钳"
       ],
-      "samples": 75
+      "samples": 12
     },
     {
       "name": "police car",
@@ -1643,13 +1643,13 @@
       "aliases": [
         "警车"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "pond",
       "zh": "池塘",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "pool",
@@ -1657,19 +1657,19 @@
       "aliases": [
         "泳池"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "popsicle",
       "zh": "冰棍",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "postcard",
       "zh": "明信片",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "potato",
@@ -1677,7 +1677,7 @@
       "aliases": [
         "马铃薯"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "power outlet",
@@ -1685,7 +1685,7 @@
       "aliases": [
         "电源插座"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "purse",
@@ -1693,7 +1693,7 @@
       "aliases": [
         "手提包"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "rabbit",
@@ -1702,13 +1702,13 @@
         "小兔",
         "白兔"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "raccoon",
       "zh": "浣熊",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "radio",
@@ -1716,7 +1716,7 @@
       "aliases": [
         "收音机"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "rain",
@@ -1725,7 +1725,7 @@
         "下雨",
         "雨天"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "rainbow",
@@ -1733,13 +1733,13 @@
       "aliases": [
         "彩虹"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "rake",
       "zh": "耙子",
       "aliases": [],
-      "samples": 78
+      "samples": 12
     },
     {
       "name": "remote control",
@@ -1747,7 +1747,7 @@
       "aliases": [
         "遥控"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "rhinoceros",
@@ -1755,13 +1755,13 @@
       "aliases": [
         "犀牛"
       ],
-      "samples": 78
+      "samples": 12
     },
     {
       "name": "rifle",
       "zh": "步枪",
       "aliases": [],
-      "samples": 76
+      "samples": 12
     },
     {
       "name": "river",
@@ -1770,19 +1770,19 @@
         "小河",
         "河流"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "roller coaster",
       "zh": "过山车",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "rollerskates",
       "zh": "旱冰鞋",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "sailboat",
@@ -1791,25 +1791,25 @@
         "小船",
         "帆船"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "sandwich",
       "zh": "三明治",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "saw",
       "zh": "锯子",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "saxophone",
       "zh": "萨克斯",
       "aliases": [],
-      "samples": 76
+      "samples": 12
     },
     {
       "name": "school bus",
@@ -1817,25 +1817,25 @@
       "aliases": [
         "校车"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "scissors",
       "zh": "剪刀",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "scorpion",
       "zh": "蝎子",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "screwdriver",
       "zh": "螺丝刀",
       "aliases": [],
-      "samples": 78
+      "samples": 12
     },
     {
       "name": "sea turtle",
@@ -1843,7 +1843,7 @@
       "aliases": [
         "乌龟"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "see saw",
@@ -1851,7 +1851,7 @@
       "aliases": [
         "跷跷板"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "shark",
@@ -1859,7 +1859,7 @@
       "aliases": [
         "鲨鱼"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "sheep",
@@ -1868,7 +1868,7 @@
         "羊",
         "绵羊"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "shoe",
@@ -1876,13 +1876,13 @@
       "aliases": [
         "鞋子"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "shorts",
       "zh": "短裤",
       "aliases": [],
-      "samples": 78
+      "samples": 12
     },
     {
       "name": "shovel",
@@ -1890,7 +1890,7 @@
       "aliases": [
         "铁锹"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "sink",
@@ -1898,13 +1898,13 @@
       "aliases": [
         "洗手池"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "skateboard",
       "zh": "滑板",
       "aliases": [],
-      "samples": 78
+      "samples": 12
     },
     {
       "name": "skull",
@@ -1912,7 +1912,7 @@
       "aliases": [
         "头骨"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "skyscraper",
@@ -1920,13 +1920,13 @@
       "aliases": [
         "高楼"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "sleeping bag",
       "zh": "睡袋",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "smiley face",
@@ -1934,13 +1934,13 @@
       "aliases": [
         "微笑"
       ],
-      "samples": 78
+      "samples": 12
     },
     {
       "name": "snail",
       "zh": "蜗牛",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "snake",
@@ -1948,7 +1948,7 @@
       "aliases": [
         "小蛇"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "snorkel",
@@ -1956,19 +1956,19 @@
       "aliases": [
         "呼吸管"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "snowflake",
       "zh": "雪花",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "snowman",
       "zh": "雪人",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "soccer ball",
@@ -1976,7 +1976,7 @@
       "aliases": [
         "足球"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "sock",
@@ -1984,19 +1984,19 @@
       "aliases": [
         "袜子"
       ],
-      "samples": 78
+      "samples": 12
     },
     {
       "name": "speedboat",
       "zh": "快艇",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "spider",
       "zh": "蜘蛛",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "spoon",
@@ -2004,7 +2004,7 @@
       "aliases": [
         "汤匙"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "spreadsheet",
@@ -2012,7 +2012,7 @@
       "aliases": [
         "电子表格"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "square",
@@ -2020,7 +2020,7 @@
       "aliases": [
         "方块"
       ],
-      "samples": 53
+      "samples": 12
     },
     {
       "name": "squiggle",
@@ -2028,13 +2028,13 @@
       "aliases": [
         "曲线"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "squirrel",
       "zh": "松鼠",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "stairs",
@@ -2042,7 +2042,7 @@
       "aliases": [
         "台阶"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "star",
@@ -2052,13 +2052,13 @@
         "五角星",
         "星星"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "steak",
       "zh": "牛排",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "stereo",
@@ -2066,19 +2066,19 @@
       "aliases": [
         "立体声音响"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "stethoscope",
       "zh": "听诊器",
       "aliases": [],
-      "samples": 77
+      "samples": 12
     },
     {
       "name": "stitches",
       "zh": "缝线",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "stop sign",
@@ -2086,7 +2086,7 @@
       "aliases": [
         "停止标志"
       ],
-      "samples": 77
+      "samples": 12
     },
     {
       "name": "stove",
@@ -2094,19 +2094,19 @@
       "aliases": [
         "灶台"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "strawberry",
       "zh": "草莓",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "streetlight",
       "zh": "路灯",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "string bean",
@@ -2114,19 +2114,19 @@
       "aliases": [
         "豆角"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "submarine",
       "zh": "潜艇",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "suitcase",
       "zh": "行李箱",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "sun",
@@ -2134,19 +2134,19 @@
       "aliases": [
         "阳光"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "swan",
       "zh": "天鹅",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "sweater",
       "zh": "毛衣",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "swing set",
@@ -2154,7 +2154,7 @@
       "aliases": [
         "秋千"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "sword",
@@ -2162,7 +2162,7 @@
       "aliases": [
         "宝剑"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "syringe",
@@ -2170,7 +2170,7 @@
       "aliases": [
         "针筒"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "table",
@@ -2178,13 +2178,13 @@
       "aliases": [
         "餐桌"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "teapot",
       "zh": "茶壶",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "teddy-bear",
@@ -2192,7 +2192,7 @@
       "aliases": [
         "玩具熊"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "telephone",
@@ -2200,7 +2200,7 @@
       "aliases": [
         "座机"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "television",
@@ -2208,7 +2208,7 @@
       "aliases": [
         "电视机"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "tennis racquet",
@@ -2216,13 +2216,13 @@
       "aliases": [
         "网球拍"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "tent",
       "zh": "帐篷",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "The Eiffel Tower",
@@ -2230,7 +2230,7 @@
       "aliases": [
         "铁塔"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "The Great Wall of China",
@@ -2238,13 +2238,13 @@
       "aliases": [
         "万里长城"
       ],
-      "samples": 78
+      "samples": 12
     },
     {
       "name": "The Mona Lisa",
       "zh": "蒙娜丽莎",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "tiger",
@@ -2252,19 +2252,19 @@
       "aliases": [
         "虎"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "toaster",
       "zh": "烤面包机",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "toe",
       "zh": "脚趾",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "toilet",
@@ -2272,7 +2272,7 @@
       "aliases": [
         "厕所"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "tooth",
@@ -2280,31 +2280,31 @@
       "aliases": [
         "牙"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "toothbrush",
       "zh": "牙刷",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "toothpaste",
       "zh": "牙膏",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "tornado",
       "zh": "龙卷风",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "tractor",
       "zh": "拖拉机",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "traffic light",
@@ -2312,7 +2312,7 @@
       "aliases": [
         "交通灯"
       ],
-      "samples": 78
+      "samples": 12
     },
     {
       "name": "train",
@@ -2320,7 +2320,7 @@
       "aliases": [
         "列车"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "tree",
@@ -2330,19 +2330,19 @@
         "树木",
         "小树"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "triangle",
       "zh": "三角形",
       "aliases": [],
-      "samples": 57
+      "samples": 12
     },
     {
       "name": "trombone",
       "zh": "长号",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "truck",
@@ -2350,13 +2350,13 @@
       "aliases": [
         "货车"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "trumpet",
       "zh": "小号",
       "aliases": [],
-      "samples": 76
+      "samples": 12
     },
     {
       "name": "t-shirt",
@@ -2364,7 +2364,7 @@
       "aliases": [
         "体恤"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "umbrella",
@@ -2373,7 +2373,7 @@
         "小伞",
         "遮阳伞"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "underwear",
@@ -2381,7 +2381,7 @@
       "aliases": [
         "内衣"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "van",
@@ -2389,19 +2389,19 @@
       "aliases": [
         "厢式货车"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "vase",
       "zh": "花瓶",
       "aliases": [],
-      "samples": 78
+      "samples": 12
     },
     {
       "name": "violin",
       "zh": "小提琴",
       "aliases": [],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "washing machine",
@@ -2409,7 +2409,7 @@
       "aliases": [
         "洗衣机"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "watermelon",
@@ -2417,7 +2417,7 @@
       "aliases": [
         "西瓜"
       ],
-      "samples": 79
+      "samples": 12
     },
     {
       "name": "waterslide",
@@ -2425,7 +2425,7 @@
       "aliases": [
         "水滑梯"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "whale",
@@ -2433,7 +2433,7 @@
       "aliases": [
         "鲸"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "wheel",
@@ -2441,7 +2441,7 @@
       "aliases": [
         "车轮"
       ],
-      "samples": 77
+      "samples": 12
     },
     {
       "name": "windmill",
@@ -2449,7 +2449,7 @@
       "aliases": [
         "风车房"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "wine bottle",
@@ -2457,7 +2457,7 @@
       "aliases": [
         "红酒瓶"
       ],
-      "samples": 78
+      "samples": 12
     },
     {
       "name": "wine glass",
@@ -2465,7 +2465,7 @@
       "aliases": [
         "酒杯"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "wristwatch",
@@ -2473,13 +2473,13 @@
       "aliases": [
         "腕表"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "yoga",
       "zh": "瑜伽",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "zebra",
@@ -2487,13 +2487,13 @@
       "aliases": [
         "斑马"
       ],
-      "samples": 80
+      "samples": 12
     },
     {
       "name": "zigzag",
       "zh": "折线",
       "aliases": [],
-      "samples": 80
+      "samples": 12
     }
   ]
 }

@@ -9,8 +9,9 @@
 quickdraw_lab 的精选统计（`stats.json`）是 **27,486 张**，其中 8 个类别的合格样本
 不足 80；App 库却统一成每类 80，共 **27,600 张**，多出的正好是这 8 类的 114 张。
 本次先按原始精选数量删除这 114 张，再人工复核剔除 42 张（13 张长直杂线/双物体 +
-29 张不完整/碎片）；随后 JEV 全量复核又删除 198 张，最终为
-**27,246 张 / 1,223,291 点 / 5.22MB**。
+29 张不完整/碎片）；随后 JEV 全量复核又删除 198 张；最后按严格三问
+（depicts/contour/showable）对每类 top24 取 top12，最终为
+**4,140 张 / 176,982 点 / 0.76MB**。
 
 ## 现状与抽样口径
 
@@ -143,14 +144,33 @@ animal migration、rainbow、stairs、snake、string bean 等；它们本来就�
 - 2 张原 FEATURED #0（lobster、stop sign）被删除，新 #0 为原第二张；
 - 2 张保留 + 2 张待定仍留在库内。
 
+## 2026-12 严格三问 top12（最终）
+
+在每类前 24 张（8,280 张）上跑严格三问：
+
+- `depicts`：是否清晰画的是该物体，而不是乱线/别的东西；
+- `contour`：closed / minor_gap / major_missing / scribble；
+- `showable`：是否干净完整到可以作为成品涂鸦展示。
+
+综合分 `0.5×depicts + 0.3×contour + 0.2×showable`，每类取 top12：
+
+- 8,280/8,280 完成，0 失败；
+- 选出 **4,140 张 / 176,982 点 / 764,445 B**；
+- 均分 0.638，最低 0.145；
+- top12 中仍有 `depicts<0.5` 581 张、`scribble` 33 张、`major_missing` 22 张；
+- 205/345 类的 top12 全部过硬门槛（depicts≥0.5 且非 scribble/major_missing）；
+- 7 类（ocean、snowflake、keyboard、blueberry、camouflage、police car、pool）
+  top12 均未过硬门槛，但 ocean/snowflake 等属于正常极简/抽象，保留以免类别为空；
+- 原 FEATURED #0 仍在 top12 的 168 类会置顶，其余类别的 #0 为评分最高样本。
+
 ## 验证
 
-- DQD1 全量回读：345 类 / 27,246 张 / 1,223,291 点，目录长度、样本数、坐标范围
+- DQD1 全量回读：345 类 / 4,140 张 / 176,982 点，目录长度、样本数、坐标范围
   全部闭合，0 错误；
 - `index.json` 的 `samples` 与二进制逐类一致；
 - 保留样本与过滤前**逐字节一致**，只删不重编码内容；
 - 8 个短类别的第 0 张 FEATURED 均保留；
-- 聚焦测试：`flutter test test/doodle_library_test.dart`（断言 345/27246/1223291、
+- 聚焦测试：`flutter test test/doodle_library_test.dart`（断言 345/4140/176982、
   8 类计数及 rifle/trumpet/leg/finger 的人工剔除结果）。
 
 ## 残余风险

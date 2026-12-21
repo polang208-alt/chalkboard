@@ -45,6 +45,8 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 outputs/
+output/
+scripts/
 test/data/
 
 # 本地工具产物（不进版本库）

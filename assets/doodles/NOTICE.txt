@@ -6,7 +6,7 @@ License: Creative Commons Attribution 4.0 (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Modifications in this app:
-- sampled at most 80 examples per category (27,246 total) from the raw
+- sampled at most 12 examples per category (4,140 total) from the raw
   simplified drawings, filtered by stroke/point count and aspect ratio,
   deduplicated and ranked by a legibility heuristic;
 - 2026-12: removed 114 samples that had been backfilled to reach 80 per
@@ -17,8 +17,12 @@ Modifications in this app:
   originally-short categories: apple 70, circle 46, door 69, ear 64,
   lipstick 76, pear 67, square 53, triangle 57;
 - 2026-12: after a full-library JEV review, removed 198 additional samples
-  (198 of 202 delete candidates; 2 kept, 2 left pending). Final total:
-  27,246 samples / 1,223,291 points;
+  (198 of 202 delete candidates; 2 kept, 2 left pending), leaving 27,246
+  samples / 1,223,291 points;
+- 2026-12: strict 3-question JEV review of each category's top 24, then kept
+  the best 12 by depicts/contour/showable. Final: 4,140 samples / 176,982
+  points. Seven abstract categories (ocean, snowflake, etc.) score low on
+  "depicts" but are retained as valid minimal drawings;
 - coordinates normalized to a 1024-unit grid with 48px padding and packed
   into the compact DQD1 binary format (scripts in the separate quickdraw_lab
   experiment, not bundled);
