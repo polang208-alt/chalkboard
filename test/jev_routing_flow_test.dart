@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:ui' show Rect;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_test/flutter_test.dart';

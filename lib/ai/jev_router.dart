@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:http/http.dart' as http;
 
 import 'agent_roles.dart';
@@ -185,15 +187,61 @@ JevRoute? parseJevAnswers(
   );
 }
 
+/// 一次请求的结果明细（[JevRouter.probe] 给「测试连接」用；[JevRouter.route] 只看 [route]）。
+class JevReply {
+  const JevReply({this.route, this.status, this.error, this.body});
+
+  /// 解析出的结论；null = 没拿到可用结论。
+  final JevRoute? route;
+
+  /// HTTP 状态码；没拿到响应时为 null。
+  final int? status;
+
+  /// 超时 / 网络 / 解析异常；正常时为 null。
+  final Object? error;
+
+  /// 响应正文（已截断）；展示前会抹掉 Token。只在没有结论时用于说明端点的错误。
+  final String? body;
+
+  bool get ok => route != null;
+}
+
+String _clip(String s) {
+  final flat = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+  return flat.length > 160 ? '${flat.substring(0, 160)}…' : flat;
+}
+
+/// 一句话说明这次为什么没拿到结论（给日志和「测试连接」用）。
+String describeJevFailure(JevReply reply, {String token = ''}) {
+  String safe(String s) => token.isEmpty ? s : s.replaceAll(token, '***');
+  final e = reply.error;
+  if (e != null) {
+    return e is TimeoutException
+        ? '超时'
+        : '网络或解析失败（${e.runtimeType}：${safe(_clip('$e'))}）';
+  }
+  if (reply.status != null && reply.status != 200) {
+    return 'HTTP ${reply.status}：${safe(reply.body ?? '')}';
+  }
+  return '返回格式不对：${safe(reply.body ?? '')}';
+}
+
+/// 一句话说明路由结论。
+String summarizeJevRoute(JevRoute r) =>
+    '类型=${r.mode?.name ?? '拿不准'}(${r.modeConfidence.toStringAsFixed(2)}) '
+    '角色=${r.role?.name ?? '拿不准'}(${r.roleConfidence.toStringAsFixed(2)}) '
+    '需要板面=${r.needsBoard}';
+
 /// JEV 路由客户端：一次请求问三件事（类型 / 角色 / 是否需要读板）。
 ///
 /// 失败、超时、格式不对一律返回 null，由调用方回本地规则；不重试。
-/// 同一句话在进程内缓存，不重复请求；端点连续失败后冷却 [cooldown]，冷却期内
+/// 同一句话在进程内缓存，不重复请求；端点失败后冷却 [cooldown]，冷却期内
 /// 直接返回 null，不再让每次输入都白等一次超时。
+/// 调试模式下每次判断都打一行 `[jev]` 日志（不含用户文本、不含 Token）。
 class JevRouter {
   JevRouter(
     this.config, {
-    this.timeout = const Duration(milliseconds: 1500),
+    this.timeout = const Duration(milliseconds: 2500),
     http.Client Function()? clientFactory,
   }) : _clientFactory = clientFactory ?? http.Client.new;
 
@@ -218,17 +266,61 @@ class JevRouter {
   String get _configKey =>
       '${config.endpoint}\n${config.model}\n${config.token.hashCode}';
 
+  static void _log(String message) {
+    if (kDebugMode) debugPrint('[jev] $message');
+  }
+
+  /// 路由：没配 / 冷却 / 失败 / 超时 → null（调用方回本地规则）。
   Future<JevRoute?> route(String text) async {
     final t = text.trim();
-    if (!config.isUsable || t.isEmpty) return null;
+    if (!config.isUsable || t.isEmpty) {
+      _log(config.isUsable ? '空文本，跳过' : '未配置（缺端点或 Token），跳过');
+      return null;
+    }
     final configKey = _configKey;
     final key = '$configKey\n$t';
     final cached = _cache[key];
-    if (cached != null) return cached;
+    if (cached != null) {
+      _log('命中缓存');
+      return cached;
+    }
     final downUntil = _downUntil[configKey];
-    if (downUntil != null && DateTime.now().isBefore(downUntil)) return null;
+    if (downUntil != null && DateTime.now().isBefore(downUntil)) {
+      _log('端点冷却中（上次失败），跳过');
+      return null;
+    }
+    final sw = Stopwatch()..start();
+    final reply = await _send(t, timeout);
+    final ms = sw.elapsedMilliseconds;
+    final route = reply.route;
+    if (route == null) {
+      _log('${describeJevFailure(reply, token: config.token)}，$ms ms；'
+          '冷却 ${cooldown.inSeconds}s');
+      _downUntil[configKey] = DateTime.now().add(cooldown);
+      return null;
+    }
+    _log('${summarizeJevRoute(route)}，$ms ms');
+    _cache[key] = route;
+    while (_cache.length > maxCache) {
+      _cache.remove(_cache.keys.first);
+    }
+    return route;
+  }
+
+  /// 测试连接：真发一次请求（不走缓存、不受冷却影响），把结果明细交回去。
+  Future<JevReply> probe(
+    String text, {
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
+    final sw = Stopwatch()..start();
+    final reply = await _send(text.trim(), timeout);
+    final ms = sw.elapsedMilliseconds;
+    _log('测试连接：${reply.ok ? summarizeJevRoute(reply.route!) : describeJevFailure(reply, token: config.token)}，$ms ms');
+    return reply;
+  }
+
+  Future<JevReply> _send(String text, Duration timeout) async {
     final client = _clientFactory();
-    JevRoute? route;
     try {
       final res = await client
           .post(
@@ -237,30 +329,29 @@ class JevRouter {
               'Content-Type': 'application/json',
               'Authorization': 'Bearer ${config.token}',
             },
-            body: jsonEncode(buildJevBody(config, t)),
+            body: jsonEncode(buildJevBody(config, text)),
           )
           .timeout(timeout);
-      if (res.statusCode == 200) {
-        final data = jsonDecode(utf8.decode(res.bodyBytes));
-        if (data is Map<String, dynamic>) route = parseJevAnswers(data);
+      final bytes = res.bodyBytes;
+      final body = _clip(utf8.decode(bytes, allowMalformed: true));
+      final status = res.statusCode;
+      if (status != 200) return JevReply(status: status, body: body);
+      final data = jsonDecode(utf8.decode(bytes));
+      if (data is! Map<String, dynamic>) {
+        return JevReply(status: status, body: body);
       }
-    } catch (_) {
-      // 超时 / 网络 / 格式：回本地规则。错误里可能带凭据，不上抛、不记日志。
-      route = null;
+      final route = parseJevAnswers(data);
+      if (route == null) return JevReply(status: status, body: body);
+      return JevReply(route: route, status: status);
+    } catch (e) {
+      // 错误里可能夹带凭据：明细只在展示前抹掉 Token。
+      return JevReply(error: e);
+    } finally {
+      try {
+        client.close();
+      } catch (_) {
+        // 关不掉也不影响结论
+      }
     }
-    try {
-      client.close();
-    } catch (_) {
-      // 关不掉也不影响结论
-    }
-    if (route == null) {
-      _downUntil[configKey] = DateTime.now().add(cooldown);
-      return null;
-    }
-    _cache[key] = route;
-    while (_cache.length > maxCache) {
-      _cache.remove(_cache.keys.first);
-    }
-    return route;
   }
 }

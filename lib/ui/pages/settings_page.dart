@@ -59,6 +59,8 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _jevObscure = true;
   bool _testing = false;
   String? _testResult;
+  bool _jevTesting = false;
+  String? _jevTestResult;
   Timer? _saveTimer;
 
   @override
@@ -119,6 +121,37 @@ class _SettingsPageState extends State<SettingsPage> {
     _saveTimer?.cancel();
     if (_testResult != null) setState(() => _testResult = null);
     _saveTimer = Timer(const Duration(milliseconds: 500), _flushSave);
+  }
+
+  /// 路由端点那一节改了：旧测试结果作废，照常防抖保存。
+  void _scheduleJevSave() {
+    if (_jevTestResult != null) setState(() => _jevTestResult = null);
+    _scheduleSave();
+  }
+
+  /// 路由端点「测试连接」：真发一次请求，把结果（成功 / HTTP 错误 / 超时 / 网络错误）写在页脚。
+  Future<void> _testJev() async {
+    if (!mounted) return;
+    final cfg = _jevDraft();
+    if (!cfg.isUsable) {
+      setState(() => _jevTestResult = '❌ 请先填写 Token（端点 / 模型留空则用默认值）');
+      return;
+    }
+    setState(() {
+      _jevTesting = true;
+      _jevTestResult = '测试中…';
+    });
+    final sw = Stopwatch()..start();
+    try {
+      final reply = await JevRouter(cfg).probe('画一只猫');
+      if (!mounted) return;
+      final ms = sw.elapsedMilliseconds;
+      setState(() => _jevTestResult = reply.ok
+          ? '✅ 连接成功（$ms ms）：${summarizeJevRoute(reply.route!)}'
+          : '❌ ${describeJevFailure(reply, token: cfg.token)}');
+    } finally {
+      if (mounted) setState(() => _jevTesting = false);
+    }
   }
 
   /// 落盘当前草稿（不改 UI）。
@@ -413,7 +446,7 @@ class _SettingsPageState extends State<SettingsPage> {
               CupertinoTextFormFieldRow(
                 prefix: Text('端点', style: _titleStyle),
                 controller: _jevEndpoint,
-                onChanged: (_) => _scheduleSave(),
+                onChanged: (_) => _scheduleJevSave(),
                 placeholder: JevConfig.defaultEndpoint,
                 style: _inputStyle,
                 placeholderStyle: _placeholderStyle,
@@ -423,7 +456,7 @@ class _SettingsPageState extends State<SettingsPage> {
               CupertinoTextFormFieldRow(
                 prefix: Text('Token', style: _titleStyle),
                 controller: _jevToken,
-                onChanged: (_) => _scheduleSave(),
+                onChanged: (_) => _scheduleJevSave(),
                 placeholder: '留空 = 不启用',
                 obscureText: _jevObscure,
                 style: _inputStyle,
@@ -441,19 +474,39 @@ class _SettingsPageState extends State<SettingsPage> {
               CupertinoTextFormFieldRow(
                 prefix: Text('模型', style: _titleStyle),
                 controller: _jevModel,
-                onChanged: (_) => _scheduleSave(),
+                onChanged: (_) => _scheduleJevSave(),
                 placeholder: JevConfig.defaultModel,
                 style: _inputStyle,
                 placeholderStyle: _placeholderStyle,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                child: Row(
+                  children: [
+                    CupertinoButton.tinted(
+                      key: const Key('jev-test'),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 24, vertical: 10),
+                      minimumSize: const Size(0, 40),
+                      borderRadius: BorderRadius.circular(11),
+                      onPressed: _jevTesting ? null : _testJev,
+                      child: Text(_jevTesting ? '测试中…' : '测试连接',
+                          style: const TextStyle(fontSize: 13.5)),
+                    ),
+                  ],
+                ),
+              ),
             ],
             footer: Text(
-              _jevDraft().isUsable
-                  ? '已启用：输入时预判任务类型与发送范围，提交时决定 agent 角色；'
-                      '失败或拿不准自动回本地规则。Token 只存本机。'
-                  : '未启用：意图识别与角色路由全部走本地规则，不发任何请求。',
+              [
+                _jevDraft().isUsable
+                    ? '已启用：输入时预判任务类型与发送范围，提交时决定 agent 角色；'
+                        '失败或拿不准自动回本地规则。Token 只存本机。'
+                    : '未启用：意图识别与角色路由全部走本地规则，不发任何请求。',
+                if (_jevTestResult != null) _jevTestResult!,
+              ].join('\n'),
               style: _footerStyle,
             ),
           ),

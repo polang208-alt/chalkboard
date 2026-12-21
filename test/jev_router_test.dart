@@ -272,4 +272,68 @@ void main() {
       expect(client.sent, hasLength(JevRouter.maxCache + 2));
     });
   });
+
+  group('probe（测试连接）', () {
+    test('成功：给出结论与状态码', () async {
+      final client = _FakeClient((_) async => _json(jsonEncode(_answers())));
+      final reply = await JevRouter(_cfg, clientFactory: () => client)
+          .probe('画一只猫');
+      expect(reply.ok, isTrue);
+      expect(reply.status, 200);
+      expect(reply.error, isNull);
+      expect(reply.route?.role, AgentRole.writer);
+    });
+
+    test('不走缓存、不受冷却影响：每次都真发请求', () async {
+      var calls = 0;
+      final client = _FakeClient((_) async {
+        calls++;
+        return calls == 1
+            ? _json('nope', status: 500)
+            : _json(jsonEncode(_answers()));
+      });
+      final router = JevRouter(_cfg, clientFactory: () => client);
+      expect(await router.route('a'), isNull); // 失败 → 进入冷却
+      expect(await router.route('b'), isNull);
+      expect(calls, 1);
+
+      final reply = await router.probe('a');
+      expect(calls, 2);
+      expect(reply.ok, isTrue);
+      await router.probe('a');
+      expect(calls, 3, reason: '同一句话也重新问');
+    });
+
+    test('HTTP 错误：带状态码与端点的说明', () async {
+      final client = _FakeClient((_) async => _json(
+          '{"detail":{"error_type":"authentication_error","message":"Must supply an API key!"}}',
+          status: 403));
+      final reply = await JevRouter(_cfg, clientFactory: () => client)
+          .probe('画一只猫');
+      expect(reply.ok, isFalse);
+      expect(reply.status, 403);
+      expect(describeJevFailure(reply), contains('HTTP 403'));
+      expect(describeJevFailure(reply), contains('Must supply an API key'));
+    });
+
+    test('展示前抹掉 Token', () async {
+      final client = _FakeClient(
+          (_) async => _json('bad key t for model', status: 401));
+      final reply =
+          await JevRouter(_cfg, clientFactory: () => client).probe('画一只猫');
+      final text = describeJevFailure(reply, token: 't');
+      expect(text, isNot(contains('bad key t')));
+      expect(text, contains('***'));
+    });
+
+    test('超时：说明就是「超时」', () async {
+      final client =
+          _FakeClient((_) => Completer<http.StreamedResponse>().future);
+      final reply = await JevRouter(_cfg, clientFactory: () => client)
+          .probe('画一只猫', timeout: const Duration(milliseconds: 50));
+      expect(reply.ok, isFalse);
+      expect(reply.status, isNull);
+      expect(describeJevFailure(reply), '超时');
+    });
+  });
 }

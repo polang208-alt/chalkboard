@@ -234,6 +234,13 @@ void main() {
     await _scrollTo(tester, find.textContaining('未启用'));
     expect(JevConfig.load()?.isUsable, isNot(true));
 
+    // 没填 Token 就点「测试连接」：直接说明原因，不发任何请求。
+    final testButton = find.byKey(const Key('jev-test'));
+    await _scrollTo(tester, testButton);
+    await tester.tap(testButton);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('请先填写 Token'), findsOneWidget);
+
     final token = find.widgetWithText(CupertinoTextFormFieldRow, 'Token');
     await _scrollTo(tester, token);
     await tester.enterText(token, 'test-token');
