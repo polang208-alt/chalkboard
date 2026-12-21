@@ -79,6 +79,10 @@ void main() {
     ToolAgentConfig config = const ToolAgentConfig(),
     DateTime Function()? now,
     Future<ToolExecution> Function(IntentAction)? exec,
+    Future<String?> Function(List<ToolAgentStep>)? verify,
+    int maxVerifies = 0,
+    Future<String?> Function(List<ToolAgentStep>)? policy,
+    int maxPolicies = 0,
   }) =>
       runToolAgent(
         messages: [
@@ -89,6 +93,10 @@ void main() {
         parse: parse,
         boardSnapshot: snapshot,
         isCancelled: isCancelled ?? () => false,
+        verify: verify,
+        maxVerifies: maxVerifies,
+        policy: policy,
+        maxPolicies: maxPolicies,
         config: config,
         now: now ?? DateTime.now,
       );
@@ -201,5 +209,80 @@ void main() {
     final r = await run(t);
     expect(r.stopReason, 'error');
     expect(r.error, isA<StateError>());
+  });
+
+  test('校验者：有进展后核对一次；不达标就追加问题，模型可以继续修正', () async {
+    final t = _Scripted([
+      _turn([_call('a', 'write', '{"text":"猫"}')]),
+      _turn([_call('b', 'write', '{"text":"猫2"}')]),
+      _turn([], content: '改好了'),
+    ]);
+    final verified = <int>[];
+    final r = await run(
+      t,
+      verify: (steps) async {
+        verified.add(steps.length);
+        return '猫太小';
+      },
+      maxVerifies: 1,
+    );
+
+    expect(r.stopReason, 'done');
+    expect(r.steps, hasLength(2));
+    expect(executed, hasLength(2));
+    expect(verified, [1], reason: '一轮最多核对一次');
+    final followUp = t.sent[1].last;
+    expect(followUp['role'], 'user');
+    expect(followUp['content'], contains('校验未通过：猫太小'));
+  });
+
+  test('校验通过：不追加任何消息', () async {
+    final t = _Scripted([
+      _turn([_call('a', 'write', '{"text":"猫"}')]),
+      _turn([], content: '画好了'),
+    ]);
+    var calls = 0;
+    final r = await run(t, verify: (_) async {
+      calls++;
+      return null;
+    }, maxVerifies: 1);
+
+    expect(r.stopReason, 'done');
+    expect(calls, 1);
+    expect(t.sent[1].map((m) => m['role']), ['user', 'assistant', 'tool']);
+  });
+
+  test('策略：模型要收工却一笔没落 → 追加一次要求', () async {
+    final t = _Scripted([
+      _turn([], content: '我觉得不用改'),
+      _turn([_call('a', 'write', '{"text":"猫"}')]),
+      _turn([], content: '补好了'),
+    ]);
+    var policies = 0;
+    final r = await run(t, policy: (_) async {
+      policies++;
+      return '板面还有空白，请补足';
+    }, maxPolicies: 1);
+
+    expect(r.stopReason, 'done');
+    expect(policies, 1);
+    expect(r.strokes, 3);
+    expect(t.sent[1].last['role'], 'user');
+    expect(t.sent[1].last['content'], contains('板面还有空白'));
+  });
+
+  test('策略：已经落过笔就不再追加', () async {
+    final t = _Scripted([
+      _turn([_call('a', 'write', '{"text":"猫"}')]),
+      _turn([], content: '画好了'),
+    ]);
+    var policies = 0;
+    final r = await run(t, policy: (_) async {
+      policies++;
+      return '请补足';
+    }, maxPolicies: 1);
+
+    expect(r.stopReason, 'done');
+    expect(policies, 0);
   });
 }

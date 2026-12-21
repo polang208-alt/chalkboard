@@ -7,7 +7,14 @@ import '../../ai/intent_plan.dart' show IntentGoal, IntentOutputError;
 import '../../ai/intent_transport.dart' show IntentNeedsModel, IntentRejected;
 
 /// AI 运行中对外暴露的阶段（A 工作态）。
-enum AiWorkPhase { preparing, continuing, retrying, writing, stopping }
+enum AiWorkPhase {
+  preparing,
+  continuing,
+  retrying,
+  verifying,
+  writing,
+  stopping
+}
 
 enum AiNoticeLayer { working, result, error }
 
@@ -116,15 +123,17 @@ String workingTitle(AiWorkPhase phase) => switch (phase) {
       AiWorkPhase.preparing => 'AI 正在看画布…',
       AiWorkPhase.continuing => 'AI 正在继续处理…',
       AiWorkPhase.retrying => 'AI 正在重试…',
+      AiWorkPhase.verifying => 'AI 正在核对结果…',
       AiWorkPhase.writing => 'AI 正在落笔…',
       AiWorkPhase.stopping => '正在停止…',
     };
 
-/// A 工作态右侧动作：规划/重试时取消，落笔时停止。
+/// A 工作态右侧动作：规划/重试/核对时取消，落笔时停止。
 String? workingActionLabel(AiWorkPhase phase) => switch (phase) {
       AiWorkPhase.preparing ||
       AiWorkPhase.continuing ||
-      AiWorkPhase.retrying =>
+      AiWorkPhase.retrying ||
+      AiWorkPhase.verifying =>
         '取消',
       AiWorkPhase.writing => '停止',
       AiWorkPhase.stopping => null,

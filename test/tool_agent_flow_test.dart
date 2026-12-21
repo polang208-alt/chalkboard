@@ -140,7 +140,7 @@ void main() {
     await pumpUntilStrokes(tester);
     expect(aiStrokes(tester), isNotEmpty);
 
-    for (var i = 0; i < 80; i++) {
+    for (var i = 0; i < 200; i++) {
       await tester.pump(const Duration(milliseconds: 50));
       if (find.byKey(const Key('ai-result-notice')).evaluate().isNotEmpty) break;
     }

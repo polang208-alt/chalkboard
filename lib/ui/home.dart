@@ -43,6 +43,7 @@ import '../ai/lesson_tool_transport.dart';
 import '../ai/project_observation.dart';
 import '../ai/tool_agent.dart';
 import '../ai/tool_transport.dart';
+import '../ai/verifier.dart';
 import '../ai/visual_lesson_transport.dart';
 import '../document/board_document.dart';
 import '../engine/board_engine.dart';
@@ -124,6 +125,10 @@ class ChalkboardHome extends StatefulWidget {
   /// 测试注入：替换工具调用通道（脚本化返回工具调用，不联网）。
   @visibleForTesting
   static ToolTransport Function(AiConfig config)? debugToolTransport;
+
+  /// 测试注入：替换结果校验者（脚本化结论，不联网）。
+  @visibleForTesting
+  static BoardVerifier Function(AiConfig config)? debugVerifier;
 
   @override
   State<ChalkboardHome> createState() => _ChalkboardHomeState();
@@ -2003,6 +2008,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   /// 「当前板」agent 这一轮里板书的锚点（多步共用；每轮重置）。
   ui.Rect? _toolLessonAnchor;
 
+  /// 正在核对结果的校验者（取消时一起断开）。
+  BoardVerifier? _boardVerifier;
+
   /// 一步式意图流程：规划 → 避让 → 落笔 → A/B/C 提示。
   /// 全程在弹窗关闭后进行，用户不用在弹窗里等。
   Future<void> _runIntent(String text) async {
@@ -2258,7 +2266,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         }
         unawaited(LocalOcr.instance.warmUp(lang: loadOcrLanguage()));
         if (task.text.isEmpty) {
-          unawaited(_runEnhance());
+          unawaited(_runEnhanceEntry());
         } else if (cfg != null && _toolAgentUsable(cfg)) {
           // 工具调用 agent（阶段二）；端点不支持时自动退回 JSON 计划。
           unawaited(_runToolAgent(task.text));
@@ -2668,6 +2676,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   /// 取消：规划中放弃请求；落笔中立刻停笔（已写的那部分仍算一次可撤销的 AI 编辑）。
   void _cancelIntent() {
     _toolTransport?.cancel();
+    _boardVerifier?.cancel();
     if (!_aiIntent.busy) return;
     _aiIntent.requestCancel();
     _onAiWorkPhase(AiWorkPhase.stopping);
@@ -2680,19 +2689,39 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       (kToolAgentEnabled &&
           !ToolSupportCache.knownUnsupported(cfg.endpoint, cfg.model));
 
+  /// agent 入口：有文字的「当前板」请求。
+  Future<void> _runToolAgent(String text) =>
+      _runAgent(text: text, enhance: false);
+
+  /// 智能完善入口（长按 / 面板动作）：优先走 agent（工具调用 + 作品策略 + 校验者），
+  /// 端点不支持工具调用时退回 JSON 计划。
+  Future<void> _runEnhanceEntry() async {
+    final cfg = AiConfig.load();
+    if (cfg != null && cfg.isUsable && _toolAgentUsable(cfg)) {
+      await _runAgent(text: '', enhance: true);
+    } else {
+      await _runEnhance();
+    }
+  }
+
   /// 工具调用循环：模型按工具逐个调用，本地校验并执行，结果回传后再决定下一步。
   ///
-  /// 端点不支持工具调用、或一笔没动就传输失败时，退回 [_runIntent]（JSON 计划，
-  /// 带本地兜底）；已经动过板之后失败则如实报告。
-  Future<void> _runToolAgent(String text) async {
+  /// - 端点不支持工具调用、或一笔没动就传输失败时，退回 JSON 计划（带本地兜底）；
+  ///   已经动过板之后失败则如实报告。
+  /// - 有进展后交给校验者看一张新截图（最多 1 次）；不达标就把问题追加给模型修正。
+  /// - 完善模式下，板面还有明显空白却一笔没落，就追加一次要求（最多 1 次）。
+  Future<void> _runAgent({required String text, required bool enhance}) async {
     if (_aiIntent.busy) return;
     final cfg = AiConfig.load();
     if (cfg == null || !cfg.isUsable) {
-      await _runIntent(text);
+      await (enhance ? _runEnhance() : _runIntent(text));
       return;
     }
     final doc = _activeDoc;
     final area = _placementArea();
+    final boardEmpty = !doc.strokes.any((s) => !s.style.eraser);
+    final free = _freeRatio(area);
+    final freePct = (free * 100).round();
     // 提示与忙碌位先立起来：截图期间用户就能看到「AI 正在看画布」并可取消。
     _beginAiNotice(text);
     _aiIntent.beginPlanning();
@@ -2714,16 +2743,28 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final palette = ChalkPalette.fromChalks([
       for (final p in _presets) (chalkColorWord(p.color), p.color),
     ]);
+    // 空板完善：本地掷硬币二选一（与 JSON 路径一致）。
+    String? emptyDirective;
+    if (enhance && boardEmpty) {
+      emptyDirective = math.Random().nextBool()
+          ? '请直接画一个有意思的场景（多个物体 + 排版），给用户一个惊喜。'
+          : '请写一小段文字，并配一张图。';
+    }
     final userText = StringBuffer()
-      ..writeln('用户的话：$text')
+      ..writeln(enhance
+          ? '用户长按了 AI 按钮（没有说话）：请按「智能完善」处理当前黑板。'
+              '${emptyDirective != null ? '\n$emptyDirective' : ''}'
+          : '用户的话：$text')
       ..writeln(image != null ? '当前黑板截图见附图（已有内容请避开）。' : '本次没有截图。')
       ..writeln(obs.summary)
       ..writeln('板面快照：rev ${obs.snapshot.revision}，'
-          '${obs.snapshot.regions.length} 个区域');
+          '${obs.snapshot.regions.length} 个区域')
+      ..writeln('板面空白约 $freePct%（估算；空白处可以落笔）。');
     final messages = <Map<String, dynamic>>[
       {
         'role': 'system',
-        'content': toolSystemPrompt(img: image, bounds: area, palette: palette),
+        'content': toolSystemPrompt(
+            img: image, bounds: area, palette: palette, enhance: enhance),
       },
       {
         'role': 'user',
@@ -2741,6 +2782,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final transport = _toolTransport =
         ChalkboardHome.debugToolTransport?.call(cfg) ?? HttpToolTransport(cfg);
     _toolLessonAnchor = null;
+    final request = enhance ? '让黑板上的想法变得更完整、更清晰、更容易理解' : text;
     ToolAgentResult result;
     try {
       result = await runToolAgent(
@@ -2757,6 +2799,16 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         isCancelled: () => _aiIntent.cancelRequested,
         onStep: (step) => _onAiWorkPhase(
             step == 1 ? AiWorkPhase.preparing : AiWorkPhase.continuing),
+        verify: (steps) => _verifyAgentRun(cfg, request, steps),
+        maxVerifies: kVerifyEnabled ? 1 : 0,
+        // 作品策略：完善模式下，板面还有明显空白却一笔没落 → 再要一次（上限 1 次）。
+        policy: enhance && !boardEmpty && free >= 0.25
+            ? (_) async => '你还没有给出任何可落笔的动作。板面还有约 $freePct% 空白，'
+                '请先说明作品类型（预设）与整体构图，再按该类型把作品补足到完整'
+                '（write / draw_svg / move / 装饰都可以），不要只堆元素；'
+                '确实没有可补充的再直接说明原因。'
+            : null,
+        maxPolicies: 1,
       );
     } finally {
       _toolTransport = null;
@@ -2769,10 +2821,53 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       // 一笔没动：传输失败，或模型压根没调工具。退回 JSON 计划（带本地兜底）。
       debugPrint('[agent] 工具通道没有产出（${result.stopReason}），改走 JSON 计划');
       _dismissAiNotice();
-      await _runIntent(text);
+      await (enhance ? _runEnhance() : _runIntent(text));
       return;
     }
-    _finishToolAgent(text, result);
+    _finishToolAgent(text, result, enhance: enhance);
+  }
+
+  /// 校验者：截一张执行后的板面，让模型核对结果是否达到要求。
+  ///
+  /// 截图失败、端点失败、看不清都返回 null（跳过）——校验只锦上添花，
+  /// 绝不因此拦住已经画好的结果。
+  Future<String?> _verifyAgentRun(
+    AiConfig cfg,
+    String request,
+    List<ToolAgentStep> steps,
+  ) async {
+    if (!kVerifyEnabled || _aiIntent.cancelRequested) return null;
+    CapturedBoard? shot;
+    try {
+      shot = await BoardCapture.captureRegion(_activeDoc, _placementArea())
+          .timeout(const Duration(seconds: 3));
+    } catch (_) {
+      shot = null;
+    }
+    if (_aiIntent.cancelRequested || !mounted) return null;
+    if (shot == null) {
+      // 测试里离屏截图不一定能完成：注入了校验者就跳过截图这一步。
+      if (ChalkboardHome.debugVerifier == null) return null;
+      shot = CapturedBoard(
+        base64Png: '',
+        worldRect: _placementArea(),
+        pxW: 1,
+        pxH: 1,
+      );
+    }
+    _onAiWorkPhase(AiWorkPhase.verifying);
+    final verifier = _boardVerifier =
+        ChalkboardHome.debugVerifier?.call(cfg) ?? HttpBoardVerifier(cfg);
+    try {
+      final done = [for (final s in steps) ...s.summary].join('；');
+      final r =
+          await verifier.verify(request: request, done: done, image: shot);
+      return r.ok ? null : r.issues;
+    } catch (_) {
+      return null;
+    } finally {
+      _boardVerifier = null;
+    }
   }
 
   /// 执行一个工具调用：范围校验 → 空位规划 → 本地执行（一次调用一个撤销单元）。
@@ -2829,14 +2924,16 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     }
   }
 
-  void _finishToolAgent(String text, ToolAgentResult result) {
+  void _finishToolAgent(String text, ToolAgentResult result,
+      {bool enhance = false}) {
+    final goal = enhance ? IntentGoal.enhance : IntentGoal.done;
     final understanding =
         result.finalText.isEmpty ? '（模型未说明）' : result.finalText;
     final steps = [
       for (final s in result.steps)
         StepReport(
           step: s.step,
-          goal: IntentGoal.done,
+          goal: goal,
           understanding: understanding,
           summary: s.summary,
           warnings: s.warnings,
@@ -2844,8 +2941,22 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           viewChanged: s.viewChanged,
         ),
     ];
+    if (enhance && result.stopReason == 'done') {
+      // 完善的收尾要说清「补了什么」还是「认为已经完善」，不套用通用标题。
+      _showAiNotice(AiNotice(
+        layer: AiNoticeLayer.result,
+        terminal: AiTerminalKind.success,
+        title: result.strokes > 0 ? '已完善' : 'AI 认为当前板面已经很完善',
+        steps: steps,
+        actions: steps.isEmpty
+            ? const []
+            : const [AiNoticeAction.details],
+        strokes: result.strokes,
+      ));
+      return;
+    }
     final outcome = IntentOutcome(
-      goal: IntentGoal.done,
+      goal: goal,
       understanding: understanding,
       note: '',
       summary: const [],
@@ -3667,7 +3778,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     if (_aiIntent.busy || _lesson.busy) return;
     if (_canvasBusy) return;
     HapticFeedback.mediumImpact();
-    unawaited(_runEnhance());
+    unawaited(_runEnhanceEntry());
   }
 
   // ================= 手势助手（专注模式：按住专注把手 + 画布触点） =================

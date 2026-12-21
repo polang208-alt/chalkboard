@@ -105,6 +105,16 @@ Future<ToolAgentResult> runToolAgent({
   required bool Function() isCancelled,
   bool Function()? shouldHold,
   void Function(int step)? onStep,
+
+  /// 校验者：某一步有进展后调用（上限 [maxVerifies] 次）；返回非空 = 未达标的问题，
+  /// 会作为一条用户消息追加给模型，让它继续调用工具修正。
+  Future<String?> Function(List<ToolAgentStep> steps)? verify,
+  int maxVerifies = 0,
+
+  /// 策略：模型要收工、却一笔都没落时调用（上限 [maxPolicies] 次）；
+  /// 返回非空 = 追加的要求（同样作为用户消息）。
+  Future<String?> Function(List<ToolAgentStep> steps)? policy,
+  int maxPolicies = 0,
   ToolAgentConfig config = const ToolAgentConfig(),
   DateTime Function() now = DateTime.now,
 }) async {
@@ -112,6 +122,8 @@ Future<ToolAgentResult> runToolAgent({
   final steps = <ToolAgentStep>[];
   var noProgress = 0;
   var finalText = '';
+  var verifies = 0;
+  var policies = 0;
 
   ToolAgentResult stop(String reason, {Object? error}) =>
       ToolAgentResult(steps, reason, error: error, finalText: finalText);
@@ -142,7 +154,20 @@ Future<ToolAgentResult> runToolAgent({
     messages.add(turn.message);
     if (turn.content.trim().isNotEmpty) finalText = turn.content.trim();
     // 没有工具调用 = 模型认为做完了（或只是回了一句话）。
-    if (!turn.hasCalls) return stop('done');
+    if (!turn.hasCalls) {
+      if (policy != null &&
+          policies < maxPolicies &&
+          !steps.any((s) => s.strokes > 0)) {
+        policies++;
+        final directive = await policy(steps);
+        if (isCancelled()) return stop('cancelled');
+        if (directive != null && directive.trim().isNotEmpty) {
+          messages.add({'role': 'user', 'content': directive});
+          continue;
+        }
+      }
+      return stop('done');
+    }
 
     final summary = <String>[];
     final warnings = <String>[];
@@ -175,6 +200,20 @@ Future<ToolAgentResult> runToolAgent({
       strokes: strokes,
       viewChanged: viewChanged,
     ));
+    if ((changed || strokes > 0) && verify != null && verifies < maxVerifies) {
+      verifies++;
+      final issues = await verify(steps);
+      if (isCancelled()) return stop('cancelled');
+      if (issues != null && issues.trim().isNotEmpty) {
+        messages.add({
+          'role': 'user',
+          'content': '校验未通过：$issues\n'
+              '请针对这些问题继续调用工具修正；已经画对的部分不要重画。',
+        });
+        noProgress = 0;
+        continue; // 给模型一次修正的机会（步数与时长预算仍然生效）
+      }
+    }
     noProgress = (changed || strokes > 0) ? 0 : noProgress + 1;
     if (noProgress >= config.maxNoProgressSteps) return stop('noProgress');
     if (step == config.maxSteps) break;
