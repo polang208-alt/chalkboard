@@ -2370,12 +2370,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         doc.beginBatch();
         try {
           if (built.strokes.isNotEmpty) {
-            final speed = _lessonPenSpeed(built.strokes);
             await _writeIntentStrokes(built.strokes,
-                doc: doc,
-                cancelled: () => _lesson.stopRequested,
-                strokeDuration: (spec) => _lessonStrokeDuration(spec, speed),
-                penLift: _penLift);
+                doc: doc, cancelled: () => _lesson.stopRequested);
           }
         } finally {
           doc.endBatch();
@@ -2399,7 +2395,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     }
   }
 
-  // ---- 流式板书的落笔节奏：人类写字绘画，稍快一点 ----
+  // ---- AI 落笔节奏：人类写字绘画，稍快一点（三条路径共用） ----
 
   /// 笔在板上的移动速度（世界单位/秒）：比人认真写画快约一倍。
   static const double _penSpeed = 700;
@@ -2410,24 +2406,33 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   /// 单笔封顶：很长的线也不拖成慢动作。
   static const Duration _maxStroke = Duration(milliseconds: 900);
 
-  /// 一步封顶：超出就整体加速（一步最多拖 6 秒）。
-  static const Duration _stepBudget = Duration(seconds: 6);
+  /// 一个批次封顶：超出就整体加速（一批最多拖 6 秒）。
+  /// 批次 = 板书的一步 / 一次工具调用 / 一份 JSON 计划。
+  static const Duration _batchBudget = Duration(seconds: 6);
 
-  /// 步骤之间的停顿（读字幕）。
+  /// 板书步骤之间的停顿（读字幕）。
   static const Duration _stepHold = Duration(milliseconds: 500);
 
-  /// 这一步的笔速：按「正常手速」和「一步 6 秒内画完」取快者。
-  double _lessonPenSpeed(List<AiStrokeSpec> specs) {
+  /// 这一批的笔速：按「正常手速」和「6 秒内画完」取快者。
+  double _aiPenSpeed(List<AiStrokeSpec> specs) {
     final total = specs.fold<double>(0, (sum, s) => sum + _pathLength(s.points));
-    return math.max(_penSpeed, total * 1000 / _stepBudget.inMilliseconds);
+    return math.max(_penSpeed, total * 1000 / _batchBudget.inMilliseconds);
   }
 
   /// 一笔要画多久：按笔画长度计时（笔头沿路径推进），短笔画也有下限。
-  Duration _lessonStrokeDuration(AiStrokeSpec spec, double speed) {
+  Duration _aiStrokeDuration(AiStrokeSpec spec, double speed) {
     final ms = (_pathLength(spec.points) / speed * 1000)
         .round()
         .clamp(24, _maxStroke.inMilliseconds);
     return Duration(milliseconds: ms);
+  }
+
+  /// 两点一线补中间点（最多 48 段）：让直线也能看到笔头推进。
+  static List<ui.Offset> _densify(List<ui.Offset> pts) {
+    final a = pts.first;
+    final b = pts.last;
+    final n = ((b - a).distance / 8).ceil().clamp(1, 48);
+    return [for (var i = 0; i <= n; i++) ui.Offset.lerp(a, b, i / n)!];
   }
 
   static double _pathLength(List<ui.Offset> points) {
@@ -3495,20 +3500,21 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   /// 逐笔写入（可取消、不抢笔、带进度），返回实际提交的笔画。
   ///
+  /// 节奏与人类写字绘画一致（稍快）：笔头沿路径分段推进、按笔画长度计时、
+  /// 抬笔停顿；一个批次最多拖 [_batchBudget]，超出就整体加速。
+  /// 三条 AI 路径（画图 / 图解、当前板、长按完善）共用这一套。
+  ///
   /// [doc] / [cancelled] 给流式画图 / 图解用：钉住开始时的那块板，并用自己的取消位。
-  /// [strokeDuration] 非空时按「人类节奏」把一笔分段画出来（笔头沿路径推进），
-  /// 画完再停 [penLift] 抬笔；默认整笔一次写完、8ms 后写下一笔。
   Future<List<Stroke>> _writeIntentStrokes(
     List<AiStrokeSpec> specs, {
     BoardDocument? doc,
     bool Function()? cancelled,
-    Duration Function(AiStrokeSpec spec)? strokeDuration,
-    Duration penLift = const Duration(milliseconds: 8),
   }) async {
     final target = doc ?? _activeDoc;
     final stop = cancelled ?? () => _aiIntent.cancelRequested;
     final out = <Stroke>[];
     if (specs.isEmpty) return out;
+    final speed = _aiPenSpeed(specs);
     final strokeScale = loadStrokeScale();
     final machineBrush = loadMachineBrush(); // 设置页：AI 落笔用的笔刷
     // 同 _applyTraceResult：收尾固定回同一个引擎，不随翻板/切模式漂移。
@@ -3531,21 +3537,26 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
             streamline: 0.25,
             brush: machineBrush);
         final pres = spec.pressures;
-        target.beginStroke(
-            spec.points.first, pres != null ? pres.first : 0.5, style,
+        final points =
+            spec.points.length == 2 ? _densify(spec.points) : spec.points;
+        double pressureAt(int j) => pres == null
+            ? 0.5
+            : (j < pres.length ? pres[j] : (pres.first + pres.last) / 2);
+        target.beginStroke(points.first, pressureAt(0), style,
             simulatedPressure: false, author: StrokeAuthor.ai);
-        final last = spec.points.length - 1;
-        final total = strokeDuration?.call(spec) ?? Duration.zero;
-        if (total > Duration.zero && last >= 2) {
+        final last = points.length - 1;
+        final total = _aiStrokeDuration(spec, speed);
+        if (last >= 2) {
           // 分段推进：约每 24ms 一段，最多 40 段；中途喊停就把这一笔收在当前位置。
-          final slices = math.min(40, math.max(1, (total.inMilliseconds / 24).ceil()));
+          final slices =
+              math.min(40, math.max(1, (total.inMilliseconds / 24).ceil()));
           final slice =
               Duration(milliseconds: math.max(1, total.inMilliseconds ~/ slices));
           var next = 1;
           for (var s = 1; s <= slices && next <= last; s++) {
             final end = (last * s / slices).round();
             for (var j = next; j <= end; j++) {
-              target.extendStroke(spec.points[j], pres != null ? pres[j] : 0.5);
+              target.extendStroke(points[j], pressureAt(j));
             }
             next = end + 1;
             if (s < slices && next <= last) {
@@ -3555,12 +3566,12 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           }
         } else {
           for (var j = 1; j <= last; j++) {
-            target.extendStroke(spec.points[j], pres != null ? pres[j] : 0.5);
+            target.extendStroke(points[j], pressureAt(j));
           }
         }
         final committed = target.endStroke();
         if (committed != null) out.add(committed);
-        await Future<void>.delayed(penLift);
+        await Future<void>.delayed(_penLift);
       }
     } finally {
       importEngine?.endImport();

@@ -115,7 +115,7 @@ void main() {
   }
 
   Future<void> pumpUntilStrokes(WidgetTester tester) async {
-    for (var i = 0; i < 160; i++) {
+    for (var i = 0; i < 300; i++) {
       await tester.pump(const Duration(milliseconds: 50));
       if (aiStrokes(tester).isNotEmpty) return;
     }

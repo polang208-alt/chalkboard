@@ -63,7 +63,7 @@ void main() {
   }
 
   Future<void> pumpUntil(WidgetTester tester, Finder finder) async {
-    for (var i = 0; i < 120; i++) {
+    for (var i = 0; i < 300; i++) {
       await tester.pump(const Duration(milliseconds: 50));
       if (finder.evaluate().isNotEmpty) return;
     }
