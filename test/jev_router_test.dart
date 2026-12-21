@@ -138,6 +138,47 @@ void main() {
       final r = parseJevAnswers(_answers(role: 'organizer', noul: 0.1))!;
       expect(r.role, AgentRole.organizer);
       expect(r.needsBoard, isTrue);
+      expect(r.mode, AiBoardMode.edit);
+    });
+
+    test('需要板面 ⇒ 只能是「当前板」（图解 / 画图带不了板面）', () {
+      final explain = parseJevAnswers(
+          _answers(mode: 'explain', role: 'explainer', noul: 0.6))!;
+      expect(explain.mode, AiBoardMode.edit);
+      expect(explain.role, AgentRole.explainer);
+      expect(explain.needsBoard, isTrue);
+
+      final draw =
+          parseJevAnswers(_answers(mode: 'draw', role: 'drawer', noul: 0.9))!;
+      expect(draw.mode, AiBoardMode.edit);
+      expect(draw.needsBoard, isTrue);
+
+      // 类型拿不准、但明确指向板面：按「当前板」处理。
+      final unclear = parseJevAnswers(_answers(
+          mode: 'unclear', modeConf: 0.9, role: 'explainer', noul: 0.72))!;
+      expect(unclear.mode, AiBoardMode.edit);
+      expect(unclear.needsBoard, isTrue);
+    });
+
+    test('不需要板面：类型保持原样', () {
+      expect(
+          parseJevAnswers(_answers(mode: 'draw', role: 'drawer', noul: 0.05))!
+              .mode,
+          AiBoardMode.draw);
+      expect(
+          parseJevAnswers(
+                  _answers(mode: 'explain', role: 'explainer', noul: 0.25))!
+              .mode,
+          AiBoardMode.explain);
+      // 没回答 needs_board：按「需要板面」显示，但不因此改类型。
+      final missing = {
+        'answers': {
+          'mode': {'choice': 'draw', 'confidence': 0.9},
+        },
+      };
+      final r = parseJevAnswers(missing)!;
+      expect(r.mode, AiBoardMode.draw);
+      expect(r.needsBoard, isTrue);
     });
 
     test('缺 needs_board 或类型不对 → 默认需要板面', () {

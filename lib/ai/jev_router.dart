@@ -103,8 +103,9 @@ Map<String, dynamic> buildJevBody(JevConfig config, String text) => {
           'instructions': '用户在黑板应用里对 AI 说了一句话。请判断这句话想让 AI 做什么。',
           'criteria': {
             'draw': '画一幅新画：物体、场景或图形；不需要读取黑板上已有的内容',
-            'explain': '用板书分步骤讲解一个道理或题目；只需要这句话里的文字',
-            'edit': '读取并修改黑板上已有的内容：续写、解答、纠错、整理、强调、在板上写字',
+            'explain': '用板书分步骤讲解一个道理或题目；只需要这句话里的文字，不涉及黑板上已有的内容',
+            'edit': '读取或修改黑板上已有的内容：讲解或解答板上已有的文字、题目、图形，'
+                '续写、纠错、整理、强调、在板上写字',
             'unclear': '没有说清要做什么，或与黑板无关',
           },
         },
@@ -173,10 +174,16 @@ JevRoute? parseJevAnswers(
   }
 
   final board = answers['needs_board'];
-  var needsBoard =
-      board is Map && board['noul'] is num ? (board['noul'] as num) >= 0.5 : true;
-  // 整理者只能动已有内容：它接手的请求一定需要板面，模型说「不需要」也不采信。
-  if (role == AgentRole.organizer) needsBoard = true;
+  final boardKnown = board is Map && board['noul'] is num;
+  var needsBoard = boardKnown ? (board['noul'] as num) >= 0.5 : true;
+  // 一致性护栏（两个问题互相矛盾时以「板面」为准）：
+  // - 整理者只能动已有内容 → 一定需要板面；
+  // - 预判说需要板面 → 只能是「当前板」：画图 / 图解只发文字，带不了板面。
+  //   真实端点上「把这段讲清楚」「这道题怎么做」会同时给出 explain 与需要板面。
+  if ((boardKnown && needsBoard) || role == AgentRole.organizer) {
+    needsBoard = true;
+    mode = AiBoardMode.edit;
+  }
 
   return JevRoute(
     mode: mode,
