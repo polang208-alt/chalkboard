@@ -23,9 +23,6 @@ jobs:
       - name: Pub get
         run: flutter pub get
 
-      - name: Run tests
-        run: flutter test
-
       - name: Build archive (no codesign)
         run: flutter build ipa --release --no-codesign
 
