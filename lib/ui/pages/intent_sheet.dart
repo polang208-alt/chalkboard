@@ -1,3 +1,5 @@
+import 'dart:async' show Timer;
+
 import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../../ai/ai_board_mode.dart';
@@ -9,6 +11,9 @@ import '../chrome/chrome.dart';
 ///
 /// 三种类型都落在**当前板**上，区别只在发送范围：画图 / 图解只发文字，
 /// 只有「当前板」会发送板面截图与相关上下文。意图不明确时不发送。
+///
+/// 类型停在「自动」时，可由路由端点预判（[onPreflight]）：预判有结论就按它显示
+/// 发送范围，用户随时可以手动改；提交时把面板上显示的范围原样交给调用方。
 class IntentSheet extends StatefulWidget {
   const IntentSheet({
     super.key,
@@ -19,6 +24,7 @@ class IntentSheet extends StatefulWidget {
     this.initialText = '',
     this.initialMode = AiBoardMode.auto,
     this.onOpenSettings,
+    this.onPreflight,
   });
 
   final bool modelReady;
@@ -27,7 +33,17 @@ class IntentSheet extends StatefulWidget {
   final AiBoardMode initialMode;
 
   /// 提交：调用方接手全流程（规划 / 落笔），面板随后关闭。
-  final Future<void> Function(String text, AiBoardMode mode) onSubmit;
+  ///
+  /// [explicit]：用户手动选过类型（false = 仍是「自动」，类型来自预判）。
+  /// [needsBoard]：面板上显示的发送范围是否包含板面（只有「自动」+ 预判说
+  /// 不涉及板上内容时才是 false）——调用方照此发送，不另行改判。
+  final Future<void> Function(String text, AiBoardMode mode,
+      {required bool explicit, required bool needsBoard}) onSubmit;
+
+  /// 预判（可选）：输入停顿后问一次路由端点，回复
+  /// `{'mode': 'draw'|'explain'|'edit'|null, 'needsBoard': bool}`；null = 没结论
+  /// （未配置 / 失败 / 拿不准），此时按本地规则显示。
+  final Future<Map<String, Object?>?> Function(String text)? onPreflight;
 
   final VoidCallback onClose;
   final VoidCallback? onOpenSettings;
@@ -44,8 +60,22 @@ class _IntentSheetState extends State<IntentSheet> {
   late AiBoardMode _selected = widget.initialMode;
   bool _submitting = false;
 
-  AiBoardMode? get _mode =>
-      _selected == AiBoardMode.auto ? guessAiBoardMode(_ctrl.text) : _selected;
+  // 路由端点的预判：只在「自动」下参与；没配 / 失败 / 拿不准时保持 null。
+  AiBoardMode? _remoteMode;
+  bool _remoteNeedsBoard = true;
+  Timer? _preflightTimer;
+  int _preflightSeq = 0;
+
+  /// 手动选择 > 预判（置信度够） > 本地规则。
+  AiBoardMode? get _mode {
+    if (_selected != AiBoardMode.auto) return _selected;
+    return _remoteMode ?? guessAiBoardMode(_ctrl.text);
+  }
+
+  bool get _explicit => _selected != AiBoardMode.auto;
+
+  /// 发送范围是否包含板面：手动选「当前板」一定发；自动时听预判的（没结论就发）。
+  bool get _needsBoard => _explicit || _remoteNeedsBoard;
 
   bool get _canSend =>
       !_submitting &&
@@ -54,7 +84,14 @@ class _IntentSheetState extends State<IntentSheet> {
       _ctrl.text.trim().isNotEmpty;
 
   @override
+  void initState() {
+    super.initState();
+    if (_ctrl.text.trim().isNotEmpty) _schedulePreflight();
+  }
+
+  @override
   void dispose() {
+    _preflightTimer?.cancel();
     _ctrl.dispose();
     super.dispose();
   }
@@ -62,13 +99,20 @@ class _IntentSheetState extends State<IntentSheet> {
   Future<void> _submit() async {
     final mode = _mode;
     if (!_canSend || mode == null) return;
-    await _handoff(() => widget.onSubmit(_ctrl.text.trim(), mode));
+    _preflightTimer?.cancel();
+    _preflightSeq++; // 在途的预判结果不再采纳：提交以此刻显示的范围为准
+    final text = _ctrl.text.trim();
+    final explicit = _explicit;
+    final needsBoard = _needsBoard;
+    await _handoff(() => widget.onSubmit(text, mode,
+        explicit: explicit, needsBoard: needsBoard));
   }
 
   /// 「完善当前板」：面板里的显式动作，与长按 AI 钮是同一件事。
   Future<void> _enhance() async {
     if (_submitting || !widget.modelReady) return;
-    await _handoff(() => widget.onSubmit('', AiBoardMode.edit));
+    await _handoff(() => widget.onSubmit('', AiBoardMode.edit,
+        explicit: true, needsBoard: true));
   }
 
   Future<void> _handoff(Future<void> Function() action) async {
@@ -82,10 +126,69 @@ class _IntentSheetState extends State<IntentSheet> {
     }
   }
 
-  void _fill(String text, AiBoardMode mode) => setState(() {
-        _ctrl.text = text;
-        _selected = mode;
-      });
+  void _fill(String text, AiBoardMode mode) {
+    setState(() {
+      _ctrl.text = text;
+      _selected = mode;
+    });
+    _schedulePreflight();
+  }
+
+  /// 文字变了：旧预判作废，停顿 400ms 后按新文字再问一次。
+  void _onTextChanged() {
+    setState(() {
+      _remoteMode = null;
+      _remoteNeedsBoard = true;
+    });
+    _schedulePreflight();
+  }
+
+  void _selectMode(AiBoardMode mode) {
+    setState(() {
+      _selected = mode;
+      _remoteMode = null;
+      _remoteNeedsBoard = true;
+    });
+    _schedulePreflight();
+  }
+
+  void _schedulePreflight() {
+    _preflightTimer?.cancel();
+    final seq = ++_preflightSeq;
+    final preflight = widget.onPreflight;
+    if (preflight == null || _explicit) return;
+    final text = _ctrl.text.trim();
+    if (text.isEmpty) return;
+    _preflightTimer = Timer(
+        const Duration(milliseconds: 400), () => _preflight(seq, preflight, text));
+  }
+
+  Future<void> _preflight(
+    int seq,
+    Future<Map<String, Object?>?> Function(String) preflight,
+    String text,
+  ) async {
+    if (!mounted || seq != _preflightSeq) return;
+    Map<String, Object?>? res;
+    try {
+      res = await preflight(text);
+    } catch (_) {
+      res = null;
+    }
+    // 期间文字或类型又变了：这份结论已经过期，丢掉。
+    if (!mounted || seq != _preflightSeq || _ctrl.text.trim() != text) return;
+    setState(() {
+      _remoteMode = _remoteModeOf(res?['mode']);
+      _remoteNeedsBoard = res?['needsBoard'] as bool? ?? true;
+    });
+  }
+
+  static AiBoardMode? _remoteModeOf(Object? name) {
+    for (final m in AiBoardMode.values) {
+      if (m.name == name && m != AiBoardMode.auto) return m;
+    }
+    return null; // unclear / 不认识的取值
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -301,7 +404,7 @@ class _IntentSheetState extends State<IntentSheet> {
                 child: GestureDetector(
                   key: ValueKey('intent-mode-${m.name}'),
                   behavior: HitTestBehavior.opaque,
-                  onTap: () => setState(() => _selected = m),
+                  onTap: () => _selectMode(m),
                   child: Container(
                     height: 36,
                     alignment: Alignment.center,
@@ -335,7 +438,10 @@ class _IntentSheetState extends State<IntentSheet> {
     final text = switch (mode) {
       AiBoardMode.draw => '画图｜只发送文字到 $target，画在当前板，可撤销。',
       AiBoardMode.explain => '图解｜只发送文字到 $target，画在当前板，可撤销。',
-      AiBoardMode.edit => '当前板｜会发送板面截图和相关上下文到 $target，落笔后可用工具坞撤销。',
+      AiBoardMode.edit => _needsBoard
+          ? '当前板｜会发送板面截图和相关上下文到 $target，落笔后可用工具坞撤销。'
+          : '当前板｜只发送这句话到 $target（不涉及板上内容，不发送截图），'
+              '落笔后可用工具坞撤销。',
       _ => _ctrl.text.trim().isEmpty
           ? '输入后显示任务类型和发送范围。'
           : '还不确定要怎么处理。请选择类型，或把对象和需求补充完整。',
@@ -372,7 +478,7 @@ class _IntentSheetState extends State<IntentSheet> {
               decoration: const BoxDecoration(),
               padding: const EdgeInsets.symmetric(vertical: 10),
               textInputAction: TextInputAction.send,
-              onChanged: (_) => setState(() {}),
+              onChanged: (_) => _onTextChanged(),
               onSubmitted: (_) => _submit(),
             ),
           ),

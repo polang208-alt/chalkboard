@@ -78,7 +78,12 @@ void main() {
     await tester.pump();
 
     expect(requests.single.$1, 'intent.submit');
-    expect(requests.single.$2, {'text': '画一座房子', 'mode': 'draw'});
+    expect(requests.single.$2, {
+      'text': '画一座房子',
+      'mode': 'draw',
+      'explicit': false,
+      'needsBoard': true,
+    });
   });
 
   testWidgets('画一张：落笔与「让 AI 排场景」都发回主 app', (tester) async {

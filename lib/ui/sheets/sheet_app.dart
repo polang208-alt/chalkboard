@@ -222,9 +222,19 @@ Widget buildChromeSheetPanel(BuildContext context, Map<String, Object?> payload)
         modelHost: payload['modelHost'] as String?,
         initialText: payload['initialText'] as String? ?? '',
         initialMode: AiBoardMode.fromName(payload['initialMode']),
-        onSubmit: (q, mode) async {
-          await chromeSheetRequest(
-              'intent.submit', {'text': q, 'mode': mode.name});
+        onSubmit: (q, mode, {required explicit, required needsBoard}) async {
+          await chromeSheetRequest('intent.submit', {
+            'text': q,
+            'mode': mode.name,
+            'explicit': explicit,
+            'needsBoard': needsBoard,
+          });
+        },
+        onPreflight: (text) async {
+          final raw = await chromeSheetRequest('intent.preflight', {'text': text});
+          return raw is Map
+              ? raw.map((k, v) => MapEntry(k.toString(), v))
+              : null;
         },
         onClose: close,
         onOpenSettings: () async {

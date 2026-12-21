@@ -5,6 +5,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter/widgets.dart' show OverflowBar;
 
 import '../../ai/ai_config.dart';
+import '../../ai/jev_router.dart';
 import '../../app_version.dart';
 import '../../engine/stroke.dart' show BrushKind;
 import '../../trace/trace_mode.dart';
@@ -42,6 +43,9 @@ class _SettingsPageState extends State<SettingsPage> {
   late final TextEditingController _endpoint;
   late final TextEditingController _apiKey;
   late final TextEditingController _model;
+  late final TextEditingController _jevEndpoint;
+  late final TextEditingController _jevToken;
+  late final TextEditingController _jevModel;
   ThinkingMode _thinking = ThinkingMode.auto;
   int _maxOutput = 0; // 0 = 自动
   AppearanceMode _appearance = appearanceMode.value;
@@ -52,6 +56,7 @@ class _SettingsPageState extends State<SettingsPage> {
   double _strokeScale = 1.0;
   BrushKind _machineBrush = BrushKind.chalk;
   bool _obscure = true;
+  bool _jevObscure = true;
   bool _testing = false;
   String? _testResult;
   Timer? _saveTimer;
@@ -69,6 +74,10 @@ class _SettingsPageState extends State<SettingsPage> {
     _model = TextEditingController(text: _saved?.model ?? '');
     _thinking = _saved?.thinking ?? ThinkingMode.auto;
     _maxOutput = _saved?.maxOutputTokens ?? 0;
+    final jev = JevConfig.load();
+    _jevEndpoint = TextEditingController(text: jev?.endpoint ?? '');
+    _jevToken = TextEditingController(text: jev?.token ?? '');
+    _jevModel = TextEditingController(text: jev?.model ?? '');
   }
 
   @override
@@ -77,6 +86,9 @@ class _SettingsPageState extends State<SettingsPage> {
     _endpoint.dispose();
     _apiKey.dispose();
     _model.dispose();
+    _jevEndpoint.dispose();
+    _jevToken.dispose();
+    _jevModel.dispose();
     super.dispose();
   }
 
@@ -87,6 +99,20 @@ class _SettingsPageState extends State<SettingsPage> {
         thinking: _thinking,
         maxOutputTokens: _maxOutput == 0 ? null : _maxOutput,
       );
+
+  /// 路由端点草稿：端点 / 模型留空时用默认值；Token 留空 = 不启用。
+  JevConfig _jevDraft() {
+    String or(String text, String fallback) {
+      final t = text.trim();
+      return t.isEmpty ? fallback : t;
+    }
+
+    return JevConfig(
+      endpoint: or(_jevEndpoint.text, JevConfig.defaultEndpoint),
+      token: _jevToken.text.trim(),
+      model: or(_jevModel.text, JevConfig.defaultModel),
+    );
+  }
 
   /// 改动后稍等一下自动保存（连续输入只写一次）；离开页面时由 [_persist] 补写。
   void _scheduleSave() {
@@ -100,6 +126,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _saveTimer?.cancel();
     _saveTimer = null;
     AiConfig.save(_draft());
+    JevConfig.save(_jevDraft());
   }
 
   void _flushSave() {
@@ -107,6 +134,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _saveTimer?.cancel();
     _saveTimer = null;
     AiConfig.save(cfg);
+    JevConfig.save(_jevDraft());
     if (mounted) setState(() => _saved = cfg);
   }
 
@@ -378,6 +406,56 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ],
             footer: status.isEmpty ? null : Text(status, style: _footerStyle),
+          ),
+          _section(
+            '意图路由 · JEV（可选）',
+            [
+              CupertinoTextFormFieldRow(
+                prefix: Text('端点', style: _titleStyle),
+                controller: _jevEndpoint,
+                onChanged: (_) => _scheduleSave(),
+                placeholder: JevConfig.defaultEndpoint,
+                style: _inputStyle,
+                placeholderStyle: _placeholderStyle,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              ),
+              CupertinoTextFormFieldRow(
+                prefix: Text('Token', style: _titleStyle),
+                controller: _jevToken,
+                onChanged: (_) => _scheduleSave(),
+                placeholder: '留空 = 不启用',
+                obscureText: _jevObscure,
+                style: _inputStyle,
+                placeholderStyle: _placeholderStyle,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              ),
+              _tile(
+                title: '显示 Token',
+                trailing: ChromeSwitch(
+                  value: !_jevObscure,
+                  onChanged: (v) => setState(() => _jevObscure = !v),
+                ),
+              ),
+              CupertinoTextFormFieldRow(
+                prefix: Text('模型', style: _titleStyle),
+                controller: _jevModel,
+                onChanged: (_) => _scheduleSave(),
+                placeholder: JevConfig.defaultModel,
+                style: _inputStyle,
+                placeholderStyle: _placeholderStyle,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              ),
+            ],
+            footer: Text(
+              _jevDraft().isUsable
+                  ? '已启用：输入时预判任务类型与发送范围，提交时决定 agent 角色；'
+                      '失败或拿不准自动回本地规则。Token 只存本机。'
+                  : '未启用：意图识别与角色路由全部走本地规则，不发任何请求。',
+              style: _footerStyle,
+            ),
           ),
           _section('关于', [
             _tile(title: '版本', subtitle: '粉笔黑板 v$appVersion'),

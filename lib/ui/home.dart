@@ -39,6 +39,7 @@ import '../ai/intent_layout.dart';
 import '../ai/intent_loop.dart' show IntentLoopResult, StepCommit, StepReport;
 import '../ai/intent_plan.dart';
 import '../ai/intent_transport.dart';
+import '../ai/jev_router.dart';
 import '../ai/lesson_strokes.dart';
 import '../ai/lesson_tool_transport.dart';
 import '../ai/project_observation.dart';
@@ -130,6 +131,10 @@ class ChalkboardHome extends StatefulWidget {
   /// 测试注入：替换结果校验者（脚本化结论，不联网）。
   @visibleForTesting
   static BoardVerifier Function(AiConfig config)? debugVerifier;
+
+  /// 测试注入：替换 JEV 路由（脚本化结论，不联网）。
+  @visibleForTesting
+  static JevRoute? Function(String text)? debugJevRoute;
 
   @override
   State<ChalkboardHome> createState() => _ChalkboardHomeState();
@@ -2014,7 +2019,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   /// 一步式意图流程：规划 → 避让 → 落笔 → A/B/C 提示。
   /// 全程在弹窗关闭后进行，用户不用在弹窗里等。
-  Future<void> _runIntent(String text) async {
+  Future<void> _runIntent(String text, {bool sendImage = true}) async {
     if (_aiIntent.busy) return;
     final target = _activeDoc;
     var revision = target.revision;
@@ -2026,7 +2031,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           throw const IntentRejected('画板已切换，请重新提交');
         }
         revision = target.revision;
-        return _planIntent(text, stepFeedback: feedback);
+        return _planIntent(text, stepFeedback: feedback, sendImage: sendImage);
       },
       commit: (outcome) => _commitToConfirmedBoard(outcome, target, revision),
       trace: (m, s) {},
@@ -2210,14 +2215,27 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final ready = cfg != null && cfg.isUsable;
     final originalDoc = _activeDoc;
     final host = ready ? Uri.tryParse(cfg.endpoint)?.host : null;
-    ({String text, AiBoardMode mode})? submission;
+    ({String text, AiBoardMode mode, bool explicit, bool needsBoard})? submission;
     var openSettings = false;
-    Future<void> submit(String text, AiBoardMode mode) async {
+    Future<void> submit(String text, AiBoardMode mode,
+        {required bool explicit, required bool needsBoard}) async {
       if (!ready || mode == AiBoardMode.auto) return;
       final request = text.trim();
       if (request.runes.length > 240 ||
           (request.isEmpty && mode != AiBoardMode.edit)) return;
-      submission = (text: request, mode: mode);
+      submission = (
+        text: request,
+        mode: mode,
+        explicit: explicit,
+        needsBoard: needsBoard,
+      );
+    }
+
+    /// 面板的预判：问一次路由端点；没配 / 失败 / 拿不准 → null（面板按本地规则显示）。
+    Future<Map<String, Object?>?> preflight(String text) async {
+      final route = await _jevRoute(text);
+      if (route == null) return null;
+      return {'mode': route.mode?.name, 'needsBoard': route.needsBoard};
     }
     await showChromeNativeSheet<void>(
       context,
@@ -2233,8 +2251,17 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           case 'intent.submit':
             if (args is Map && args['text'] is String) {
               await submit(
-                  args['text'] as String, AiBoardMode.fromName(args['mode']));
+                args['text'] as String,
+                AiBoardMode.fromName(args['mode']),
+                explicit: args['explicit'] == true,
+                needsBoard: args['needsBoard'] != false,
+              );
             }
+          case 'intent.preflight':
+            if (args is Map && args['text'] is String) {
+              return await preflight(args['text'] as String);
+            }
+            return null;
           case 'intent.openSettings':
             openSettings = true;
         }
@@ -2249,6 +2276,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         initialText: initialText,
         initialMode: initialMode,
         onSubmit: submit,
+        onPreflight: preflight,
         onClose: () => Navigator.of(ctx).pop(),
         onOpenSettings: () {
           openSettings = true;
@@ -2259,20 +2287,34 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     if (!mounted) return;
     final task = submission;
     if (task != null) {
+      // 角色路由：预判命中缓存时不再发请求；没配 / 失败回本地规则。
+      final route = task.text.isEmpty ? null : await _jevRoute(task.text);
+      if (!mounted) return;
       if (task.mode == AiBoardMode.edit) {
         // 「当前板」：发送截图前再确认板面没换、用户没在写。
         if (!identical(_activeDoc, originalDoc) || _canvasBusy) {
           _toast('当前板已变更或正在书写，请重新提交');
           return;
         }
-        unawaited(LocalOcr.instance.warmUp(lang: loadOcrLanguage()));
+        // 发送范围以面板上显示的为准：手动选「当前板」一定带板面；
+        // 「自动」+ 预判说不涉及板上内容 → 只发这句话。
+        final sendImage = task.explicit || task.needsBoard;
+        if (sendImage) {
+          unawaited(LocalOcr.instance.warmUp(lang: loadOcrLanguage()));
+        }
         if (task.text.isEmpty) {
           unawaited(_runEnhanceEntry());
         } else if (cfg != null && _toolAgentUsable(cfg)) {
           // 工具调用 agent（阶段二）；端点不支持时自动退回 JSON 计划。
-          unawaited(_runToolAgent(task.text));
+          unawaited(_runAgent(
+            text: task.text,
+            enhance: false,
+            // JEV 有结论就用它（拿不准 → 全能）；null = 交给本地规则。
+            routedRole: route == null ? null : (route.role ?? AgentRole.general),
+            sendImage: sendImage,
+          ));
         } else {
-          unawaited(_runIntent(task.text));
+          unawaited(_runIntent(task.text, sendImage: sendImage));
         }
       } else {
         // 画图 / 图解：只发文字，流式落在当前板。
@@ -2690,9 +2732,15 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       (kToolAgentEnabled &&
           !ToolSupportCache.knownUnsupported(cfg.endpoint, cfg.model));
 
-  /// agent 入口：有文字的「当前板」请求。
-  Future<void> _runToolAgent(String text) =>
-      _runAgent(text: text, enhance: false);
+  /// JEV 路由：没配端点 / 失败 / 超时 → null（调用方回本地规则）。
+  Future<JevRoute?> _jevRoute(String text) async {
+    if (text.trim().isEmpty) return null;
+    final hook = ChalkboardHome.debugJevRoute;
+    if (hook != null) return hook(text);
+    final cfg = JevConfig.load();
+    if (cfg == null || !cfg.isUsable) return null;
+    return JevRouter(cfg).route(text);
+  }
 
   /// 智能完善入口（长按 / 面板动作）：优先走 agent（工具调用 + 作品策略 + 校验者），
   /// 端点不支持工具调用时退回 JSON 计划。
@@ -2711,11 +2759,18 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   ///   已经动过板之后失败则如实报告。
   /// - 有进展后交给校验者看一张新截图（最多 1 次）；不达标就把问题追加给模型修正。
   /// - 完善模式下，板面还有明显空白却一笔没落，就追加一次要求（最多 1 次）。
-  Future<void> _runAgent({required String text, required bool enhance}) async {
+  /// - [routedRole]：调用方给的 JEV 角色结论（拿不准已折成全能）；null = 按本地规则。
+  /// - [sendImage]：false = 这次请求不涉及板上内容，不截图、不带板面摘要、不校验。
+  Future<void> _runAgent({
+    required String text,
+    required bool enhance,
+    AgentRole? routedRole,
+    bool sendImage = true,
+  }) async {
     if (_aiIntent.busy) return;
     final cfg = AiConfig.load();
     if (cfg == null || !cfg.isUsable) {
-      await (enhance ? _runEnhance() : _runIntent(text));
+      await (enhance ? _runEnhance() : _runIntent(text, sendImage: sendImage));
       return;
     }
     final doc = _activeDoc;
@@ -2728,11 +2783,13 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     _aiIntent.beginPlanning();
     _onAiWorkPhase(AiWorkPhase.preparing);
     CapturedBoard? image;
-    try {
-      image = await BoardCapture.captureRegion(doc, area)
-          .timeout(const Duration(seconds: 3));
-    } catch (_) {
-      image = null;
+    if (sendImage) {
+      try {
+        image = await BoardCapture.captureRegion(doc, area)
+            .timeout(const Duration(seconds: 3));
+      } catch (_) {
+        image = null;
+      }
     }
     if (_aiIntent.cancelRequested) {
       _aiIntent.endPlanning();
@@ -2744,9 +2801,11 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final palette = ChalkPalette.fromChalks([
       for (final p in _presets) (chalkColorWord(p.color), p.color),
     ]);
-    // 本地路由：单一意图交给专职角色（工具更少、提示更聚焦）；多意图或拿不准走全能。
-    final role =
-        enhance ? AgentRole.general : (routeAgentRole(text) ?? AgentRole.general);
+    // 角色：JEV 有结论就用它；没配 / 失败时按本地规则（单一意图交给专职角色，
+    // 多意图或拿不准走全能）。
+    final role = enhance
+        ? AgentRole.general
+        : (routedRole ?? routeAgentRole(text) ?? AgentRole.general);
     final spec = kAgentRoles[role]!;
     final skills = spec.skills;
     // 空板完善：本地掷硬币二选一（与 JSON 路径一致）。
@@ -2760,12 +2819,18 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       ..writeln(enhance
           ? '用户长按了 AI 按钮（没有说话）：请按「智能完善」处理当前黑板。'
               '${emptyDirective != null ? '\n$emptyDirective' : ''}'
-          : '用户的话：$text')
-      ..writeln(image != null ? '当前黑板截图见附图（已有内容请避开）。' : '本次没有截图。')
-      ..writeln(obs.summary)
-      ..writeln('板面快照：rev ${obs.snapshot.revision}，'
-          '${obs.snapshot.regions.length} 个区域')
-      ..writeln('板面空白约 $freePct%（估算；空白处可以落笔）。');
+          : '用户的话：$text');
+    if (sendImage) {
+      userText
+        ..writeln(image != null ? '当前黑板截图见附图（已有内容请避开）。' : '本次没有截图。')
+        ..writeln(obs.summary)
+        ..writeln('板面快照：rev ${obs.snapshot.revision}，'
+            '${obs.snapshot.regions.length} 个区域')
+        ..writeln('板面空白约 $freePct%（估算；空白处可以落笔）。');
+    } else {
+      userText.writeln('本次不带板面信息（用户的话不涉及板上内容）：'
+          '请只按这句话在可落笔区域内完成。');
+    }
     final messages = <Map<String, dynamic>>[
       {
         'role': 'system',
@@ -2819,7 +2884,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         onStep: (step) => _onAiWorkPhase(
             step == 1 ? AiWorkPhase.preparing : AiWorkPhase.continuing),
         verify: (steps) => _verifyAgentRun(cfg, request, steps),
-        maxVerifies: kVerifyEnabled ? 1 : 0,
+        // 这次不带板面（用户的话不涉及板上内容）就不校验：校验要截板面。
+        maxVerifies: kVerifyEnabled && sendImage ? 1 : 0,
         // 作品策略：完善模式下，板面还有明显空白却一笔没落 → 再要一次（上限 1 次）。
         policy: enhance && !boardEmpty && free >= 0.25
             ? (_) async => '你还没有给出任何可落笔的动作。板面还有约 $freePct% 空白，'
@@ -2840,7 +2906,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       // 一笔没动：传输失败，或模型压根没调工具。退回 JSON 计划（带本地兜底）。
       debugPrint('[agent] 工具通道没有产出（${result.stopReason}），改走 JSON 计划');
       _dismissAiNotice();
-      await (enhance ? _runEnhance() : _runIntent(text));
+      await (enhance ? _runEnhance() : _runIntent(text, sendImage: sendImage));
       return;
     }
     _finishToolAgent(text, result, enhance: enhance);
@@ -2997,8 +3063,13 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   }
 
   /// 规划：AI 看整板截图给语义动作；失败**只**落本地规则，不换服务再试。
+  ///
+  /// [sendImage] = false：这次请求不涉及板上内容，不截图、不带板面摘要 / 快照 /
+  /// 项目摘要，也不做局部放大重读——请求里只有用户这句话。
   Future<IntentOutcome> _planIntent(String text,
-      {bool enhance = false, String? stepFeedback}) async {
+      {bool enhance = false,
+      String? stepFeedback,
+      bool sendImage = true}) async {
     // 规划开始前先看取消位：截图/OCR 阶段取消同样生效（不是只在 HTTP 阶段）。
     if (_aiIntent.cancelRequested) throw const IntentCancelled();
     // 同一句话每次执行都换一批涂鸦样本与姿态（不再固定成一张）；
@@ -3028,13 +3099,15 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final free = _freeRatio(area);
     final freePct = (free * 100).round();
     CapturedBoard? image;
-    try {
-      // 截图必须有时限：离屏渲染偶发不返回时不能让 AI 一直转圈，
-      // 超时就退化为纯文本请求（不带图），语义动作照常可解析。
-      image = await BoardCapture.captureRegion(doc, area)
-          .timeout(const Duration(seconds: 3));
-    } catch (_) {
-      image = null;
+    if (sendImage) {
+      try {
+        // 截图必须有时限：离屏渲染偶发不返回时不能让 AI 一直转圈，
+        // 超时就退化为纯文本请求（不带图），语义动作照常可解析。
+        image = await BoardCapture.captureRegion(doc, area)
+            .timeout(const Duration(seconds: 3));
+      } catch (_) {
+        image = null;
+      }
     }
     var obs = BoardObservation.build(
         doc: doc, area: area, image: image, annotations: _annotations);
@@ -3101,18 +3174,20 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           userText: text,
           // AI 主路径 draw_svg 自由作画，不再需要 345 类目录。
           categories: const [],
-          image: obs.image,
+          image: sendImage ? obs.image : null,
           bounds: area,
-          structure: '${obs.summary}\n本次只获准操作当前板，不允许切板或新增板。'
-              '\n板面空白约 $freePct%（估算；空白处可以落笔）。',
-          board: obs.snapshot,
+          structure: sendImage
+              ? '${obs.summary}\n本次只获准操作当前板，不允许切板或新增板。'
+                  '\n板面空白约 $freePct%（估算；空白处可以落笔）。'
+              : '本次不带板面信息（用户的话不涉及板上内容）。',
+          board: sendImage ? obs.snapshot : null,
           repair: repair,
           thinkingOverride: thinking,
           enhance: enhance,
           emptyDirective: emptyDirective,
           palette: palette,
-          history: _intentHistory.turns,
-          projectSummary: projectObs.summary,
+          history: sendImage ? _intentHistory.turns : const [],
+          projectSummary: sendImage ? projectObs.summary : null,
           stepFeedback: feedback ?? stepFeedback,
           maxTokensOverride: maxTokens,
           compact: compact,
@@ -3184,11 +3259,13 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       }
 
       // 局部放大重读：只对需要读板的目标、且模型指出了区域；硬上限 1 次。
-      plan = await _refineByZoom(plan, text, transport, obs.snapshot,
-          enhance: enhance,
-          emptyDirective: emptyDirective,
-          boardEmpty: boardEmpty,
-          palette: palette);
+      if (sendImage) {
+        plan = await _refineByZoom(plan, text, transport, obs.snapshot,
+            enhance: enhance,
+            emptyDirective: emptyDirective,
+            boardEmpty: boardEmpty,
+            palette: palette);
+      }
 
       final reason = validateIntentPlan(plan, boardEmpty: boardEmpty);
       if (reason != null) throw IntentRejected('AI 给的计划不自洽：$reason');

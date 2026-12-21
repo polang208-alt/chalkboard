@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:veneer/veneer.dart';
 import 'package:chalkboard_mvp/ai/ai_config.dart';
 import 'package:chalkboard_mvp/ai/ai_storage.dart' as kv;
+import 'package:chalkboard_mvp/ai/jev_router.dart';
 import 'package:chalkboard_mvp/engine/stroke.dart';
 import 'package:chalkboard_mvp/ui/appearance.dart';
 import 'package:chalkboard_mvp/ui/brush_settings.dart';
@@ -60,6 +61,30 @@ Future<void> _openSettingsVeneer(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// 滚到目标完整落在可视区中间（避开半透明导航栏与底边），再点才点得中。
+///
+/// 用 jumpTo 而不是拖拽：位置可控、不带惯性；贴顶的一行会被半透明导航栏盖住
+/// （点上去其实是导航栏按钮）。
+Future<void> _scrollTo(WidgetTester tester, Finder target, {bool up = false}) async {
+  final scrollable = find.byType(Scrollable).first;
+  final position = tester.state<ScrollableState>(scrollable).position;
+  for (var i = 0; i < 200; i++) {
+    if (target.evaluate().isNotEmpty) {
+      final rect = tester.getRect(target);
+      if (rect.top >= 110 && rect.bottom <= 800) return;
+      // 贴顶 → 往回滚一点；贴底 → 再往下滚一点。
+      final delta = rect.top < 110 ? -160.0 : 160.0;
+      position.jumpTo((position.pixels + delta)
+          .clamp(position.minScrollExtent, position.maxScrollExtent));
+    } else {
+      position.jumpTo((position.pixels + (up ? -300.0 : 300.0))
+          .clamp(position.minScrollExtent, position.maxScrollExtent));
+    }
+    await tester.pumpAndSettle();
+  }
+  fail('滚不到目标：$target');
+}
+
 void main() {
   setUp(() => kv.write(kMachineBrushKey, ''));
 
@@ -80,15 +105,10 @@ void main() {
 
     expect(loadMachineBrush(), BrushKind.chalk, reason: '没配过 → 经典粉笔');
 
-    // 这一节在长列表下方：先滚到可见，再点。
-    await tester.scrollUntilVisible(find.text('AI 与描摹的笔刷'), 300,
-        scrollable: find.byType(Scrollable).first);
-    await tester.pumpAndSettle();
-    expect(find.text('AI 与描摹的笔刷'), findsOneWidget);
-
+    // 这一节在长列表下方：先滚到可视区中间，再点。
     final dry = find.byKey(const ValueKey('machine-brush-chalk_dry'));
-    await tester.ensureVisible(dry);
-    await tester.pumpAndSettle();
+    await _scrollTo(tester, dry);
+    expect(dry, findsOneWidget);
     await tester.tap(dry);
     await tester.pumpAndSettle();
 
@@ -132,15 +152,11 @@ void main() {
     expect(preview.brush, BrushKind.chalk);
 
     final dry = find.byKey(const ValueKey('machine-brush-chalk_dry'));
-    await tester.scrollUntilVisible(dry, 300,
-        scrollable: find.byType(Scrollable).first);
-    await tester.pumpAndSettle();
+    await _scrollTo(tester, dry);
     await tester.tap(dry);
     await tester.pumpAndSettle();
 
-    await tester.scrollUntilVisible(find.byType(StrokePreview), -300,
-        scrollable: find.byType(Scrollable).first);
-    await tester.pumpAndSettle();
+    await _scrollTo(tester, find.byType(StrokePreview), up: true);
     final updated = tester.widget<StrokePreview>(find.byType(StrokePreview));
     expect(updated.brush, BrushKind.chalkDry);
   });
@@ -154,9 +170,7 @@ void main() {
 
     // 笔刷分段在 veneer 上没有 key，按标签文字点。
     final dry = find.text(BrushKind.chalkDry.label);
-    await tester.scrollUntilVisible(dry, 300,
-        scrollable: find.byType(Scrollable).first);
-    await tester.pumpAndSettle();
+    await _scrollTo(tester, dry);
     await tester.tap(dry);
     await tester.pumpAndSettle();
     expect(loadMachineBrush(), BrushKind.chalkDry);
@@ -184,9 +198,7 @@ void main() {
 
     final title = find.text('输出上限');
     final lastOption = find.text('32K');
-    await tester.scrollUntilVisible(lastOption, 300,
-        scrollable: find.byType(Scrollable).first);
-    await tester.pumpAndSettle();
+    await _scrollTo(tester, lastOption);
 
     expect(tester.takeException(), isNull);
     expect(tester.getTopLeft(lastOption).dy,
@@ -210,5 +222,30 @@ void main() {
 
     expect(appearanceMode.value, AppearanceMode.dark);
     expect(kv.read(kAppearanceKey), 'dark');
+  });
+
+  testWidgets('设置页：JEV 路由端点可填可落盘；没 Token 就是未启用', (tester) async {
+    addTearDown(() => JevConfig.save(
+        const JevConfig(endpoint: '', token: '', model: '')));
+    await _openSettings(tester);
+
+    final header = find.text('意图路由 · JEV（可选）');
+    await _scrollTo(tester, header);
+    await _scrollTo(tester, find.textContaining('未启用'));
+    expect(JevConfig.load()?.isUsable, isNot(true));
+
+    final token = find.widgetWithText(CupertinoTextFormFieldRow, 'Token');
+    await _scrollTo(tester, token);
+    await tester.enterText(token, 'test-token');
+    await tester.pump(const Duration(milliseconds: 600)); // 防抖落盘
+    await tester.pumpAndSettle();
+
+    await _scrollTo(tester, find.textContaining('已启用'));
+    final saved = JevConfig.load();
+    expect(saved?.token, 'test-token');
+    expect(saved?.isUsable, isTrue);
+    // 端点 / 模型留空时用默认值。
+    expect(saved?.endpoint, JevConfig.defaultEndpoint);
+    expect(saved?.model, JevConfig.defaultModel);
   });
 }
