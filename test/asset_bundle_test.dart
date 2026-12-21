@@ -34,7 +34,7 @@ void main() {
     'assets/ocr/ppocr_v6_det.onnx': 1000000,
     'assets/ocr/ppocr_v6_rec.onnx': 1000000,
     'assets/ocr/ppocr_v5_korean_rec.onnx': 1000000,
-    'assets/doodles/library.bin': 1000000,
+    'assets/doodles/library.bin': 500000, // top12：345 类 × 12 张 ≈ 0.76MB
   };
 
   test('所有文本资产可加载且非空', () async {

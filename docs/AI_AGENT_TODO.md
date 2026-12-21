@@ -71,7 +71,7 @@
 - [ ] 真机验证：端点是否流式、首步等待时间、Genkit 路径的实际流式行为。
 - [ ] 面板标题「AI 对话」是否改成「AI 助手」。
 - [ ] 作品预设的评测集：同一块板分别按各预设产出，人工打分。
-- [ ] `test/asset_bundle_test.dart` / `test/doodle_library_test.dart` 与当前涂鸦库（top12：4140 样本 / 764445 字节）对不上，4 项失败；属于涂鸦库改动，未处理。
+- [x] `test/asset_bundle_test.dart` / `test/doodle_library_test.dart` 已按 top12 涂鸦库（345 类 × 12 张 / 4140 样本 / 176,982 点 / 764,445 字节）更新断言。
 
 ## 决策记录
 

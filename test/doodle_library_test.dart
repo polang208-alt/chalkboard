@@ -9,52 +9,55 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('DQD1 二进制', () {
-    test('与 quickdraw_lab/verify_binary.py 对账：345 / 27246 / 1223291', () async {
+    test('与 quickdraw_lab/verify_binary.py 对账：345 / 4140 / 176982（top12）', () async {
       final bd = await rootBundle.load(DoodleLibrary.assetPath);
       final lib = DoodleLibrary.fromBytes(bd);
       final s = lib.verify();
       expect(s.categories, 345);
-      expect(s.samples, 27246);
-      expect(s.points, 1223291);
+      expect(s.samples, 4140);
+      expect(s.points, 176982);
       expect(lib.grid, 1024);
     });
 
-    test('8 个短类别恢复精选数量，并剔除人工复核碎片', () async {
+    test('每类保留严格评分 top12：345 类各 12 张', () async {
       final bd = await rootBundle.load(DoodleLibrary.assetPath);
       final lib = DoodleLibrary.fromBytes(bd);
-      const curated = <String, int>{
-        'apple': 70,
-        'circle': 46,
-        'door': 69,
-        'ear': 64,
-        'lipstick': 76,
-        'pear': 67,
-        'square': 53,
-        'triangle': 57,
-      };
-      for (final e in curated.entries) {
-        expect(lib.sampleCount(e.key), e.value, reason: e.key);
-        expect(lib.sample(e.key, e.value - 1), isNotNull, reason: e.key);
-        expect(lib.sample(e.key, e.value), isNull, reason: e.key);
+      expect(lib.categoryCount, 345);
+      for (final name in lib.categories) {
+        expect(lib.sampleCount(name), 12, reason: name);
       }
-      expect(lib.sampleCount('cat'), 80);
-      // 本轮新增的“不完整/碎片”人工剔除也生效。
-      expect(lib.sampleCount('rifle'), 76);
-      expect(lib.sampleCount('trumpet'), 76);
-      expect(lib.sampleCount('leg'), 79);
-      expect(lib.sampleCount('finger'), 78);
+      // 人工复核过的类别都还在（含此前剔除过碎片的那些）。
+      for (final name in const [
+        'apple',
+        'circle',
+        'door',
+        'ear',
+        'lipstick',
+        'pear',
+        'square',
+        'triangle',
+        'cat',
+        'rifle',
+        'trumpet',
+        'leg',
+        'finger',
+      ]) {
+        expect(lib.has(name), isTrue, reason: name);
+        expect(lib.sample(name, 11), isNotNull, reason: name);
+        expect(lib.sample(name, 12), isNull, reason: name);
+      }
     });
 
     test('按需解出单样本，坐标在 0..1024、笔序保留', () async {
       final bd = await rootBundle.load(DoodleLibrary.assetPath);
       final lib = DoodleLibrary.fromBytes(bd);
       expect(lib.has('cat'), isTrue);
-      expect(lib.sampleCount('cat'), 80);
+      expect(lib.sampleCount('cat'), 12);
       final a = lib.sample('cat', 0)!;
-      final b = lib.sample('cat', 79)!;
+      final b = lib.sample('cat', 11)!;
       expect(a.strokes, isNotEmpty);
       expect(b.strokes, isNotEmpty);
-      expect(lib.sample('cat', 80), isNull);
+      expect(lib.sample('cat', 12), isNull);
       expect(lib.sample('不存在的类别', 0), isNull);
       for (final stroke in a.strokes) {
         expect(stroke.length, greaterThanOrEqualTo(2));
