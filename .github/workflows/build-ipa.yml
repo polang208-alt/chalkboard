@@ -2,12 +2,12 @@ name: build-ipa
 
 on:
   push:
-    branches: [main]
+    branches: [main, spike/visual-explanation]
   workflow_dispatch:
 
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
 
@@ -17,8 +17,14 @@ jobs:
           flutter-version: '3.50.1'
           cache: true
 
+      - name: Enable Swift Package Manager
+        run: flutter config --enable-swift-package-manager
+
       - name: Pub get
         run: flutter pub get
+
+      - name: Run tests
+        run: flutter test
 
       - name: Build archive (no codesign)
         run: flutter build ipa --release --no-codesign
