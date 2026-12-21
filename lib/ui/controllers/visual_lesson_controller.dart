@@ -7,28 +7,26 @@ import '../../ai/visual_lesson_transport.dart';
 
 /// 流式「画图 / 图解」在当前板上的运行状态（字幕条与工具坞读它）。
 ///
-/// 只管状态与取消；落笔、锚点与提示仍由 Home 的流程方法驱动。
+/// 只管状态、暂停与取消；落笔、锚点与提示由 Home 的流程方法驱动，
+/// 板书本身走 agent 循环（`runToolAgent` + 板书适配器）。
 class VisualLessonController extends ChangeNotifier {
-  VisualLessonTransport? _transport;
+  void Function()? _cancel;
   AiBoardMode _mode = AiBoardMode.explain;
-  bool _receiving = false;
+  bool _running = false;
   bool _writing = false;
   bool _paused = false;
   bool _stopRequested = false;
-  int _received = 0;
   int _written = 0;
   String _title = '';
   String _caption = '';
   final Stopwatch _clock = Stopwatch();
   Timer? _ticker;
 
-  bool get busy => _receiving || _writing;
-  bool get receiving => _receiving;
+  bool get busy => _running || _writing;
   bool get writing => _writing;
   bool get paused => _paused;
   bool get stopRequested => _stopRequested;
   AiBoardMode get mode => _mode;
-  int get received => _received;
   int get written => _written;
   String get title => _title;
   String get caption => _caption;
@@ -36,14 +34,14 @@ class VisualLessonController extends ChangeNotifier {
   /// 从开始接收算起的等待时长（状态条显示「已等 N 秒」）。
   Duration get elapsed => _clock.elapsed;
 
-  void begin(VisualLessonTransport transport, AiBoardMode mode) {
-    _transport = transport;
+  /// [cancel] 断开传输（板书适配器的 cancel）。
+  void begin(void Function() cancel, AiBoardMode mode) {
+    _cancel = cancel;
     _mode = mode;
-    _receiving = true;
+    _running = true;
     _writing = false;
     _paused = false;
     _stopRequested = false;
-    _received = 0;
     _written = 0;
     _title = '';
     _caption = '';
@@ -54,17 +52,6 @@ class VisualLessonController extends ChangeNotifier {
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (busy) notifyListeners();
     });
-    notifyListeners();
-  }
-
-  void stepReceived() {
-    _received++;
-    notifyListeners();
-  }
-
-  /// 传输结束（正常收齐或失败）：不再接收，已收到的步骤继续落笔。
-  void transportDone() {
-    _receiving = false;
     notifyListeners();
   }
 
@@ -92,14 +79,14 @@ class VisualLessonController extends ChangeNotifier {
   void requestStop() {
     if (!busy) return;
     _stopRequested = true;
-    _transport?.cancel();
+    _cancel?.call();
     notifyListeners();
   }
 
   void end() {
-    _transport?.cancel();
-    _transport = null;
-    _receiving = false;
+    _cancel?.call();
+    _cancel = null;
+    _running = false;
     _writing = false;
     _paused = false;
     _stopRequested = false;
@@ -112,8 +99,8 @@ class VisualLessonController extends ChangeNotifier {
   @override
   void dispose() {
     // 页面销毁时还在接收：断开传输，别让迟到的步骤再进来。
-    _transport?.cancel();
-    _transport = null;
+    _cancel?.call();
+    _cancel = null;
     _ticker?.cancel();
     _ticker = null;
     super.dispose();

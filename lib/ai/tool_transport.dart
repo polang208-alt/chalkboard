@@ -64,8 +64,10 @@ abstract class ToolTransport {
 }
 
 /// 工具定义（OpenAI function calling 格式），由技能注册表生成。
-List<Map<String, dynamic>> boardToolDefinitions() => [
-      for (final s in exposedBoardSkills)
+/// [skills] 缺省 = 全部对模型开放的技能；画图 / 图解这类只发文字的运行只传板书技能。
+List<Map<String, dynamic>> boardToolDefinitions({Iterable<BoardSkill>? skills}) =>
+    [
+      for (final s in skills ?? exposedBoardSkills)
         {
           'type': 'function',
           'function': {

@@ -334,6 +334,11 @@ class _SkillRun {
     run.navigation.add(a);
     run.summary.add(a.summary);
   }
+
+  /// 板书步骤：由 Home 的板书执行器展开（按 360×260 的板映射到空位再落笔）。
+  static Future<void> lessonStep(_SkillRun run, IntentAction a) async {
+    run.warnings.add('板书步骤不在意图执行器里展开');
+  }
 }
 
 /// 技能分派表：每个 [IntentKind] 一个处理函数（与注册表一一对应）。
@@ -351,4 +356,5 @@ final Map<IntentKind, Future<void> Function(_SkillRun, IntentAction)>
   IntentKind.addBoard: _SkillRun.view,
   IntentKind.focusRegion: _SkillRun.view,
   IntentKind.fitBoard: _SkillRun.view,
+  IntentKind.lessonStep: _SkillRun.lessonStep,
 };

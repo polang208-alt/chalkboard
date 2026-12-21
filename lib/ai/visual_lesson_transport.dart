@@ -25,7 +25,9 @@ typedef LessonStep = ({String title, String caption, List<LessonMark> marks});
 const visualLessonExample = '为什么分数乘法 1/2 × 1/3 等于 1/6？用一个长方形的分格解释。';
 const _maxSteps = 4;
 const _idle = Duration(minutes: 2);
-const _boardRules =
+
+/// 板书规则（JSON Lines 与工具调用两种模式共用）。
+const String lessonBoardRules =
     '''每步格式：{"title":"标题（32字内）","caption":"一句通俗解释（120字内）","marks":[{"kind":"line","color":"white","points":[[45,65],[285,65],[285,209],[45,209],[45,65]]}]}。
 所有步骤共用一张 360×260 的板，左上为原点，允许 x=18..342、y=18..242；旧线和字仍在，只追加新笔迹，不重复描旧图。
 每步 1–6 个 marks，颜色只用 white/yellow/blue。kind 为 line（折线，2–8 个点；闭合则首尾相同）、arrow（起点和终点）、label（一个居中坐标，并带 text 字段，最长 12 字）、ellipse（外接框左上、右下）、curve（三次贝塞尔，起点、两个控制点、终点；可追加一段的两个控制点和终点）。保留留白，预留位置给后续变化。''';
@@ -34,10 +36,10 @@ String _promptFor(AiBoardMode mode, {bool structured = false}) {
   final instructions = switch (mode) {
     AiBoardMode.draw =>
       '''你是中文粉笔画师。按用户要求用 1 到 4 个步骤画一幅辨识度高的简笔画，而不是讲解题目。先轮廓，再关键特征，最后按需补色或用线条强调。用 ellipse 和 curve 表现曲线。不要把主体名称写出来当作画。你画在一块独立的空白区域里，不假设存在旧图。
-$_boardRules''',
+$lessonBoardRules''',
     _ =>
       '''你是中文板书老师。优先用 2 到 3 个简短的关键步骤说明为什么，最多 4 步。每步一句说明、只添加必要的图元，不重复画已有线条；用整数坐标，省略装饰。不要猜缺失条件，核对分格、数量、边长和面积。直接输出板书，不写推导草稿或额外文字。
-$_boardRules''',
+$lessonBoardRules''',
   };
   return '$instructions\n${structured ? '只输出一个 JSON 对象，唯一的键是 steps，值是按顺序排列的步骤数组。不能用图说明时返回 {"steps":[]}。' : '只输出 JSON Lines（每行一个完整步骤对象），不写数组、Markdown 或结束标记。不能用图说明时只输出 {"unsupported":true}。'}';
 }
@@ -435,6 +437,11 @@ Map<String, dynamic> _jsonObject(String text) {
 
 LessonFailure _invalidStep(int number, String detail) =>
     LessonFailure(LessonFailureKind.invalidStep, '第 $number 步未落笔：$detail');
+
+/// 一步板书数据的本地校验（JSON Lines 与工具调用共用）：字段、图元种类、
+/// 坐标范围（360×260 的板，x 18..342、y 18..242）不合规就抛 [LessonFailure]。
+LessonStep parseLessonStepData(Map<String, dynamic> data, {int number = 1}) =>
+    _parseStep(data, number);
 
 LessonStep _parseStep(Map<String, dynamic> data, int number) {
   Never invalid(String detail) => throw _invalidStep(number, detail);

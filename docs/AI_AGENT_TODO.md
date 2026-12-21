@@ -39,11 +39,16 @@
 
 ## 3. 阶段三：图解图元也变 skill，共用运行时
 
-- [ ] 折线 / 箭头 / 标签 / 椭圆 / 曲线变成 skill；`VisualLessonTransport` 收成「兼容适配器」。
-- [ ] 节奏、流式、字幕由运行时统一处理（不再两套）。
-- [ ] 删除 `StreamLessonPage` 与 `docs/VISUAL_EXPLANATION_SPIKE.md` 里的「临时板」表述。
-- 验收：画图 / 图解 / 当前板三条路径共用一套循环与状态条。
-- 风险：中。
+- [x] 板书步骤入注册表：`lesson_step`（标题 + 说明 + 折线 / 箭头 / 标签 / 椭圆 / 曲线），只在工具调用里出现，不进 JSON 计划。
+- [x] `VisualLessonTransport` 收成兼容适配器（`LessonStepsToolTransport`）：每一步翻译成一次 `lesson_step` 工具调用，流结束 / 失败 / 取消原样传给循环。
+- [x] 画图 / 图解改走同一个 agent 循环（`runToolAgent`）：预算、暂停、停止、撤销单元、字幕由运行时统一处理。
+- [x] 「当前板」agent 也能调 `lesson_step`（同一轮多步共用一个锚点）。
+- [x] 删除 `StreamLessonPage` 与 `stream_lesson_board.dart`；`docs/VISUAL_EXPLANATION_SPIKE.md` 去掉「临时板」表述。
+- [ ] 画图 / 图解默认仍走板书流（一次流式响应，首步快）；原生工具调用的板书路径还没有做，也没有在真机对比过延迟。
+- [ ] 长按「智能完善」仍在 JSON 路径（等作品策略与校验者到位后一起迁）。
+- [ ] 板面观察只有文字快照，没有「重新截图」的工具（`observe_board`）。
+- 验收：新增 `test/lesson_tool_transport_test.dart`；`visual_lesson_board_test` / `visual_lesson_dispose_test` 改为走适配器；全量测试通过。
+- 风险：中（板书路径换运行时；已在测试里覆盖停止、失败、销毁）。
 
 ## 4. 阶段四：校验者 + 作品策略
 

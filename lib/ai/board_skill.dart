@@ -44,6 +44,9 @@ enum IntentKind {
 
   /// 无限画布：把当前内容适配到视野（板组 no-op）。
   fitBoard,
+
+  /// 板书的一步（标题 + 说明 + 图元）：只在工具调用里出现，不进 JSON 计划。
+  lessonStep,
 }
 
 /// 技能的作用范围：决定本地怎么处理。
@@ -68,6 +71,7 @@ class BoardSkill {
     this.properties = const {},
     this.aliases = const [],
     this.exposed = true,
+    this.inPlan = true,
   });
 
   final IntentKind kind;
@@ -92,11 +96,18 @@ class BoardSkill {
   /// 是否对模型开放（false = 只给本地兜底用）。
   final bool exposed;
 
+  /// 是否出现在 JSON 计划的 schema 与动作清单里
+  /// （板书步骤只在工具调用里出现，所以是 false）。
+  final bool inPlan;
+
   /// 提示词里的写法：`write{text,rect}`。
   String get promptToken => properties.isEmpty
       ? type
       : '$type{${properties.keys.join(',')}}';
 }
+
+/// 板书步骤工具的 type（画图 / 图解与「当前板」agent 共用）。
+const String lessonStepToolType = 'lesson_step';
 
 const Map<String, dynamic> kRectSchema = {
   'type': 'array',
@@ -115,6 +126,37 @@ const Map<String, dynamic> kPointSchema = {
 const Map<String, dynamic> _string = {'type': 'string'};
 const Map<String, dynamic> _number = {'type': 'number'};
 const Map<String, dynamic> _integer = {'type': 'integer'};
+
+/// 板书图元列表（lesson_step 的 marks 参数）。
+const Map<String, dynamic> _lessonMarksSchema = {
+  'type': 'array',
+  'minItems': 1,
+  'maxItems': 6,
+  'items': {
+    'type': 'object',
+    'required': ['kind', 'color', 'points'],
+    'properties': {
+      'kind': {
+        'type': 'string',
+        'enum': ['line', 'arrow', 'label', 'ellipse', 'curve'],
+      },
+      'color': {
+        'type': 'string',
+        'enum': ['white', 'yellow', 'blue'],
+      },
+      'points': {
+        'type': 'array',
+        'items': {
+          'type': 'array',
+          'items': {'type': 'number'},
+          'minItems': 2,
+          'maxItems': 2,
+        },
+      },
+      'text': {'type': 'string'},
+    },
+  },
+};
 
 /// 全部画板技能。每个 [IntentKind] 恰好一个。
 const List<BoardSkill> kBoardSkills = [
@@ -220,6 +262,20 @@ const List<BoardSkill> kBoardSkills = [
     scope: SkillScope.view,
     aliases: ['fitboard', 'fit'],
   ),
+  BoardSkill(
+    kind: IntentKind.lessonStep,
+    type: lessonStepToolType,
+    description: '写一步板书：标题 + 一句说明 + 1–6 个图元（折线 / 箭头 / 标签 / 椭圆 / 曲线），'
+        '画在板面上；讲题或画图都按步骤来',
+    scope: SkillScope.content,
+    inPlan: false,
+    required: ['title', 'caption', 'marks'],
+    properties: {
+      'title': _string,
+      'caption': _string,
+      'marks': _lessonMarksSchema,
+    },
+  ),
 ];
 
 /// 按动作种类查技能；注册表覆盖全部种类，理论上不会为 null。
@@ -246,9 +302,13 @@ BoardSkill? boardSkillForType(String raw, {bool hasSvg = false}) {
   return null;
 }
 
-/// 对模型开放的技能（按协议里的固定顺序）。
+/// 对模型开放的技能（工具定义用；按协议里的固定顺序）。
 Iterable<BoardSkill> get exposedBoardSkills =>
     kBoardSkills.where((s) => s.exposed);
+
+/// JSON 计划里可以出现的动作（板书步骤只在工具调用里出现，不在此列）。
+Iterable<BoardSkill> get planActionSkills =>
+    kBoardSkills.where((s) => s.exposed && s.inPlan);
 
 /// 一个技能的 JSON schema（判别式：type 是常量，color 可选，其余按技能参数）。
 Map<String, dynamic> boardActionSchema(BoardSkill s) => {
@@ -264,5 +324,5 @@ Map<String, dynamic> boardActionSchema(BoardSkill s) => {
 
 /// 提示词里的动作清单（由注册表生成）。
 String boardActionPromptLine() =>
-    '动作：${[for (final s in exposedBoardSkills) s.promptToken].join('、')}；'
+    '动作：${[for (final s in planActionSkills) s.promptToken].join('、')}；'
     'rect=[x,y,宽,高]；每个动作都可以加一个 color 字段。';

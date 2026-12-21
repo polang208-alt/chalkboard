@@ -11,10 +11,14 @@ class ToolAgentConfig {
   final Duration maxDuration;
   final int maxNoProgressSteps;
 
+  /// 每一步（一次模型回复）执行完后的停顿：板书用它留出读字幕的时间。
+  final Duration stepHold;
+
   const ToolAgentConfig({
     this.maxSteps = 6,
     this.maxDuration = const Duration(seconds: 90),
     this.maxNoProgressSteps = 2,
+    this.stepHold = Duration.zero,
   });
 }
 
@@ -99,6 +103,7 @@ Future<ToolAgentResult> runToolAgent({
       parse,
   required String Function() boardSnapshot,
   required bool Function() isCancelled,
+  bool Function()? shouldHold,
   void Function(int step)? onStep,
   ToolAgentConfig config = const ToolAgentConfig(),
   DateTime Function() now = DateTime.now,
@@ -111,8 +116,17 @@ Future<ToolAgentResult> runToolAgent({
   ToolAgentResult stop(String reason, {Object? error}) =>
       ToolAgentResult(steps, reason, error: error, finalText: finalText);
 
+  /// 暂停中：等用户继续（取消优先）。返回 true = 已取消。
+  Future<bool> hold() async {
+    while (shouldHold?.call() == true) {
+      if (isCancelled()) return true;
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+    }
+    return isCancelled();
+  }
+
   for (var step = 1; step <= config.maxSteps; step++) {
-    if (isCancelled()) return stop('cancelled');
+    if (await hold()) return stop('cancelled');
     if (now().difference(start) >= config.maxDuration) return stop('timeout');
     onStep?.call(step);
 
@@ -136,7 +150,7 @@ Future<ToolAgentResult> runToolAgent({
     var changed = false;
     var viewChanged = false;
     for (final call in turn.calls) {
-      if (isCancelled()) return stop('cancelled');
+      if (await hold()) return stop('cancelled');
       final reply = await _runCall(
         call,
         execute: execute,
@@ -164,6 +178,9 @@ Future<ToolAgentResult> runToolAgent({
     noProgress = (changed || strokes > 0) ? 0 : noProgress + 1;
     if (noProgress >= config.maxNoProgressSteps) return stop('noProgress');
     if (step == config.maxSteps) break;
+    if (config.stepHold > Duration.zero && !isCancelled()) {
+      await Future<void>.delayed(config.stepHold);
+    }
   }
   return stop('maxSteps');
 }

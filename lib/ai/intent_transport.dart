@@ -518,7 +518,7 @@ final Map<String, dynamic> intentPlanJsonSchema = <String, dynamic>{
       'type': 'array',
       'items': <String, dynamic>{
         'oneOf': <Map<String, dynamic>>[
-          for (final skill in exposedBoardSkills) boardActionSchema(skill),
+          for (final skill in planActionSkills) boardActionSchema(skill),
         ],
       },
     },

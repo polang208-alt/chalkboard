@@ -19,8 +19,12 @@ void main() {
     test('作用范围：新增内容 / 修饰重排 / 视图', () {
       Set<IntentKind> of(SkillScope scope) =>
           {for (final s in kBoardSkills) if (s.scope == scope) s.kind};
-      expect(of(SkillScope.content),
-          {IntentKind.write, IntentKind.draw, IntentKind.drawSvg});
+      expect(of(SkillScope.content), {
+        IntentKind.write,
+        IntentKind.draw,
+        IntentKind.drawSvg,
+        IntentKind.lessonStep,
+      });
       expect(of(SkillScope.decoration), {
         IntentKind.move,
         IntentKind.box,
@@ -36,9 +40,9 @@ void main() {
       });
     });
 
-    test('对模型开放的动作：draw（Quick Draw）不开放，其余按协议顺序', () {
+    test('JSON 计划里的动作：draw（Quick Draw）与 lesson_step 不在其中，其余按协议顺序', () {
       expect(
-        exposedBoardSkills.map((s) => s.type).toList(),
+        planActionSkills.map((s) => s.type).toList(),
         [
           'write',
           'draw_svg',
@@ -53,6 +57,12 @@ void main() {
           'fit_board',
         ],
       );
+      // 板书步骤只在工具调用里出现。
+      expect(planActionSkills.map((s) => s.kind), isNot(contains(IntentKind.lessonStep)));
+      expect(exposedBoardSkills.map((s) => s.type), contains(lessonStepToolType));
+      final lesson = boardSkillFor(IntentKind.lessonStep)!;
+      expect(lesson.inPlan, isFalse);
+      expect(lesson.required, ['title', 'caption', 'marks']);
     });
 
     test('type 与别名解析（含 draw 带 svg 路径 → draw_svg）', () {
@@ -92,7 +102,7 @@ void main() {
       final schema = intentPlanJsonSchema['properties']['actions']['items']
           ['oneOf'] as List;
       expect(schema.map((v) => v['properties']['type']['const']).toList(),
-          exposedBoardSkills.map((s) => s.type).toList());
+          planActionSkills.map((s) => s.type).toList());
       for (final v in schema) {
         expect(v['required'], contains('type'));
         expect(v['additionalProperties'], isTrue);

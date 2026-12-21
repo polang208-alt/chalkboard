@@ -39,6 +39,7 @@ import '../ai/intent_loop.dart' show IntentLoopResult, StepCommit, StepReport;
 import '../ai/intent_plan.dart';
 import '../ai/intent_transport.dart';
 import '../ai/lesson_strokes.dart';
+import '../ai/lesson_tool_transport.dart';
 import '../ai/project_observation.dart';
 import '../ai/tool_agent.dart';
 import '../ai/tool_transport.dart';
@@ -1999,6 +2000,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   /// 工具调用通道（agent 运行时；取消时由 [_cancelIntent] 断开）。
   ToolTransport? _toolTransport;
 
+  /// 「当前板」agent 这一轮里板书的锚点（多步共用；每轮重置）。
+  ui.Rect? _toolLessonAnchor;
+
   /// 一步式意图流程：规划 → 避让 → 落笔 → A/B/C 提示。
   /// 全程在弹窗关闭后进行，用户不用在弹窗里等。
   Future<void> _runIntent(String text) async {
@@ -2297,7 +2301,18 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     );
   }
 
-  /// 流式流程：接收（只发文字）→ 逐步落笔到当前板 → B/C 提示。
+  /// 板书锚点：可见画布里的一块空位（同一轮板书的所有步骤共用）。
+  ui.Rect _lessonAnchor() {
+    final area = _placementArea();
+    return IntentLayout.placeAll(
+      desired: [_lessonRect(area)],
+      area: area,
+      occupied: _occupiedRects(),
+    ).rects.first;
+  }
+
+  /// 画图 / 图解：只发文字；板书流经适配器变成 `lesson_step` 工具调用，
+  /// 与「当前板」共用同一个 agent 循环（预算、暂停、停止、撤销单元）。
   ///
   /// 每步一个撤销单元；失败或停止时已经落下的步骤保留。锚点在第一步前定一次，
   /// 后续步骤沿用同一映射（板书的后一步要接在前一步的图形上）。
@@ -2322,76 +2337,119 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     if (placed.hasOverlap) {
       warnings.add('空位不足：有内容会压到已有笔迹');
     }
-    final transport = ChalkboardHome.debugLessonTransport?.call(cfg) ??
-        AdaptiveVisualLessonTransport(cfg);
+    final transport = LessonStepsToolTransport(
+      ChalkboardHome.debugLessonTransport?.call(cfg) ??
+          AdaptiveVisualLessonTransport(cfg),
+      question: text,
+      mode: mode,
+    );
     _dismissAiNotice();
     _aiRetry = null;
     _aiWorkShowTimer?.cancel();
     _aiWorkPhase = null;
-    _lesson.begin(transport, mode);
-    final steps = <LessonStep>[];
-    var ended = false;
-    Object? failure;
-    final subscription = transport.generate(text, mode: mode).listen(
-      (step) {
-        if (!mounted) return;
-        steps.add(step);
-        _lesson.stepReceived();
+    _lesson.begin(transport.cancel, mode);
+    final result = await runToolAgent(
+      messages: [
+        {'role': 'system', 'content': lessonToolSystemPrompt(mode)},
+        {'role': 'user', 'content': text},
+      ],
+      transport: transport,
+      execute: (a) => _executeLessonStep(a.payload! as LessonStep, target,
+          doc: doc, trackLesson: true),
+      parse: (skill, args, parseWarnings) {
+        if (skill.kind != IntentKind.lessonStep) {
+          parseWarnings.add('这个模式只能用 $lessonStepToolType');
+          return null;
+        }
+        return _parseToolArgs(skill, args, null, ChalkPalette.builtin,
+            parseWarnings);
       },
-      onDone: () {
-        if (!mounted) return;
-        ended = true;
-        _lesson.transportDone();
+      boardSnapshot: () {
+        final d = _activeDoc;
+        final n = d.strokes.where((s) => !s.style.eraser).length;
+        return '板面：rev ${d.revision}，共 $n 笔';
       },
-      onError: (Object error) {
-        if (!mounted) return;
-        failure = error;
-        ended = true;
-        _lesson.transportDone();
-      },
-      cancelOnError: true,
+      // 画板被切走、页面已销毁都当停止：不再往旧板上写。
+      isCancelled: () =>
+          _lesson.stopRequested || !mounted || !identical(doc, _activeDoc),
+      shouldHold: () => _lesson.paused,
+      config: const ToolAgentConfig(stepHold: _stepHold),
     );
+    if (!mounted) return;
+    final written = _lesson.written;
+    final stopped = _lesson.stopRequested;
+    _lesson.end();
+    warnings.addAll([for (final s in result.steps) ...s.warnings]);
+    Object? failure = result.stopReason == 'error' ? result.error : null;
+    if (failure == null && !stopped) {
+      failure = switch (result.stopReason) {
+        'done' when result.steps.isEmpty => const LessonFailure(
+            LessonFailureKind.unsupported, '这个请求没有生成可画的步骤，请试试较简单的图或题目'),
+        'timeout' => const FormatException('等待模型超时'),
+        'maxSteps' => const FormatException('步骤太多，已停在上限'),
+        'noProgress' => const FormatException('连续几步没有新内容'),
+        _ => null,
+      };
+    }
+    _finishVisualLesson(text, mode, written, stopped, failure, warnings);
+  }
+
+  /// 工具参数 → 动作：板书步骤走板书解析（坐标在 360×260 的板上），
+  /// 其余走 JSON 计划的字段解析（共用上限与截图坐标映射）。
+  IntentAction? _parseToolArgs(
+    BoardSkill skill,
+    Map args,
+    CapturedBoard? image,
+    ChalkPalette palette,
+    List<String> warnings,
+  ) {
+    if (skill.kind == IntentKind.lessonStep) {
+      try {
+        return IntentAction(
+          kind: IntentKind.lessonStep,
+          payload: parseLessonStepData(Map<String, dynamic>.from(args)),
+        );
+      } on FormatException catch (e) {
+        warnings.add(e.message);
+        return null;
+      }
+    }
+    return parseToolAction(skill, args, image, palette, warnings);
+  }
+
+  /// 执行一步板书：图元 → 笔画规格 → 按人类节奏落笔（一步一个撤销单元）。
+  ///
+  /// [trackLesson] 为真时把这一步的标题 / 说明交给字幕条（画图 / 图解模式）。
+  Future<ToolExecution> _executeLessonStep(
+    LessonStep step,
+    ui.Rect target, {
+    BoardDocument? doc,
+    bool trackLesson = false,
+  }) async {
+    final d = doc ?? _activeDoc;
+    if (!identical(d, _activeDoc)) {
+      return const ToolExecution(rejected: '画板已切换，已停止');
+    }
+    if (trackLesson) _lesson.stepStarted(step);
+    final built = await LessonStrokes.toSpecs(step,
+        target: target, colorOf: _lessonColor);
+    d.beginBatch();
     try {
-      while (mounted && !_lesson.stopRequested) {
-        if (!identical(doc, _activeDoc)) {
-          failure = const IntentRejected('画板已切换，已停止');
-          break;
-        }
-        if (_lesson.paused || _lesson.written >= steps.length) {
-          if (ended && _lesson.written >= steps.length) break;
-          await Future<void>.delayed(const Duration(milliseconds: 40));
-          continue;
-        }
-        final step = steps[_lesson.written];
-        _lesson.stepStarted(step);
-        final built = await LessonStrokes.toSpecs(step,
-            target: target, colorOf: _lessonColor);
-        warnings.addAll(built.warnings);
-        doc.beginBatch();
-        try {
-          if (built.strokes.isNotEmpty) {
-            await _writeIntentStrokes(built.strokes,
-                doc: doc, cancelled: () => _lesson.stopRequested);
-          }
-        } finally {
-          doc.endBatch();
-        }
-        if (!mounted) break; // 页面已销毁：不再碰控制器。
-        _lesson.stepFinished();
-        // 步骤之间停一下：字幕读得完，也看得清「一步一个台阶」。
-        if (!_lesson.stopRequested) {
-          await Future<void>.delayed(_stepHold);
-        }
-      }
+      final added = built.strokes.isEmpty
+          ? const <Stroke>[]
+          : await _writeIntentStrokes(built.strokes,
+              doc: d,
+              cancelled: () =>
+                  _lesson.stopRequested || _aiIntent.cancelRequested);
+      if (trackLesson && mounted) _lesson.stepFinished();
+      return ToolExecution(
+        strokes: added.length,
+        changed: added.isNotEmpty,
+        summary: ['板书：${step.title}'],
+        warnings: built.warnings,
+      );
     } finally {
-      // 不等 cancel 完成：传输已由控制器断开，收尾提示不能被它拖住。
-      unawaited(subscription.cancel());
-      if (mounted) {
-        final written = _lesson.written;
-        final stopped = _lesson.stopRequested;
-        _lesson.end();
-        _finishVisualLesson(text, mode, written, stopped, failure, warnings);
-      }
+      d.endBatch();
     }
   }
 
@@ -2507,9 +2565,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final waited = _lesson.elapsed.inSeconds;
     final progress = current == 0
         ? (waited > 0 ? '正在等第一步…已等 $waited 秒' : '正在等第一步…')
-        : (_lesson.received > current
-            ? '第 $current 步（已收到 ${_lesson.received} 步）'
-            : '第 $current 步');
+        : '第 $current 步';
     return ConstrainedBox(
       constraints: BoxConstraints(minWidth: 200, maxWidth: maxWidth),
       child: Container(
@@ -2684,6 +2740,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     ];
     final transport = _toolTransport =
         ChalkboardHome.debugToolTransport?.call(cfg) ?? HttpToolTransport(cfg);
+    _toolLessonAnchor = null;
     ToolAgentResult result;
     try {
       result = await runToolAgent(
@@ -2691,7 +2748,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         transport: transport,
         execute: _executeToolAction,
         parse: (skill, args, warnings) =>
-            parseToolAction(skill, args, image, palette, warnings),
+            _parseToolArgs(skill, args, image, palette, warnings),
         boardSnapshot: () {
           final d = _activeDoc;
           final n = d.strokes.where((s) => !s.style.eraser).length;
@@ -2703,6 +2760,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       );
     } finally {
       _toolTransport = null;
+      _toolLessonAnchor = null;
     }
     if (!mounted) return;
     _aiIntent.endPlanning();
@@ -2721,6 +2779,15 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   Future<ToolExecution> _executeToolAction(IntentAction a) async {
     if (a.kind == IntentKind.switchBoard || a.kind == IntentKind.addBoard) {
       return const ToolExecution(rejected: '此请求只获准操作当前板，不会切板或新增板');
+    }
+    if (a.kind == IntentKind.lessonStep) {
+      final step = a.payload;
+      if (step is! LessonStep) {
+        return const ToolExecution(rejected: '板书步骤数据无效');
+      }
+      // 同一次运行里的多步板书共用一个锚点（后一步要接在前一步的图形上）。
+      final anchor = _toolLessonAnchor ??= _lessonAnchor();
+      return _executeLessonStep(step, anchor);
     }
     final doc = _activeDoc;
     _onAiWorkPhase(AiWorkPhase.writing);

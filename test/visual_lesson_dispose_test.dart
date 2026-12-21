@@ -1,4 +1,4 @@
-// 回归：页面销毁后，迟到的流事件与落笔循环不得再触碰已释放的控制器。
+// 回归：页面销毁后，agent 循环与迟到的板书步骤不得再触碰已释放的控制器。
 import 'dart:async';
 import 'dart:ui' show Offset;
 
@@ -25,15 +25,27 @@ class _ManualTransport implements VisualLessonTransport {
   void cancel() {}
 }
 
+const _step = (
+  title: '轮廓',
+  caption: '先画轮廓',
+  marks: [
+    (
+      kind: 'line',
+      color: 'white',
+      points: [Offset(40, 40), Offset(200, 40)],
+      text: null,
+    ),
+  ],
+);
+
 void main() {
-  testWidgets('页面销毁后迟到的流事件不再触碰控制器', (tester) async {
+  Future<void> boot(WidgetTester tester, _ManualTransport transport) async {
     saveStudioMode(StudioMode.paged);
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     AiConfig.save(const AiConfig(
         endpoint: 'http://127.0.0.1:9/v1', apiKey: 'k', model: 'm'));
-    final transport = _ManualTransport();
     ChalkboardHome.debugLessonTransport = (_) => transport;
     addTearDown(() async {
       ChalkboardHome.debugLessonTransport = null;
@@ -51,24 +63,32 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(find.byKey(const Key('lesson-working')), findsOneWidget);
+  }
 
-    // 生成中途页面销毁。
+  testWidgets('等第一步时页面销毁：循环自己退出，不碰已释放的控制器', (tester) async {
+    final transport = _ManualTransport();
+    await boot(tester, transport);
+
     await tester.pumpWidget(const SizedBox.shrink());
-    transport.controller.add((
-      title: '轮廓',
-      caption: '先画轮廓',
-      marks: [
-        (
-          kind: 'line',
-          color: 'white',
-          points: const [Offset(40, 40), Offset(200, 40)],
-          text: null,
-        ),
-      ],
-    ));
-    await transport.controller.close();
-    // 让落笔循环里挂着的定时器走完：循环必须自己退出，不抛「used after disposed」。
-    for (var i = 0; i < 4; i++) {
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('落笔中途页面销毁：这一笔收完就停，不碰已释放的控制器', (tester) async {
+    final transport = _ManualTransport();
+    await boot(tester, transport);
+
+    transport.controller.add(_step);
+    for (var i = 0; i < 100; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      if (find.textContaining('先画轮廓').evaluate().isNotEmpty) break;
+    }
+    expect(find.textContaining('先画轮廓'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    for (var i = 0; i < 12; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(tester.takeException(), isNull);

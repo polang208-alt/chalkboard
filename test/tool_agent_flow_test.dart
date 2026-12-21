@@ -161,6 +161,49 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
   });
 
+  testWidgets('当前板 agent 调 lesson_step：板书落在当前板，工具结果回传', (tester) async {
+    final transport = _ScriptedToolTransport([
+      _turn([
+        ToolCall(
+          id: 'a',
+          name: 'lesson_step',
+          arguments: jsonEncode({
+            'title': '第一步',
+            'caption': '先画一个长方形',
+            'marks': [
+              {
+                'kind': 'line',
+                'color': 'white',
+                'points': [
+                  [40, 40],
+                  [200, 40],
+                  [200, 160],
+                ],
+              },
+            ],
+          }),
+        ),
+      ]),
+      _turn([], content: '讲完了'),
+    ]);
+    ChalkboardHome.debugToolTransport = (_) => transport;
+    addTearDown(() => ChalkboardHome.debugToolTransport = null);
+    await boot(tester);
+
+    await submitEdit(tester, '把这一步讲清楚');
+    await pumpUntilStrokes(tester);
+    expect(aiStrokes(tester), isNotEmpty);
+    // 等第二轮请求发出（带着工具结果）。
+    for (var i = 0; i < 100 && transport.sent.length < 2; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(transport.sent, hasLength(2));
+    final reply = transport.sent.last
+        .firstWhere((m) => m['role'] == 'tool')['content'] as String;
+    expect(reply, contains('板书：第一步'));
+    await tester.pump(const Duration(seconds: 31));
+  });
+
   testWidgets('端点不支持工具调用：退回 JSON 计划', (tester) async {
     final intent = _ScriptedIntentTransport();
     ChalkboardHome.debugToolTransport = (_) => _UnsupportedToolTransport();

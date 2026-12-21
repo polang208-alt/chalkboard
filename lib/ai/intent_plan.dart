@@ -197,6 +197,9 @@ class IntentAction {
   /// switch_board：目标板下标（0-based）。
   final int? board;
 
+  /// 非 JSON 计划动作的附加数据（板书步骤：lesson_step 的解析结果）。
+  final Object? payload;
+
   const IntentAction({
     required this.kind,
     this.rect,
@@ -211,6 +214,7 @@ class IntentAction {
     this.at,
     this.color,
     this.colorName,
+    this.payload,
   });
 
   /// 卡片上给用户看的一句话（不含坐标；带颜色时附色名）。
@@ -228,6 +232,7 @@ class IntentAction {
       IntentKind.addBoard => '新增一块黑板',
       IntentKind.focusRegion => '聚焦一块区域',
       IntentKind.fitBoard => '适配画面',
+      IntentKind.lessonStep => '板书一步',
     };
     final n = colorName;
     return n == null ? base : '$base · $n';
@@ -749,6 +754,11 @@ IntentAction? _buildIntentAction(
 
     case IntentKind.fitBoard:
       return IntentAction(kind: kind, label: label);
+
+    case IntentKind.lessonStep:
+      // 板书步骤只在工具调用里出现；JSON 计划里出现就跳过并告警。
+      warnings.add('JSON 计划不支持 lesson_step（板书步骤只在工具调用里出现），已跳过');
+      return null;
   }
 }
 
@@ -771,6 +781,7 @@ IntentAction _mapToWorld(IntentAction a, CapturedBoard img) {
     arrowFrom: point(a.arrowFrom),
     arrowTo: point(a.arrowTo),
     at: a.at == null ? null : img.toWorld(ui.Offset(0, a.at!)).dy,
+    payload: a.payload,
   );
 }
 
@@ -1017,6 +1028,8 @@ String toolSystemPrompt({
       '· 颜色：color 只能从这些粉笔色名里选：${palette.names.join('、')}；不写就用默认色。\n'
       '· 画任何东西（物体、场景、图形）都用 draw_svg：svg 是标准 SVG path 的 d 字符串'
       '（M/L/H/V/C/Q/T/S/A/Z），坐标 0~100；rect 是目标区域。\n'
+      '· 要分步骤讲清一件事或画一幅画时，用 $lessonStepToolType（title、caption、marks），'
+      '每完成一步调用一次；同一轮板书的后一步只追加新笔迹，不重复描旧图。\n'
       '· 写数学式用 \$...\$，只支持 \\frac{}{}、^{}、_{}、\\sqrt{} 与 '
       '\\times \\div \\pm \\le \\ge \\ne \\approx \\pi \\sum \\int \\infty。\n'
       '· 全部做完后，不再调用工具，用一句话说明你做了什么。\n';
