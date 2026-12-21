@@ -61,10 +61,16 @@
 - 验收：新增 `test/verifier_test.dart`、`test/enhance_agent_test.dart`（完善 / 策略 / 校验 / 回退）；`tool_agent_test` 覆盖校验与策略钩子。
 - 风险：中（多一次带截图的模型往返）。
 
-## 5. 阶段五：多 agent（按需，先不做）
+## 5. 阶段五：多 agent（本地路由 + 专职角色）
 
-- [ ] 规划者 / 画师 / 整理者 / 校验者拆分；本地路由器先判范围，避免多余往返。
-- 前置：阶段二到四稳定后再评估。
+- [x] 本地路由器（`lib/ai/agent_roles.dart`）：按用户的话判断范围，单一意图交给专职角色，多意图或拿不准走全能 agent；不联网、不增加往返。
+- [x] 专职角色：画师（draw_svg / lesson_step）、写手（write）、整理者（move / divide / box / underline / arrow / focus_region / fit_board）、讲解者（lesson_step）；每个角色只拿到自己的工具和聚焦提示。
+- [x] 角色边界在本地强制：越权调用别的角色的工具一律拒绝并回传原因。
+- [x] 校验者保持独立（阶段四），不并入角色；长按完善固定走全能。
+- [ ] 顺序交接（画师 → 整理者）没有做：多意图仍由全能 agent 一次处理，避免多轮往返。
+- [ ] 没有在真实端点验证专职角色的效果与延迟。
+- 验收：新增 `test/agent_roles_test.dart`、`test/multi_agent_flow_test.dart`；全量 777 项通过。
+- 风险：低（拿不准就退回全能，行为与拆分前一致）。
 
 ## 待办小项（不属于阶段，随时可做）
 

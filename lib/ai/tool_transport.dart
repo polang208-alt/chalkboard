@@ -143,11 +143,12 @@ Map<String, dynamic> buildToolBody(
   bool temperature = true,
   bool thinkingFields = true,
   MaxTokensField budgetField = MaxTokensField.maxTokens,
+  Iterable<BoardSkill>? skills,
 }) {
   final body = <String, dynamic>{
     'model': config.model,
     'messages': messages,
-    'tools': boardToolDefinitions(),
+    'tools': boardToolDefinitions(skills: skills),
     'tool_choice': 'auto',
   };
   if (temperature) body['temperature'] = 0.2;
@@ -182,11 +183,15 @@ class HttpToolTransport implements ToolTransport {
   HttpToolTransport(
     this.config, {
     this.timeout = const Duration(seconds: 45),
+    this.skills,
     http.Client Function()? clientFactory,
   }) : _clientFactory = clientFactory ?? http.Client.new;
 
   final AiConfig config;
   final Duration timeout;
+
+  /// 这一轮只给模型哪些工具（角色收窄）；null = 全部对模型开放的工具。
+  final Iterable<BoardSkill>? skills;
   final http.Client Function() _clientFactory;
   http.Client? _client;
   bool _cancelled = false;
@@ -254,6 +259,7 @@ class HttpToolTransport implements ToolTransport {
             temperature: dialect?.temperature ?? true,
             thinkingFields: dialect?.thinkingFields ?? true,
             budgetField: dialect?.maxTokens ?? MaxTokensField.maxTokens,
+            skills: skills,
           )),
         )
         .timeout(timeout);

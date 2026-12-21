@@ -1006,6 +1006,8 @@ String toolSystemPrompt({
   ui.Rect? bounds,
   ChalkPalette palette = ChalkPalette.builtin,
   bool enhance = false,
+  Iterable<BoardSkill>? skills,
+  String? roleNote,
 }) {
   final coord = img != null
       ? '随附图片是用户当前黑板的截图，尺寸 ${img.pxW}x${img.pxH} 像素。'
@@ -1015,7 +1017,7 @@ String toolSystemPrompt({
           'x${bounds?.left.round()}~${bounds?.right.round()} '
           'y${bounds?.top.round()}~${bounds?.bottom.round()}。';
   final tools = [
-    for (final s in exposedBoardSkills)
+    for (final s in skills ?? exposedBoardSkills)
       '· ${s.type}：${s.description}（参数：${s.properties.keys.join('、')}）',
   ].join('\n');
   final enhanceNote = enhance
@@ -1049,5 +1051,5 @@ String toolSystemPrompt({
       '· 写数学式用 \$...\$，只支持 \\frac{}{}、^{}、_{}、\\sqrt{} 与 '
       '\\times \\div \\pm \\le \\ge \\ne \\approx \\pi \\sum \\int \\infty。\n'
       '· 全部做完后，不再调用工具，用一句话说明你做了什么。\n'
-      '$enhanceNote';
+      '${roleNote ?? ''}$enhanceNote';
 }

@@ -19,6 +19,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import '../ai/agent_roles.dart';
 import '../ai/ai_board_mode.dart';
 import '../ai/ai_config.dart';
 import '../ai/ai_task.dart' show TransformPlan;
@@ -2743,6 +2744,11 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final palette = ChalkPalette.fromChalks([
       for (final p in _presets) (chalkColorWord(p.color), p.color),
     ]);
+    // 本地路由：单一意图交给专职角色（工具更少、提示更聚焦）；多意图或拿不准走全能。
+    final role =
+        enhance ? AgentRole.general : (routeAgentRole(text) ?? AgentRole.general);
+    final spec = kAgentRoles[role]!;
+    final skills = spec.skills;
     // 空板完善：本地掷硬币二选一（与 JSON 路径一致）。
     String? emptyDirective;
     if (enhance && boardEmpty) {
@@ -2764,7 +2770,13 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       {
         'role': 'system',
         'content': toolSystemPrompt(
-            img: image, bounds: area, palette: palette, enhance: enhance),
+          img: image,
+          bounds: area,
+          palette: palette,
+          enhance: enhance,
+          skills: skills,
+          roleNote: spec.promptNote,
+        ),
       },
       {
         'role': 'user',
@@ -2780,7 +2792,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       },
     ];
     final transport = _toolTransport =
-        ChalkboardHome.debugToolTransport?.call(cfg) ?? HttpToolTransport(cfg);
+        ChalkboardHome.debugToolTransport?.call(cfg) ??
+            HttpToolTransport(cfg, skills: skills);
     _toolLessonAnchor = null;
     final request = enhance ? '让黑板上的想法变得更完整、更清晰、更容易理解' : text;
     ToolAgentResult result;
@@ -2789,8 +2802,14 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         messages: messages,
         transport: transport,
         execute: _executeToolAction,
-        parse: (skill, args, warnings) =>
-            _parseToolArgs(skill, args, image, palette, warnings),
+        parse: (skill, args, warnings) {
+          if (skills != null && !skills.any((s) => s.type == skill.type)) {
+            // 角色边界在本地强制：模型越权调用别的角色的工具，一律不执行。
+            warnings.add('「${skill.type}」不在${spec.label}的职责范围内');
+            return null;
+          }
+          return _parseToolArgs(skill, args, image, palette, warnings);
+        },
         boardSnapshot: () {
           final d = _activeDoc;
           final n = d.strokes.where((s) => !s.style.eraser).length;

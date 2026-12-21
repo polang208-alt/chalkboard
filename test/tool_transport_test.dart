@@ -78,6 +78,13 @@ void main() {
         isFalse);
   });
 
+  test('工具子集：只给模型指定的技能（角色收窄）', () {
+    final body = buildToolBody(cfg, messages,
+        skills: [boardSkillForType('draw_svg')!]);
+    expect((body['tools'] as List).map((t) => t['function']['name']),
+        ['draw_svg']);
+  });
+
   test('解析：文字 + 工具调用（参数可以是字符串或对象）', () {
     final turn = parseToolTurn(http.Response(
         jsonEncode({
