@@ -35,6 +35,16 @@ jobs:
           zip -qry chalkboard-unsigned.ipa Payload
           ls -la chalkboard-unsigned.ipa
 
+      - name: Publish IPA to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="ipa-${GITHUB_SHA::8}"
+          gh release create "$TAG" chalkboard-unsigned.ipa \
+            --title "Unsigned IPA ${GITHUB_SHA::8}" \
+            --notes "Auto-built from ${GITHUB_SHA}" \
+            2>/dev/null || gh release upload "$TAG" chalkboard-unsigned.ipa --clobber
+
       - uses: actions/upload-artifact@v4
         with:
           name: chalkboard-unsigned-ipa
