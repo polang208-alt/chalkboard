@@ -30,7 +30,7 @@ class ChalkSlider extends StatelessWidget {
     this.divisions,
     this.semanticLabel,
     this.valueLabel,
-    this.height = 40,
+    this.height = 44,
   });
 
   double _snap(double raw) {

@@ -49,7 +49,7 @@ void main() {
       expect(find.byKey(const Key('chalk-1')), findsNothing);
     });
 
-    testWidgets('顶栏：黑板柜在左、「更多」在右', (tester) async {
+    testWidgets('顶栏：我的黑板入口在左、「更多」在右', (tester) async {
       await _pumpHome(tester);
 
       final cabinet = tester.getCenter(find.byKey(const Key('top-cabinet')));
@@ -350,7 +350,7 @@ void main() {
 
       await tester.tap(find.byKey(const Key('top-title')));
       await tester.pumpAndSettle();
-      expect(find.text('黑板与模式'), findsOneWidget);
+      expect(find.text('板与模式'), findsOneWidget);
       expect(find.text('板组'), findsOneWidget);
 
       await tester.tap(find.text('无限画布').first);
@@ -407,21 +407,21 @@ void main() {
       // 动作表退场后才弹确认（两层 modal 叠在一起时后一层不可点）。
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pumpAndSettle();
-      expect(find.text('清空第 1 块黑板？'), findsOneWidget);
+      expect(find.text('清空第 1 块板？'), findsOneWidget);
       expect(find.text('取消'), findsOneWidget);
 
       await tester.tap(find.text('清空当前板'));
       await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 1));
       expect(tester.takeException(), isNull);
-      expect(find.text('清空第 1 块黑板？'), findsNothing);
+      expect(find.text('清空第 1 块板？'), findsNothing);
     });
 
     testWidgets('标题打开同一个板与模式 sheet', (tester) async {
       await _pumpHome(tester);
       await tester.tap(find.byKey(const Key('top-title')));
       await tester.pumpAndSettle();
-      expect(find.text('黑板与模式'), findsOneWidget);
+      expect(find.text('板与模式'), findsOneWidget);
     });
   });
 

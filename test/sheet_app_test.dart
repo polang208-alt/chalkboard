@@ -160,7 +160,7 @@ void main() {
     expect(saved.grade, 50);
   });
 
-  testWidgets('黑板与模式：板面从 payload 还原，切模式发回主 app', (tester) async {
+  testWidgets('板与模式：板面从 payload 还原，切模式发回主 app', (tester) async {
     final doc = BoardDocument()
       ..restoreStrokes([
         Stroke(_style, const [
@@ -176,7 +176,7 @@ void main() {
       'zoomPercent': 100,
       'boards': [encodeBoardForSheet(doc)],
     });
-    expect(find.text('黑板与模式'), findsOneWidget);
+    expect(find.text('板与模式'), findsOneWidget);
     final sheet = tester.widget<BoardSheet>(find.byType(BoardSheet));
     expect(sheet.docs.single.strokes.single.points.length, 2);
 
@@ -186,7 +186,7 @@ void main() {
     expect((requests.single.$2! as Map)['mode'], 'infinite');
   });
 
-  testWidgets('黑板与模式：payload 过了标准消息编解码也能还原板面', (tester) async {
+  testWidgets('板与模式：payload 过了标准消息编解码也能还原板面', (tester) async {
     final doc = BoardDocument()
       ..restoreStrokes([
         Stroke(_style, const [
@@ -206,7 +206,7 @@ void main() {
     }))! as Map<Object?, Object?>;
 
     await pumpPanel(tester, decoded.cast<String, Object?>());
-    expect(find.text('黑板与模式'), findsOneWidget);
+    expect(find.text('板与模式'), findsOneWidget);
     final sheet = tester.widget<BoardSheet>(find.byType(BoardSheet));
     expect(sheet.docs.single.strokes.single.points.length, 2);
   });

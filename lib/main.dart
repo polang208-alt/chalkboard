@@ -79,7 +79,13 @@ Future<void> main() async {
 
 /// 原生底部面板的入口（veneer 的 UIKit sheet，跑在面板自己的引擎里）。
 @pragma('vm:entry-point')
-void chromeSheet(List<String> args) => runChromeSheetApp(const ChromeSheetApp());
+Future<void> chromeSheet(List<String> args) async {
+  // 面板是独立引擎：绑定与持久化设置都要在这里再初始化一次，
+  // 否则面板里 load*() 读到的是空缓存（默认值），和主 app 的设置对不上。
+  WidgetsFlutterBinding.ensureInitialized();
+  await ensureStorageReady();
+  runChromeSheetApp(const ChromeSheetApp());
+}
 
 /// iOS 风格壳：CupertinoApp + 统一色板（深浅由 [AppearanceMode]、强调色由
 /// [AccentChoice] 决定）。画布页在自己的子树里另挂黑板主题。

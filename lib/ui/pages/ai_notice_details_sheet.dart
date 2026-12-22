@@ -149,14 +149,16 @@ class _AiNoticeDetailsSheetState extends State<AiNoticeDetailsSheet> {
                                   ClipboardData(text: n.diagnosticText));
                               if (mounted) setState(() => _copied = true);
                             },
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 8),
-                              child: Text(
-                                _copied ? '已复制' : '复制诊断信息',
-                                style: TextStyle(
-                                    color: _p.accent,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600),
+                            child: SizedBox(
+                              height: 44,
+                              child: Center(
+                                child: Text(
+                                  _copied ? '已复制' : '复制诊断信息',
+                                  style: TextStyle(
+                                      color: _p.accent,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600),
+                                ),
                               ),
                             ),
                           ),

@@ -128,15 +128,10 @@ String workingTitle(AiWorkPhase phase) => switch (phase) {
       AiWorkPhase.stopping => '正在停止…',
     };
 
-/// A 工作态右侧动作：规划/重试/核对时取消，落笔时停止。
+/// A 工作态右侧动作：只要 AI 还在跑就叫「停止」（两条流、每个阶段同一个词）。
 String? workingActionLabel(AiWorkPhase phase) => switch (phase) {
-      AiWorkPhase.preparing ||
-      AiWorkPhase.continuing ||
-      AiWorkPhase.retrying ||
-      AiWorkPhase.verifying =>
-        '取消',
-      AiWorkPhase.writing => '停止',
       AiWorkPhase.stopping => null,
+      _ => '停止',
     };
 
 AiNotice workingNotice(AiWorkPhase phase) => AiNotice(

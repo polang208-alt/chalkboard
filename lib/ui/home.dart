@@ -533,7 +533,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         onTrash: _trashProject,
         onRestore: _restoreTrashedProject,
         onDestroy: _destroyProject,
-        onSettings: _openSettings,
       ),
     ));
   }
@@ -544,6 +543,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         .push(CupertinoPageRoute(builder: (_) => const SettingsPage()));
   }
 
+  /// 顶栏标题：项目名。叫法约定：项目 = 一块「黑板」（我的黑板），
+  /// 项目里的页 = 「板」——界面文案里不要把页也叫成「黑板」。
   String get _projectTitle => _session?.meta?.name ?? '我的黑板';
 
   /// 标题 / 板信息：模式与板的唯一入口。
@@ -666,9 +667,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final paged = _mode == StudioMode.paged;
     final i = await showChromeAlert(
       context,
-      title: paged ? '清空第 ${_page + 1} 块黑板？' : '清空无限画布？',
+      title: paged ? '清空第 ${_page + 1} 块板？' : '清空无限画布？',
       message: paged
-          ? '第 ${_page + 1} 块黑板上的所有笔迹都会被移除，其他黑板不受影响。此操作不可撤销。'
+          ? '第 ${_page + 1} 块板上的所有笔迹都会被移除，其他板不受影响。此操作不可撤销。'
           : '无限画布上的所有笔迹都会被移除。此操作不可撤销。',
       actions: const [
         ChromeAlertAction(title: '取消', style: ChromeAlertActionStyle.cancel),
@@ -2630,10 +2631,11 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       constraints: BoxConstraints(minWidth: 200, maxWidth: maxWidth),
       child: Container(
         key: const Key('lesson-working'),
-        padding: const EdgeInsets.fromLTRB(14, 10, 8, 4),
+        padding: const EdgeInsets.fromLTRB(14, 10, 4, 4),
         decoration: BoxDecoration(
           color: const Color(0xCC000000),
-          borderRadius: BorderRadius.circular(16),
+          // 与「当前板」工作态同一种胶囊外观（圆角 22）。
+          borderRadius: BorderRadius.circular(22),
           border: Border.all(color: const Color(0x1FFFFFFF)),
         ),
         child: Column(
@@ -3724,7 +3726,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         case IntentKind.switchBoard:
           final idx = a.board ?? 0;
           if (idx < 0 || idx >= _engines.length) {
-            warnings.add('没有第 ${idx + 1} 块黑板，已忽略切换');
+            warnings.add('没有第 ${idx + 1} 块板，已忽略切换');
           } else {
             final before = _page;
             _setBoardNow(idx);
@@ -4022,11 +4024,11 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         titleKey: const Key('top-title'),
         backgroundColor: ChalkColors.board,
         resizeToAvoidBottomInset: false,
-        // 左侧放「黑板柜」（项目列表），右侧只留「更多」：入口不再全堆在右边。
+        // 左侧放「我的黑板」入口（项目列表），右侧只留「更多」：入口不再全堆在右边。
         leading: ChromeBarAction(
           key: const Key('top-cabinet'),
           icon: CupertinoIcons.square_grid_2x2,
-          label: '打开黑板柜',
+          label: '打开我的黑板',
           onPressed: _openProjects,
         ),
         actions: [

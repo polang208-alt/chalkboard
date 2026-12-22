@@ -31,7 +31,7 @@ void main() {
     expect(workingTitle(AiWorkPhase.retrying), 'AI 正在重试…');
     expect(workingTitle(AiWorkPhase.writing), 'AI 正在落笔…');
     expect(workingTitle(AiWorkPhase.stopping), '正在停止…');
-    expect(workingActionLabel(AiWorkPhase.preparing), '取消');
+    expect(workingActionLabel(AiWorkPhase.preparing), '停止');
     expect(workingActionLabel(AiWorkPhase.writing), '停止');
     expect(workingActionLabel(AiWorkPhase.stopping), isNull);
   });

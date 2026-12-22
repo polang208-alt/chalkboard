@@ -62,7 +62,7 @@ class BoardSheet extends StatelessWidget {
                 height: 44,
                 child: Row(
                   children: [
-                    Text('黑板与模式',
+                    Text('板与模式',
                         style: TextStyle(
                             color: p.label,
                             fontSize: 17,
@@ -74,7 +74,7 @@ class BoardSheet extends StatelessWidget {
               ),
               const SizedBox(height: 2),
               Text(
-                '多块黑板左右翻页；无限画布是一块延伸的黑板。',
+                '多块板左右翻页；无限画布是一块延伸的板。',
                 style: TextStyle(
                     color: p.secondaryLabel, fontSize: 12, height: 1.7),
               ),
@@ -92,7 +92,7 @@ class BoardSheet extends StatelessWidget {
               Divider(height: 1, color: p.separator),
               const SizedBox(height: 16),
               if (mode == StudioMode.paged) ...[
-                Text('黑板',
+                Text('全部板',
                     style: TextStyle(
                         color: p.secondaryLabel,
                         fontSize: 12,

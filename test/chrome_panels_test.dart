@@ -99,18 +99,18 @@ void main() {
     expect(find.byKey(const Key('chalk-derived-name')), findsNothing);
   });
 
-  testWidgets('黑板与模式：sheet 里渲染，切到无限画布后关闭', (tester) async {
+  testWidgets('板与模式：sheet 里渲染，切到无限画布后关闭', (tester) async {
     await _pumpHome(tester);
     await tester.tap(find.textContaining('第 1 块'));
     await tester.pumpAndSettle();
 
-    _expectInSheet(tester, find.text('黑板与模式'));
+    _expectInSheet(tester, find.text('板与模式'));
     expect(find.text('板组'), findsOneWidget);
 
     await tester.tap(find.text('无限画布').first);
     await tester.pumpAndSettle();
 
-    expect(find.text('黑板与模式'), findsNothing);
+    expect(find.text('板与模式'), findsNothing);
     expect(find.textContaining('无限画布'), findsWidgets);
   });
 

@@ -37,7 +37,6 @@ class ProjectsPage extends StatefulWidget {
   final Future<bool> Function(String id) onTrash;
   final Future<bool> Function(String id) onRestore;
   final Future<bool> Function(String id) onDestroy;
-  final VoidCallback? onSettings;
 
   const ProjectsPage({
     super.key,
@@ -53,7 +52,6 @@ class ProjectsPage extends StatefulWidget {
     required this.onTrash,
     required this.onRestore,
     required this.onDestroy,
-    this.onSettings,
   });
 
   @override
@@ -219,27 +217,12 @@ class _ProjectsPageState extends State<ProjectsPage> {
   @override
   Widget build(BuildContext context) {
     final p = AppPaletteScope.of(context);
-    // 导航栏菜单只剩「设置」：「最近删除」在下方列表里已经有了。
-    final hasMenu = widget.onSettings != null;
     final empty = !_loading && _projects.isEmpty;
+    // 导航栏不放菜单：「最近删除」在下方列表里，「设置」只在画布的「更多」里。
     return ChromePage(
       title: '我的黑板',
       backLabel: '画布',
       onBack: () => Navigator.of(context).maybePop(),
-      actions: [
-        if (hasMenu)
-          ChromeBarAction(
-            key: const Key('cabinet-menu'),
-            icon: CupertinoIcons.ellipsis,
-            label: '黑板柜选项',
-            menuTitle: '黑板柜',
-            menu: [
-              if (widget.onSettings != null)
-                ChromeMenuItem(
-                    title: '设置', onSelected: () => widget.onSettings?.call()),
-            ],
-          ),
-      ],
       child: Stack(
         children: [
           _loading

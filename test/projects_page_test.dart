@@ -91,7 +91,6 @@ void main() {
           onTrash: (_) async => false,
           onRestore: (_) async => false,
           onDestroy: (_) async => false,
-          onSettings: () {},
         ));
 
     // 大导航标题在 CupertinoSliverNavigationBar 的内部过渡中会渲染两份。
@@ -245,8 +244,7 @@ void main() {
     expect(find.text('项目 B'), findsNothing); // 列表已刷新
   });
 
-  testWidgets('柜子菜单：设置可达（最近删除只在列表里）', (tester) async {
-    var settings = 0;
+  testWidgets('导航栏没有菜单：「设置」只在画布的「更多」里', (tester) async {
     await _pumpPage(
         tester,
         ProjectsPage(
@@ -262,17 +260,11 @@ void main() {
           onTrash: (_) async => false,
           onRestore: (_) async => false,
           onDestroy: (_) async => false,
-          onSettings: () => settings++,
         ));
 
-    await tester.tap(find.byKey(const Key('cabinet-menu')));
-    await tester.pumpAndSettle();
-    expect(find.text('黑板柜'), findsOneWidget);
-    // 菜单里不再重复放「最近删除」：只剩列表里那一行。
+    expect(find.byKey(const Key('cabinet-menu')), findsNothing);
+    // 「最近删除」只在列表里出现一次。
     expect(find.text('最近删除'), findsOneWidget);
-    await tester.tap(find.text('设置'));
-    await tester.pumpAndSettle();
-    expect(settings, 1);
   });
 
   testWidgets('web 单项目模式：无新建/回收站，有本机提示', (tester) async {
