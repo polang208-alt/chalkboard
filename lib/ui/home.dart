@@ -188,6 +188,11 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   final ValueNotifier<bool> _assistPan = ValueNotifier<bool>(false);
   bool _assistConsumed = false;
 
+  /// 画布上此刻按着的指针（书写 / 导航 / 手掌都算）。
+  /// 把手只在画布空闲时生效：书写中碰到把手多半是手掌或另一根手指的误触。
+  final Set<int> _canvasPointers = <int>{};
+  bool _focusPressIgnored = false;
+
   /// 粉笔盒预设：用户可增删改，持久化在 `chalk.presets.v1`
   /// （原生 shared_preferences / web localStorage）。默认 7 支与旧版一致。
   late List<ChalkPreset> _presets = loadChalkPresets();
@@ -3897,19 +3902,29 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   /// 专注把手按下：武装手势助手。
   /// 无限画布 = 单指平移 / 第二指捏合缩放；板组 = 单指左右拖切换板组。
+  ///
+  /// 画布上还有别的触点时（正在书写 / 导航 / 手掌压着）这次按压不算数：
+  /// 不武装助手、抬起时也不退出——多半是手掌或另一根手指的误触。
   void _onFocusPressStart() {
+    _focusPressIgnored = _canvasPointers.isNotEmpty;
+    if (_focusPressIgnored) return;
     _assistConsumed = false;
     _assistPan.value = true;
   }
 
   /// 把手抬起：解除助手，并清掉板组拖动的残留基线。
   void _onFocusPressEnd() {
+    if (_focusPressIgnored) return;
     _assistPan.value = false;
     _arbiter.endAssist();
   }
 
   /// 点把手退出专注；这次按压已经被画布拖动消费过（手势助手）就不算点击。
   void _onFocusHandleTap() {
+    if (_focusPressIgnored) {
+      _focusPressIgnored = false;
+      return;
+    }
     if (_assistConsumed) {
       _assistConsumed = false;
       return;
@@ -3957,7 +3972,15 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           final statusTop = _focusMode ? top + 8 : top + 6;
           return Stack(
             children: [
-              surface,
+              // 只记数、不拦截：专注把手要知道画布此刻有没有别的触点
+              // （书写 / 导航 / 手掌），见 [_onFocusPressStart]。
+              Listener(
+                behavior: HitTestBehavior.translucent,
+                onPointerDown: (e) => _canvasPointers.add(e.pointer),
+                onPointerUp: (e) => _canvasPointers.remove(e.pointer),
+                onPointerCancel: (e) => _canvasPointers.remove(e.pointer),
+                child: surface,
+              ),
               // 粉笔盒打开时，点画布任意处收起。
               // 放在导航栏与工具坞之下，所以它们仍然可点。
               if (!_focusMode && _trayOpen)
@@ -4104,57 +4127,56 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   }
 
   /// 专注模式的唯一常驻件：一个 30pt 的小把手，点它恢复顶栏与工具坞。
+  /// 放在左下角：底部正中是落笔区，把手不能挡在那里起笔。
   /// 不自动隐藏、不用计时器——退出必须由用户显式触发。
-  /// 按住它再拖画布 = 手势助手（无限画布平移/缩放，板组翻板），这次按压不算点击。
+  /// 按住它，再用另一根手指拖画布 = 手势助手（无限画布平移/缩放，板组翻板），
+  /// 这次按压不算点击。画布上还有别的触点时，按压整个不算数（见 [_onFocusPressStart]）。
   Widget _focusHandle() {
     return Positioned(
-      left: 0,
-      right: 0,
+      left: 12,
       bottom: _safeBottom + 10,
-      child: Center(
-        child: Listener(
-          // 按住把手 = 武装手势助手；画布上的触点直接进导航。
-          onPointerDown: (_) => _onFocusPressStart(),
-          onPointerUp: (_) => _onFocusPressEnd(),
-          onPointerCancel: (_) => _onFocusPressEnd(),
-          child: Semantics(
-            button: true,
-            label: '退出专注模式，显示顶栏和工具坞；按住并拖动画布可平移或翻板',
-            child: GestureDetector(
-              key: const Key('focus-exit'),
-              behavior: HitTestBehavior.opaque,
-              onTap: _onFocusHandleTap,
-              child: SizedBox(
-                height: 44,
-                child: Center(
-                  child: Container(
-                    height: 30,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xB3161F1A),
-                      borderRadius: BorderRadius.circular(15),
-                      border: Border.all(color: const Color(0x24F6F1E4)),
-                      boxShadow: const [
-                        BoxShadow(
-                            color: Color(0x3D000000),
-                            blurRadius: 10,
-                            offset: Offset(0, 3)),
-                      ],
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(CupertinoIcons.chevron_up,
-                            size: 12, color: ChalkColors.muted),
-                        SizedBox(width: 5),
-                        Text('退出专注',
-                            style: TextStyle(
-                                color: ChalkColors.muted,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w500,
-                                letterSpacing: 0.3)),
-                      ],
-                    ),
+      child: Listener(
+        // 按住把手 = 武装手势助手；画布上的触点直接进导航。
+        onPointerDown: (_) => _onFocusPressStart(),
+        onPointerUp: (_) => _onFocusPressEnd(),
+        onPointerCancel: (_) => _onFocusPressEnd(),
+        child: Semantics(
+          button: true,
+          label: '退出专注模式，显示顶栏和工具坞；按住它，再用另一根手指拖动画布可平移或翻板',
+          child: GestureDetector(
+            key: const Key('focus-exit'),
+            behavior: HitTestBehavior.opaque,
+            onTap: _onFocusHandleTap,
+            child: SizedBox(
+              height: 44,
+              child: Center(
+                child: Container(
+                  height: 30,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xB3161F1A),
+                    borderRadius: BorderRadius.circular(15),
+                    border: Border.all(color: const Color(0x24F6F1E4)),
+                    boxShadow: const [
+                      BoxShadow(
+                          color: Color(0x3D000000),
+                          blurRadius: 10,
+                          offset: Offset(0, 3)),
+                    ],
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(CupertinoIcons.chevron_up,
+                          size: 12, color: ChalkColors.muted),
+                      SizedBox(width: 5),
+                      Text('退出专注',
+                          style: TextStyle(
+                              color: ChalkColors.muted,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              letterSpacing: 0.3)),
+                    ],
                   ),
                 ),
               ),

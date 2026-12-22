@@ -1,6 +1,7 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/material.dart' show PageView;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:chalkboard_mvp/document/board_document.dart';
 import 'package:chalkboard_mvp/infinite/infinite_view.dart';
 import 'package:chalkboard_mvp/ui/board_page.dart';
 import 'package:chalkboard_mvp/ui/compact_dock.dart';
@@ -150,6 +151,112 @@ void main() {
       await tester.tap(find.byKey(const Key('focus-exit')));
       await tester.pumpAndSettle();
       expect(find.textContaining('第 2 块'), findsOneWidget);
+    });
+  });
+
+  group('A · 专注把手不挡落笔', () {
+    BoardDocument docOf(WidgetTester tester) =>
+        tester.widget<BoardPage>(find.byType(BoardPage).first).engine.doc;
+
+    int? currentPage(WidgetTester tester) =>
+        tester.widget<PageView>(find.byType(PageView)).controller?.page?.round();
+
+    Future<void> enterFocus(WidgetTester tester) async {
+      await _pumpHome(tester);
+      await tester.tap(find.byKey(const Key('focus-enter')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('把手在左下角；底部正中起笔正常落在画布上', (tester) async {
+      await enterFocus(tester);
+
+      final handle = tester.getRect(find.byKey(const Key('focus-exit')));
+      expect(handle.right, lessThan(120), reason: '把手在左下角，不占底部正中');
+      expect(handle.bottom, greaterThan(780));
+
+      final doc = docOf(tester);
+      final g = await tester.startGesture(const Offset(195, 800));
+      await g.moveBy(const Offset(60, -30));
+      await g.up();
+      await tester.pump();
+
+      expect(doc.strokes, hasLength(1));
+      expect(find.byKey(const Key('focus-exit')), findsOneWidget,
+          reason: '起笔不该误退出专注');
+      expect(find.byKey(const Key('dock-chalk')), findsNothing);
+    });
+
+    testWidgets('从画布起笔、划过把手：一笔到底，不退出专注', (tester) async {
+      await enterFocus(tester);
+
+      final doc = docOf(tester);
+      final handle = tester.getCenter(find.byKey(const Key('focus-exit')));
+      final g = await tester.startGesture(const Offset(260, 500));
+      await g.moveTo(handle);
+      await g.moveBy(const Offset(20, -40));
+      await g.up();
+      await tester.pump();
+
+      expect(doc.strokes, hasLength(1));
+      expect(doc.strokes.single.points.length, greaterThan(2));
+      expect(find.byKey(const Key('focus-exit')), findsOneWidget);
+    });
+
+    testWidgets('在把手上拖动：不落笔、不退出（只有轻点才退出）', (tester) async {
+      await enterFocus(tester);
+
+      final doc = docOf(tester);
+      final g = await tester
+          .startGesture(tester.getCenter(find.byKey(const Key('focus-exit'))));
+      await g.moveBy(const Offset(40, -10));
+      await g.up();
+      await tester.pump();
+
+      expect(doc.strokes, isEmpty);
+      expect(find.byKey(const Key('focus-exit')), findsOneWidget);
+    });
+
+    testWidgets('书写中碰到把手：不退出、不武装助手，笔画照常完成', (tester) async {
+      await enterFocus(tester);
+
+      final doc = docOf(tester);
+      final stroke = await tester.startGesture(const Offset(120, 400));
+      await stroke.moveBy(const Offset(20, 0)); // 已经落笔
+      await tester.pump();
+      // 另一根手指（多半是手掌）按在把手上。
+      final palm = await tester
+          .startGesture(tester.getCenter(find.byKey(const Key('focus-exit'))));
+      await tester.pump();
+      await stroke.moveBy(const Offset(30, 10));
+      await stroke.up();
+      await palm.up();
+      await tester.pump();
+
+      expect(doc.strokes, hasLength(1));
+      expect(find.byKey(const Key('focus-exit')), findsOneWidget,
+          reason: '书写中碰到把手不该退出');
+    });
+
+    testWidgets('松开把手后，拖到一半的手指既不导航也不落笔', (tester) async {
+      await enterFocus(tester);
+
+      final doc = docOf(tester);
+      final handle = await tester
+          .startGesture(tester.getCenter(find.byKey(const Key('focus-exit'))));
+      await tester.pump();
+      final drag = await tester.startGesture(const Offset(260, 300));
+      await tester.pump();
+      await drag.moveBy(const Offset(-40, 0)); // 还没到 96 的翻板阈值
+      await tester.pump();
+      await handle.up(); // 先松把手：助手解除
+      await tester.pump();
+      await drag.moveBy(const Offset(-120, 0)); // 继续拖：不再翻板
+      await drag.up();
+      await tester.pumpAndSettle();
+
+      expect(currentPage(tester), 0);
+      expect(doc.strokes, isEmpty);
+      expect(find.byKey(const Key('focus-exit')), findsOneWidget);
     });
   });
 
