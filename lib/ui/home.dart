@@ -155,7 +155,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   // ---- AI 助理提示（A 工作态 / B 结果态 / C 异常态） ----
   AiNotice? _aiNotice;
   Timer? _aiNoticeTimer;
-  DateTime? _aiNoticeDismissAt;
   Timer? _aiWorkShowTimer;
   Timer? _aiTerminalDelayTimer;
   AiWorkPhase? _aiWorkPhase;
@@ -957,6 +956,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         _mode == StudioMode.paged ? '粉笔黑板-板${_page + 1}.png' : '粉笔黑板-画布.png';
     final r = await _export.single(_activeDoc, name: name);
     if (!mounted) return;
+    _setTrace(null);
     if (r.error == 'empty') _toast('这块板还没有内容');
     if (r.error == 'share') _toast('分享未能完成（检查系统分享是否可用）', error: true);
   }
@@ -968,6 +968,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         : '粉笔黑板-画布-透明.png';
     final r = await _export.single(_activeDoc, name: name, transparent: true);
     if (!mounted) return;
+    _setTrace(null);
     if (r.error == 'empty') _toast('这块板还没有内容');
     if (r.error == 'share') _toast('分享未能完成（检查系统分享是否可用）', error: true);
   }
@@ -985,6 +986,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     _setTrace('正在合成 PDF（${docs.length} 页）…', holdSeconds: 20);
     final r = await _export.pdf(docs);
     if (!mounted) return;
+    _setTrace(null);
     if (r.error == 'empty') _toast('所有板都是空的');
     if (r.error == 'render') _toast('导出失败：没有可用的页面', error: true);
     if (r.error == 'share') _toast('分享未能完成（检查系统分享是否可用）', error: true);
@@ -1005,6 +1007,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       [for (final i in nonEmpty) '粉笔黑板-板${i + 1}.png'],
     );
     if (!mounted) return;
+    _setTrace(null);
     if (r.error == 'share') _toast('分享未能完成（检查系统分享是否可用）', error: true);
   }
 
@@ -1012,6 +1015,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     _setTrace('正在导出…', holdSeconds: 8);
     final r = await _export.savePhotos(_activeDoc);
     if (!mounted) return;
+    _setTrace(null);
     if (r.error == 'empty') {
       _toast('这块板还没有内容');
     } else if (r.error == 'photos') {
@@ -1309,6 +1313,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   void _setTrace(String? s, {int holdSeconds = 4}) {
     if (!mounted) return;
+    // 顶部只有一格状态位：用户已经开始了别的操作，AI 的提示卡让位。
+    if (s != null && s.isNotEmpty && _aiNotice != null) _dismissAiNotice();
     setState(() => _traceStatus = s);
     _traceTimer?.cancel();
     if (s != null && s.isNotEmpty) {
@@ -1459,6 +1465,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         payload: chromeSheetPayloadFor('trace', {
           'image': bytes,
           'mode': loadTraceMode().name,
+          'ocrLanguage': loadOcrLanguage().name,
         }),
         onRequest: (name, args) async {
           final a = args is Map ? args : const <String, Object?>{};
@@ -1502,6 +1509,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         builder: (ctx) => TraceSheet(
           imageBytes: bytes,
           initialMode: loadTraceMode(),
+          ocrLanguage: loadOcrLanguage(),
           process: (mode) => _traceDispatch(img.$1, img.$2, img.$3,
               originalBytes: bytes, modeOverride: mode),
           onPlace: (result) {
@@ -2024,6 +2032,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final target = _activeDoc;
     var revision = target.revision;
     _beginAiNotice(text);
+    // 「重试」原样再跑这一轮。
+    _aiRetry = () => _runIntent(text, sendImage: sendImage);
     await _aiIntent.runLoop(
       text,
       plan: (step, feedback) {
@@ -2046,6 +2056,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final target = _activeDoc;
     final revision = target.revision;
     _beginAiNotice('');
+    // 「重试」原样再跑这一轮。
+    _aiRetry = _runEnhance;
     await _aiIntent.run(
       '',
       plan: (text) => _planIntent(text, enhance: true),
@@ -2078,7 +2090,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     _traceStatus = null;
     _aiNoticeTimer?.cancel();
     _aiNoticeTimer = null;
-    _aiNoticeDismissAt = null;
     _aiWorkShowTimer?.cancel();
     _aiTerminalDelayTimer?.cancel();
     _aiNotice = null;
@@ -2127,34 +2138,27 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     show();
   }
 
-  void _scheduleAiNoticeDismiss(AiNotice notice, {Duration? duration}) {
+  void _scheduleAiNoticeDismiss(AiNotice notice) {
     _aiNoticeTimer?.cancel();
     _aiNoticeTimer = null;
-    _aiNoticeDismissAt = null;
     if (!notice.isResult) return;
-    final ms = duration?.inMilliseconds ??
-        switch (notice.terminal) {
-          AiTerminalKind.success => 2500,
-          AiTerminalKind.fallback => 3000,
-          AiTerminalKind.cancelled => 1500,
-          AiTerminalKind.stopped => 2500,
-          _ => 0,
-        };
+    final ms = switch (notice.terminal) {
+      AiTerminalKind.success => 2500,
+      AiTerminalKind.fallback => 3000,
+      AiTerminalKind.cancelled => 1500,
+      AiTerminalKind.stopped => 2500,
+      _ => 0,
+    };
     if (ms <= 0) return;
-    _aiNoticeDismissAt = DateTime.now().add(Duration(milliseconds: ms));
     _aiNoticeTimer = Timer(Duration(milliseconds: ms), () {
       if (!mounted || !identical(_aiNotice, notice)) return;
-      setState(() {
-        _aiNotice = null;
-        _aiNoticeDismissAt = null;
-      });
+      setState(() => _aiNotice = null);
     });
   }
 
   void _dismissAiNotice() {
     _aiNoticeTimer?.cancel();
     _aiNoticeTimer = null;
-    _aiNoticeDismissAt = null;
     _aiTerminalDelayTimer?.cancel();
     _aiTerminalDelayTimer = null;
     _aiRetry = null;
@@ -2162,7 +2166,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   }
 
   Future<void> _openAiDetails(AiNotice notice) async {
-    final remaining = _aiNoticeDismissAt?.difference(DateTime.now());
     _aiNoticeTimer?.cancel();
     _aiNoticeTimer = null;
     await showChromeSheet<void>(
@@ -2171,19 +2174,20 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       builder: (_) => AiNoticeDetailsSheet(notice: notice),
     );
     if (!mounted || !identical(_aiNotice, notice)) return;
-    if (notice.isResult) {
-      final ms = remaining?.inMilliseconds ?? 2500;
-      _scheduleAiNoticeDismiss(notice,
-          duration: Duration(milliseconds: ms < 1200 ? 1200 : ms));
-    }
+    // 详情已经看完：结果卡直接收掉，不再闪一下。
+    if (notice.isResult) _dismissAiNotice();
   }
 
   void _onAiNoticeAction(AiNotice notice, AiNoticeAction action) {
     final retry = _aiRetry;
     if (action == AiNoticeAction.retry && retry != null) {
-      // 画图 / 图解失败：原样重跑，不重新弹面板。
+      // 「重试」= 原样再跑这一轮，不重新弹面板。
       _aiRetry = null;
       _dismissAiNotice();
+      if (_canvasBusy) {
+        _toast('正在书写，写完再试');
+        return;
+      }
       retry();
       return;
     }
@@ -2590,7 +2594,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       title: written > 0 ? 'AI 没有画完，已保留 $written 步' : 'AI 这次没有完成',
       body: reason,
       error: failure,
-      actions: const [AiNoticeAction.retry, AiNoticeAction.close],
+      actions: const [AiNoticeAction.retry],
     ));
   }
 
@@ -2780,6 +2784,12 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final freePct = (free * 100).round();
     // 提示与忙碌位先立起来：截图期间用户就能看到「AI 正在看画布」并可取消。
     _beginAiNotice(text);
+    // 「重试」原样再跑这一轮（参数都在这里），不重新弹面板。
+    _aiRetry = () => _runAgent(
+        text: text,
+        enhance: enhance,
+        routedRole: routedRole,
+        sendImage: sendImage);
     _aiIntent.beginPlanning();
     _onAiWorkPhase(AiWorkPhase.preparing);
     CapturedBoard? image;
@@ -2907,6 +2917,12 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       debugPrint('[agent] 工具通道没有产出（${result.stopReason}），改走 JSON 计划');
       _dismissAiNotice();
       await (enhance ? _runEnhance() : _runIntent(text, sendImage: sendImage));
+      // 退回的路径会改写「重试」：仍按原样（工具调用优先）重跑。
+      _aiRetry = () => _runAgent(
+          text: text,
+          enhance: enhance,
+          routedRole: routedRole,
+          sendImage: sendImage);
       return;
     }
     _finishToolAgent(text, result, enhance: enhance);
@@ -3983,13 +3999,14 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         titleKey: const Key('top-title'),
         backgroundColor: ChalkColors.board,
         resizeToAvoidBottomInset: false,
+        // 左侧放「黑板柜」（项目列表），右侧只留「更多」：入口不再全堆在右边。
+        leading: ChromeBarAction(
+          key: const Key('top-cabinet'),
+          icon: CupertinoIcons.square_grid_2x2,
+          label: '打开黑板柜',
+          onPressed: _openProjects,
+        ),
         actions: [
-          ChromeBarAction(
-            key: const Key('top-cabinet'),
-            icon: CupertinoIcons.square_grid_2x2,
-            label: '打开黑板柜',
-            onPressed: _openProjects,
-          ),
           ChromeBarAction(
             key: const Key('top-more'),
             icon: CupertinoIcons.ellipsis,
@@ -4130,7 +4147,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                         Icon(CupertinoIcons.chevron_up,
                             size: 12, color: ChalkColors.muted),
                         SizedBox(width: 5),
-                        Text('专注',
+                        Text('退出专注',
                             style: TextStyle(
                                 color: ChalkColors.muted,
                                 fontSize: 11,

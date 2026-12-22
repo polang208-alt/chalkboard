@@ -30,7 +30,7 @@ class ChalkEditSheet extends StatefulWidget {
   final void Function(ChalkPreset preset) onSave;
   final VoidCallback? onDelete;
 
-  /// 恢复默认 7 支（sheet 内二次确认）。
+  /// 恢复默认 7 支：丢弃全部自定义粉笔（sheet 内二次确认，文案写明后果）。
   final VoidCallback? onResetDefaults;
   final VoidCallback onClose;
 
@@ -597,9 +597,11 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
               Expanded(
                 child: _textButton(
                   key: const Key('chalk-reset-defaults'),
-                  label: _confirmReset ? '再点一次恢复默认' : '恢复默认 7 支',
+                  label: _confirmReset
+                      ? '再点一次：丢弃全部自定义粉笔，恢复默认 7 支'
+                      : '恢复默认 7 支',
                   icon: CupertinoIcons.arrow_counterclockwise,
-                  color: _p.secondaryLabel,
+                  color: _p.danger,
                   onTap: () {
                     if (_confirmReset) {
                       _cancelPendingSave();

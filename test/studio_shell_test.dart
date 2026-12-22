@@ -48,6 +48,15 @@ void main() {
       expect(find.byKey(const Key('chalk-1')), findsNothing);
     });
 
+    testWidgets('顶栏：黑板柜在左、「更多」在右', (tester) async {
+      await _pumpHome(tester);
+
+      final cabinet = tester.getCenter(find.byKey(const Key('top-cabinet')));
+      final more = tester.getCenter(find.byKey(const Key('top-more')));
+      expect(cabinet.dx, lessThan(195));
+      expect(more.dx, greaterThan(195));
+    });
+
     testWidgets('横屏：工具坞按内容收缩，不拉成整条', (tester) async {
       saveStudioMode(StudioMode.paged);
       tester.view.physicalSize = const Size(844, 390);

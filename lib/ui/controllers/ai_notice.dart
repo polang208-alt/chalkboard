@@ -375,7 +375,7 @@ AiNotice _errorNotice(AiRunTerminal t) {
         body: local
             ? 'AI 暂时不可用，本地规则也没认出可画的内容。可以换个说法再试。'
             : warnings.isNotEmpty
-                ? 'AI 给的动作都没能落笔：${warnings.take(2).join('；')}。可以再试一次。'
+                ? '原因：${warnings.take(2).join('；')}。可以再试一次。'
                 : '画布没有改动。可以换个说法再试。',
         outcome: o,
         fromLocal: local,
@@ -490,7 +490,7 @@ AiNotice _needsModelNotice(Object? error) {
     layer: AiNoticeLayer.error,
     terminal: AiTerminalKind.needsModel,
     title: label == null ? '这个操作需要先配置模型' : '$label需要先配置模型',
-    body: '需要模型：请先在设置里配置视觉模型，再试一次。',
+    body: '在设置里配置好视觉模型后，再试一次。',
     error: error,
     actions: const [AiNoticeAction.settings, AiNoticeAction.details],
   );

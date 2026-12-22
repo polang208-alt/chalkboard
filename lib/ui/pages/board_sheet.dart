@@ -74,8 +74,7 @@ class BoardSheet extends StatelessWidget {
               ),
               const SizedBox(height: 2),
               Text(
-                '多块黑板左右翻页；无限画布是一块延伸的黑板。'
-                '两种模式各自保存自己的画面。',
+                '多块黑板左右翻页；无限画布是一块延伸的黑板。',
                 style: TextStyle(
                     color: p.secondaryLabel, fontSize: 12, height: 1.7),
               ),
@@ -84,7 +83,7 @@ class BoardSheet extends StatelessWidget {
               const SizedBox(height: 8),
               Text(
                 mode == StudioMode.paged
-                    ? '板组：一屏一块，双指左右拖动翻板。'
+                    ? '板组：一屏一块，双指左右拖动翻板；新增的板接在最后一页。'
                     : '无限画布：双指拖动平移，捏合缩放。',
                 style: TextStyle(
                     color: p.secondaryLabel, fontSize: 12, height: 1.7),
@@ -101,18 +100,12 @@ class BoardSheet extends StatelessWidget {
                         letterSpacing: 0.4)),
                 const SizedBox(height: 10),
                 _boardGrid(),
-                const SizedBox(height: 14),
-                Text(
-                  '双指左右拖动也能直接翻板。新增的板接在最后一页。',
-                  style: TextStyle(
-                      color: p.secondaryLabel, fontSize: 12, height: 1.7),
-                ),
               ] else
                 _infiniteCard(p),
               const SizedBox(height: 16),
               Text(
-                '切换模式不会转换笔迹：首次切过去看到空白是正常的，'
-                '切回来原来的内容仍在。',
+                '切换模式不会转换笔迹，两种模式各自保存自己的画面：'
+                '首次切过去空白是正常的，切回来原来的内容仍在。',
                 style: TextStyle(
                     color: p.tertiaryLabel, fontSize: 12, height: 1.7),
               ),

@@ -124,7 +124,8 @@ void main() {
       error: IntentNeedsModel('续写'),
     ));
     expect(needsModel.title, '续写需要先配置模型');
-    expect(needsModel.body, contains('需要模型'));
+    // 正文不再重复标题的「需要模型」，只说下一步。
+    expect(needsModel.body, contains('在设置里配置'));
   });
 
   test('C 待补充：显示问题，不显示为“失败”', () {

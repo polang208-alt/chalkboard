@@ -104,6 +104,7 @@ class ChromePage extends StatelessWidget {
     this.backLabel,
     this.onBack,
     this.backKey,
+    this.leading,
     this.actions = const [],
     this.backgroundColor,
     this.resizeToAvoidBottomInset = true,
@@ -117,6 +118,9 @@ class ChromePage extends StatelessWidget {
   final String? backLabel;
   final VoidCallback? onBack;
   final Key? backKey;
+
+  /// 导航栏左侧的动作（与返回按钮互斥：给了它就不画返回按钮）。
+  final ChromeBarAction? leading;
   final List<ChromeBarAction> actions;
   final Color? backgroundColor;
   final bool resizeToAvoidBottomInset;
@@ -133,6 +137,7 @@ class ChromePage extends StatelessWidget {
         backLabel: backLabel,
         onBack: onBack,
         backKey: backKey,
+        leading: leading,
         actions: actions,
         backgroundColor: backgroundColor,
         resizeToAvoidBottomInset: resizeToAvoidBottomInset,
@@ -142,14 +147,20 @@ class ChromePage extends StatelessWidget {
     return ColoredBox(
       color: backgroundColor ?? AppPaletteScope.of(context).page,
       child: NativeNavigationBar(
-        leading: backLabel == null
-            ? null
-            : NativeBarButton(
-                icon: const NativeIcon.symbol('chevron.left',
-                    fallback: CupertinoIcons.chevron_back),
-                title: backLabel,
-                onPressed: onBack,
-              ),
+        leading: leading != null
+            ? NativeBarButton(
+                icon: NativeIcon.icon(leading!.icon),
+                title: leading!.label,
+                onPressed: leading!.onPressed,
+              )
+            : backLabel == null
+                ? null
+                : NativeBarButton(
+                    icon: const NativeIcon.symbol('chevron.left',
+                        fallback: CupertinoIcons.chevron_back),
+                    title: backLabel,
+                    onPressed: onBack,
+                  ),
         // 可点的标题必须是 capsule：复刻里的普通标题不接收触摸。
         title: NativeBarTitle(
           title: title,

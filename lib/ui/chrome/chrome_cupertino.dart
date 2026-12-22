@@ -44,6 +44,7 @@ class ChromePage extends StatelessWidget {
     this.backLabel,
     this.onBack,
     this.backKey,
+    this.leading,
     this.actions = const [],
     this.backgroundColor,
     this.resizeToAvoidBottomInset = true,
@@ -63,6 +64,9 @@ class ChromePage extends StatelessWidget {
   final String? backLabel;
   final VoidCallback? onBack;
   final Key? backKey;
+
+  /// 导航栏左侧的动作（与返回按钮互斥：给了它就不画返回按钮）。
+  final ChromeBarAction? leading;
   final List<ChromeBarAction> actions;
   final Color? backgroundColor;
 
@@ -78,13 +82,15 @@ class ChromePage extends StatelessWidget {
       resizeToAvoidBottomInset: resizeToAvoidBottomInset,
       navigationBar: CupertinoNavigationBar(
         middle: _middle(p),
-        leading: backLabel == null
-            ? null
-            : CupertinoNavigationBarBackButton(
-                key: backKey,
-                previousPageTitle: backLabel,
-                onPressed: onBack,
-              ),
+        leading: leading != null
+            ? _action(context, leading!, p)
+            : backLabel == null
+                ? null
+                : CupertinoNavigationBarBackButton(
+                    key: backKey,
+                    previousPageTitle: backLabel,
+                    onPressed: onBack,
+                  ),
         trailing: actions.isEmpty
             ? null
             : Row(
@@ -120,8 +126,8 @@ class ChromePage extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: p.tertiaryLabel,
-              fontSize: 10.5,
+              color: p.secondaryLabel,
+              fontSize: 12,
               fontWeight: FontWeight.w400,
               letterSpacing: 0.1,
             ),

@@ -182,13 +182,13 @@ void main() {
     await submit(tester, '把这段续写下去');
     for (var i = 0; i < 40; i++) {
       await tester.pump(const Duration(milliseconds: 200));
-      if (find.textContaining('需要模型').evaluate().isNotEmpty) break;
+      if (find.textContaining('需要先配置模型').evaluate().isNotEmpty) break;
     }
     await tester.pumpAndSettle();
 
     // 说清是「续写」需要模型读板面——而不是「换个词试试」。
     expect(find.byKey(const Key('ai-error-notice')), findsOneWidget);
-    expect(find.textContaining('需要模型'), findsOneWidget);
+    expect(find.textContaining('需要先配置模型'), findsOneWidget);
     // C 异常态不自动消失。
     await tester.pump(const Duration(seconds: 3));
     expect(find.byKey(const Key('ai-error-notice')), findsOneWidget);
@@ -327,11 +327,11 @@ void main() {
     expect(find.textContaining('会发送板面截图'), findsNothing);
     for (var i = 0; i < 60; i++) {
       await tester.pump(const Duration(milliseconds: 200));
-      if (find.textContaining('需要模型').evaluate().isNotEmpty) break;
+      if (find.textContaining('需要先配置模型').evaluate().isNotEmpty) break;
     }
     expect(find.textContaining('智能完善'), findsWidgets,
         reason: '状态条要说明这是长按的智能完善');
-    expect(find.textContaining('需要模型'), findsOneWidget);
+    expect(find.textContaining('需要先配置模型'), findsOneWidget);
     expect(doc.strokes.length, 1, reason: '没有模型就不许落笔');
     await tester.pump(const Duration(seconds: 31));
   });
@@ -360,10 +360,10 @@ void main() {
     expect(find.byKey(const Key('intent-input')), findsNothing);
     for (var i = 0; i < 60; i++) {
       await tester.pump(const Duration(milliseconds: 200));
-      if (find.textContaining('需要模型').evaluate().isNotEmpty) break;
+      if (find.textContaining('需要先配置模型').evaluate().isNotEmpty) break;
     }
     expect(find.textContaining('智能完善'), findsWidgets);
-    expect(find.textContaining('需要模型'), findsOneWidget);
+    expect(find.textContaining('需要先配置模型'), findsOneWidget);
     expect(doc.strokes.length, 1, reason: '没有模型就不许落笔');
     await tester.pump(const Duration(seconds: 31));
   });
@@ -381,7 +381,7 @@ void main() {
     await tester.longPress(find.byKey(const Key('ai-fab')));
     await tester.pumpAndSettle();
     expect(find.textContaining('正在看板面'), findsNothing);
-    expect(find.textContaining('需要模型'), findsNothing);
+    expect(find.textContaining('需要先配置模型'), findsNothing);
 
     await writing.up();
     await tester.pump();
@@ -401,13 +401,13 @@ void main() {
     for (var i = 0; i < 80; i++) {
       await tester.pump(const Duration(milliseconds: 200));
       if (doc.strokes.isNotEmpty ||
-          find.textContaining('需要模型').evaluate().isNotEmpty) {
+          find.textContaining('需要先配置模型').evaluate().isNotEmpty) {
         break;
       }
     }
     await tester.pump(const Duration(seconds: 2));
     final drew = doc.strokes.isNotEmpty;
-    final needsModel = find.textContaining('需要模型').evaluate().isNotEmpty;
+    final needsModel = find.textContaining('需要先配置模型').evaluate().isNotEmpty;
     expect(drew || needsModel, isTrue, reason: '空板长按必须给出结果');
     if (!drew) expect(needsModel, isTrue, reason: '没画就必须明说需要模型');
     await tester.pump(const Duration(seconds: 31));

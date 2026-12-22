@@ -245,7 +245,7 @@ void main() {
     expect(find.text('项目 B'), findsNothing); // 列表已刷新
   });
 
-  testWidgets('柜子菜单：最近删除与设置都可达', (tester) async {
+  testWidgets('柜子菜单：设置可达（最近删除只在列表里）', (tester) async {
     var settings = 0;
     await _pumpPage(
         tester,
@@ -268,6 +268,8 @@ void main() {
     await tester.tap(find.byKey(const Key('cabinet-menu')));
     await tester.pumpAndSettle();
     expect(find.text('黑板柜'), findsOneWidget);
+    // 菜单里不再重复放「最近删除」：只剩列表里那一行。
+    expect(find.text('最近删除'), findsOneWidget);
     await tester.tap(find.text('设置'));
     await tester.pumpAndSettle();
     expect(settings, 1);

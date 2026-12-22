@@ -176,8 +176,8 @@ class _ProjectsPageState extends State<ProjectsPage> {
   }
 
   /// 项目卡片的菜单项：长按卡片与点「更多」共用同一份。
+  /// 不放「打开」：点整行本身就是打开，菜单里再放一遍是重复入口。
   List<ChromeMenuItem> _projectMenu(ProjectMeta m) => [
-        ChromeMenuItem(title: '打开', onSelected: () => _open(m)),
         ChromeMenuItem(title: '重命名', onSelected: () => _renameFromMenu(m)),
         ChromeMenuItem(title: '复制副本', onSelected: () => _duplicate(m)),
         ChromeMenuItem(
@@ -219,7 +219,8 @@ class _ProjectsPageState extends State<ProjectsPage> {
   @override
   Widget build(BuildContext context) {
     final p = AppPaletteScope.of(context);
-    final hasMenu = widget.multiProject || widget.onSettings != null;
+    // 导航栏菜单只剩「设置」：「最近删除」在下方列表里已经有了。
+    final hasMenu = widget.onSettings != null;
     final empty = !_loading && _projects.isEmpty;
     return ChromePage(
       title: '我的黑板',
@@ -233,8 +234,6 @@ class _ProjectsPageState extends State<ProjectsPage> {
             label: '黑板柜选项',
             menuTitle: '黑板柜',
             menu: [
-              if (widget.multiProject)
-                ChromeMenuItem(title: '最近删除', onSelected: () => _openTrash()),
               if (widget.onSettings != null)
                 ChromeMenuItem(
                     title: '设置', onSelected: () => widget.onSettings?.call()),
@@ -1104,7 +1103,7 @@ class _TrashPageState extends State<TrashPage> {
         children: [
           CupertinoButton(
             padding: const EdgeInsets.symmetric(horizontal: 10),
-            minimumSize: const Size(0, 36),
+            minimumSize: const Size(0, 44),
             onPressed: () async {
               if (await widget.onRestore(t.meta.id)) {
                 HapticFeedback.selectionClick();
@@ -1115,7 +1114,7 @@ class _TrashPageState extends State<TrashPage> {
           ),
           CupertinoButton(
             padding: const EdgeInsets.symmetric(horizontal: 10),
-            minimumSize: const Size(0, 36),
+            minimumSize: const Size(0, 44),
             onPressed: () => _destroyConfirm(t),
             child: Text('彻底删除',
                 style: TextStyle(fontSize: 14, color: p.danger)),

@@ -37,6 +37,36 @@ class _UnsupportedToolTransport implements ToolTransport {
   void cancel() {}
 }
 
+/// 前两轮参数不合法（一笔没落）→ 连续无进展 → 异常卡；之后恢复正常。
+class _FlakyToolTransport implements ToolTransport {
+  final sent = <List<Map<String, dynamic>>>[];
+  int calls = 0;
+
+  @override
+  Future<ToolTurn> turn(List<Map<String, dynamic>> messages) async {
+    sent.add([for (final m in messages) Map<String, dynamic>.from(m)]);
+    calls++;
+    if (calls <= 2) {
+      return _turn([
+        ToolCall(id: 'bad', name: 'write', arguments: jsonEncode({'text': '小猫'})),
+      ]);
+    }
+    if (calls == 3) {
+      return _turn([
+        ToolCall(
+          id: 'ok',
+          name: 'write',
+          arguments: jsonEncode({'text': '小猫', 'rect': [60, 200, 160, 50]}),
+        ),
+      ]);
+    }
+    return _turn([], content: '写好了');
+  }
+
+  @override
+  void cancel() {}
+}
+
 class _ScriptedIntentTransport implements IntentTransport {
   final requests = <IntentRequest>[];
 
@@ -236,6 +266,32 @@ void main() {
     await pumpUntilStrokes(tester);
     expect(aiStrokes(tester), isNotEmpty);
     expect(intent.requests, isNotEmpty);
+    await tester.pump(const Duration(seconds: 31));
+  });
+
+  testWidgets('失败后「重试」原样再跑，不重新弹面板', (tester) async {
+    final transport = _FlakyToolTransport();
+    ChalkboardHome.debugToolTransport = (_) => transport;
+    addTearDown(() => ChalkboardHome.debugToolTransport = null);
+    await boot(tester);
+
+    await submitEdit(tester, '写一句小猫');
+    for (var i = 0; i < 200 && find.byKey(const Key('ai-error-notice')).evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.byKey(const Key('ai-error-notice')), findsOneWidget);
+    expect(transport.calls, 2, reason: '两轮都没进展就停');
+    expect(aiStrokes(tester), isEmpty);
+
+    // 「重试」直接再跑一轮（不是弹回输入面板），这次模型给对了参数。
+    await tester.tap(find.byKey(const ValueKey('ai-notice-action-retry')));
+    await pumpUntilStrokes(tester);
+    expect(aiStrokes(tester), isNotEmpty);
+    for (var i = 0; i < 100 && transport.calls < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(transport.calls, 4);
+    expect(find.byKey(const Key('intent-input')), findsNothing);
     await tester.pump(const Duration(seconds: 31));
   });
 }

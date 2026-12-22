@@ -45,7 +45,7 @@ class GuidePage extends StatelessWidget {
   }
 }
 
-/// （标题, 正文）：与设置页的分组一一对应。
+/// （标题, 正文）：标题与设置页的分组一致（粉笔盒在设置页没有独立分组）。
 const List<(String, String)> _sections = <(String, String)>[
   (
     '图片描摹模式',
@@ -78,18 +78,22 @@ const List<(String, String)> _sections = <(String, String)>[
     '单击 AI 钮打开对话，输入需求后可确认或更改类型。画图和图解只发送文字，逐步画在当前板；'
         '只有选择「当前板」提交时才会发送板面截图和相关上下文，需要支持图片的模型。'
         '长按 AI 钮是「智能完善当前板」的快捷方式，面板里也有同一个动作。\n'
+        '「思考」对应推理型模型（nemotron / o 系列 / Qwen3-thinking / GLM 等）：'
+        '它们常把 token 花在推理上，正文为空——此时会提示「只返回了推理」；'
+        '选「关闭」会发 reasoning.enabled=false 与 '
+        'chat_template_kwargs.enable_thinking=false，'
+        '端点忽略这两项时仍然无效，那就换个非推理模型。\n'
         '「输出上限」选自动时由模型端点决定；只有选了具体档位，应用才发送 token 上限。\n'
         'web 端浏览器直连要求端点支持 CORS：OpenRouter ✓ / '
         'SiliconFlow ✓ / OpenAI 官方端点 ✗；iOS 无此限制。'
         '端点由你自己填，配置只保存在本设备。',
   ),
   (
-    '思考（reasoning）',
-    '推理型模型（nemotron / o 系列 / Qwen3-thinking / GLM 等）'
-        '常把 token 花在推理上，正文为空——此时会提示「只返回了推理」。'
-        '选「关闭」会发 reasoning.enabled=false 与 '
-        'chat_template_kwargs.enable_thinking=false；'
-        '端点忽略这两项时仍然无效，那就换个非推理模型。',
+    '意图路由 · JEV（可选）',
+    '可选的意图识别与 agent 角色路由端点（System One / JEV），只做判断，不画图、不读板面。\n'
+        '没配 Token 时不发任何请求，全部走本地规则。\n'
+        '配了之后：输入停顿时预判任务类型与发送范围，提交时决定 agent 角色；'
+        '失败或拿不准自动回本地规则。',
   ),
   (
     '粉笔盒',
