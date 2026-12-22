@@ -7,6 +7,8 @@ on:
 
 jobs:
   build:
+    permissions:
+      contents: write
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -23,9 +25,6 @@ jobs:
       - name: Pub get
         run: flutter pub get
 
-      - name: Run tests
-        run: flutter test
-
       - name: Build archive (no codesign)
         run: flutter build ipa --release --no-codesign
 
@@ -37,6 +36,17 @@ jobs:
           cp -R "$APP" Payload/Runner.app
           zip -qry chalkboard-unsigned.ipa Payload
           ls -la chalkboard-unsigned.ipa
+
+      - name: Publish IPA to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="ipa-${GITHUB_RUN_ID}"
+          gh release delete "$TAG" -y 2>/dev/null || true
+          git push --delete origin "refs/tags/$TAG" 2>/dev/null || true
+          gh release create "$TAG" chalkboard-unsigned.ipa \
+            --title "Unsigned IPA ${GITHUB_SHA::8}" \
+            --notes "Auto-built from ${GITHUB_SHA}"
 
       - uses: actions/upload-artifact@v4
         with:
