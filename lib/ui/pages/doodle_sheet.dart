@@ -38,6 +38,12 @@ class _DoodleSheetState extends State<DoodleSheet> {
   int _roll = math.Random().nextInt(1 << 20);
   bool _busy = false;
 
+  /// 本轮已经画过一张（「换一张」落过笔），以及当时画上去的那句话。
+  /// 文字没改时主按钮只是「完成」：再点只收起面板，不会追加第二张
+  /// ——用户以为是在确认刚画的那张。改了文字就照常再画一句新的。
+  bool _drewThisRound = false;
+  String _drawnQuery = '';
+
   @override
   void dispose() {
     _ctrl.dispose();
@@ -62,7 +68,12 @@ class _DoodleSheetState extends State<DoodleSheet> {
   Future<void> _reroll() async {
     final q = _ctrl.text.trim();
     if (q.isEmpty || _busy) return;
-    setState(() => _busy = true);
+    // 落笔交出去就算本轮画过一张：面板不关，之后主按钮只负责收起。
+    setState(() {
+      _busy = true;
+      _drewThisRound = true;
+      _drawnQuery = q;
+    });
     try {
       await widget.onDraw(q, _roll, replace: true);
     } finally {
@@ -113,6 +124,8 @@ class _DoodleSheetState extends State<DoodleSheet> {
               style: TextStyle(color: _p.label, fontSize: 16),
               cursorColor: _p.accent,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              // 主按钮的文案跟着文字走（「完成」/「画到当前板」）。
+              onChanged: (_) => setState(() {}),
               decoration: BoxDecoration(
                 color: _p.field,
                 borderRadius: BorderRadius.circular(9),
@@ -168,13 +181,16 @@ class _DoodleSheetState extends State<DoodleSheet> {
   }
 
   Widget _primaryButton() {
+    // 刚画的那句还没改：主按钮只收起面板，不再追加一张。
+    final done = _drewThisRound && _ctrl.text.trim() == _drawnQuery;
+    final label = done ? '完成' : '画到当前板';
     return Semantics(
       button: true,
-      label: '画到当前板',
+      label: label,
       child: GestureDetector(
         key: const Key('doodle-draw'),
         behavior: HitTestBehavior.opaque,
-        onTap: _busy ? null : () => _draw(close: true),
+        onTap: _busy ? null : (done ? widget.onClose : () => _draw(close: true)),
         child: Container(
           height: 52,
           decoration: BoxDecoration(
@@ -182,7 +198,7 @@ class _DoodleSheetState extends State<DoodleSheet> {
             borderRadius: BorderRadius.circular(12),
           ),
           alignment: Alignment.center,
-          child: Text('画到当前板',
+          child: Text(label,
               style: TextStyle(
                   color: _p.onAccent,
                   fontSize: 17,

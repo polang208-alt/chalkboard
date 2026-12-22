@@ -13,6 +13,7 @@ import '../../ai/stroke_library.dart' show AiStrokeSpec;
 import '../../document/board_document.dart';
 import '../../engine/stroke.dart';
 import '../../storage/board_codec.dart';
+import '../../trace/ocr_language.dart';
 import '../../trace/svg_to_strokes.dart';
 import '../../trace/trace_mode.dart';
 import '../appearance.dart';
@@ -311,6 +312,10 @@ Widget buildChromeSheetPanel(BuildContext context, Map<String, Object?> payload)
         initialMode: TraceMode.values.firstWhere(
             (m) => m.name == payload['mode'],
             orElse: () => TraceMode.lineArt),
+        // 面板引擎读不到主 app 的设置缓存：语言由 payload 带进来。
+        ocrLanguage: payload['ocrLanguage'] == OcrLanguage.korean.name
+            ? OcrLanguage.korean
+            : OcrLanguage.general,
         process: (mode) async {
           final raw = await chromeSheetRequest('trace.process', {'mode': mode.name});
           final reply = raw is Map ? raw : const {};

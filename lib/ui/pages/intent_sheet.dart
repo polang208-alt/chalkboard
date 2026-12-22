@@ -459,10 +459,12 @@ class _IntentSheetState extends State<IntentSheet> {
       padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
       decoration: BoxDecoration(
         color: _p.field,
-        borderRadius: BorderRadius.circular(26),
+        borderRadius: BorderRadius.circular(22),
         border: Border.all(color: _p.fieldBorder),
       ),
       child: Row(
+        // 多行时发送钮贴底，不跟着第一行文字跑。
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Expanded(
             child: CupertinoTextField(
@@ -470,16 +472,20 @@ class _IntentSheetState extends State<IntentSheet> {
               controller: _ctrl,
               autofocus: true,
               maxLength: 240,
+              // 多行输入：随文字长高，最多 5 行，再多就在框内滚动。
+              minLines: 1,
+              maxLines: 5,
+              keyboardType: TextInputType.multiline,
               placeholder: '输入你的问题…',
               placeholderStyle:
                   TextStyle(color: _p.tertiaryLabel, fontSize: 15),
-              style: TextStyle(color: _p.label, fontSize: 15),
+              style: TextStyle(color: _p.label, fontSize: 15, height: 1.35),
               cursorColor: _p.accent,
               decoration: const BoxDecoration(),
               padding: const EdgeInsets.symmetric(vertical: 10),
-              textInputAction: TextInputAction.send,
+              // 回车换行；发送用右侧按钮（多行输入没有「回车即发送」）。
+              textInputAction: TextInputAction.newline,
               onChanged: (_) => _onTextChanged(),
-              onSubmitted: (_) => _submit(),
             ),
           ),
           const SizedBox(width: 6),

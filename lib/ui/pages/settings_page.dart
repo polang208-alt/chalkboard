@@ -192,10 +192,66 @@ class _SettingsPageState extends State<SettingsPage> {
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() => _testResult = '❌ $e');
+      setState(() => _testResult = '❌ ${_describeAiFailure(e, cfg.apiKey)}');
     } finally {
       if (mounted) setState(() => _testing = false);
     }
+  }
+
+  /// 测试连接失败时给用户看的一句话：压成一行、截断、抹掉密钥。
+  /// 端点返回的正文可能很长（也可能是网关页面的 HTML），直接贴进页脚没法读。
+  String _describeAiFailure(Object e, String apiKey) {
+    if (e is TimeoutException) return '超时';
+    var text = e is AiHttpException ? 'HTTP ${e.status}：${e.body}' : '$e';
+    text = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (apiKey.isNotEmpty) text = text.replaceAll(apiKey, '***');
+    return text.length > 120 ? '${text.substring(0, 120)}…' : text;
+  }
+
+  /// 密钥输入框：右侧一个小眼睛切换显示 / 隐藏，不单独占一行。
+  Widget _secretField({
+    required String label,
+    required TextEditingController controller,
+    required String placeholder,
+    required bool obscured,
+    required ValueChanged<String> onChanged,
+    required VoidCallback onToggle,
+    required Key eyeKey,
+  }) {
+    return CupertinoFormRow(
+      prefix: Text(label, style: _titleStyle),
+      // 眼睛按钮占 44pt 高：行的上下内边距收窄到 7，总高度与其它输入行一致。
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+      child: CupertinoTextField.borderless(
+        controller: controller,
+        onChanged: onChanged,
+        placeholder: placeholder,
+        obscureText: obscured,
+        style: _inputStyle,
+        placeholderStyle: _placeholderStyle,
+        padding: const EdgeInsets.symmetric(horizontal: 7),
+        suffix: Semantics(
+          button: true,
+          label: obscured ? '显示$label' : '隐藏$label',
+          child: GestureDetector(
+            key: eyeKey,
+            behavior: HitTestBehavior.opaque,
+            onTap: onToggle,
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: Center(
+                child: Icon(
+                  obscured ? CupertinoIcons.eye : CupertinoIcons.eye_slash,
+                  size: 20,
+                  color: _p.secondaryLabel,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   void _showLicense() {
@@ -217,11 +273,8 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final status = <String>[
-      if (_saved != null)
-        _saved!.isUsable
-            ? '已保存：${_saved!.model} @ '
-                '${Uri.tryParse(_saved!.endpoint)?.host ?? _saved!.endpoint}'
-            : '已保存（端点/模型未填完整，AI 按钮仍走离线演示）',
+      // 端点与模型就显示在上方输入框里，页脚不再复述一遍。
+      if (_saved != null && !_saved!.isUsable) '端点或模型没填完整，AI 还不能用。',
       if (_testResult != null) _testResult!,
     ].join('\n');
 
@@ -268,7 +321,6 @@ class _SettingsPageState extends State<SettingsPage> {
           _section('图片描摹模式', [
             _tile(
               title: '描摹方式',
-              subtitle: _traceMode == TraceMode.transcribe ? '誊写重写' : '手写临摹',
               trailing: ChromeSegmented<TraceMode>(
                 value: _traceMode,
                 items: const {
@@ -282,16 +334,10 @@ class _SettingsPageState extends State<SettingsPage> {
                 },
               ),
             ),
-            _tile(
-              title: '开源许可与数据来源',
-              trailing: const CupertinoListTileChevron(),
-              onTap: _showLicense,
-            ),
           ]),
           _section('誊写 OCR 语言', [
             _tile(
               title: '识别语言',
-              subtitle: _ocrLanguage == OcrLanguage.korean ? '韩文' : '中 / 英 / 日',
               trailing: ChromeSegmented<OcrLanguage>(
                 value: _ocrLanguage,
                 items: const {
@@ -333,7 +379,6 @@ class _SettingsPageState extends State<SettingsPage> {
           _section('AI 与描摹的笔刷', [
             _tile(
               title: '笔刷',
-              subtitle: _machineBrush.label,
               trailing: ChromeSegmented<BrushKind>(
                 value: _machineBrush,
                 items: {for (final b in BrushKind.values) b: b.label},
@@ -362,23 +407,14 @@ class _SettingsPageState extends State<SettingsPage> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               ),
-              CupertinoTextFormFieldRow(
-                prefix: Text('API Key', style: _titleStyle),
+              _secretField(
+                label: 'API Key',
                 controller: _apiKey,
-                onChanged: (_) => _scheduleSave(),
                 placeholder: 'sk-…（本地模型可留空）',
-                obscureText: _obscure,
-                style: _inputStyle,
-                placeholderStyle: _placeholderStyle,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              ),
-              _tile(
-                title: '显示密钥',
-                trailing: ChromeSwitch(
-                  value: !_obscure,
-                  onChanged: (v) => setState(() => _obscure = !v),
-                ),
+                obscured: _obscure,
+                onChanged: (_) => _scheduleSave(),
+                onToggle: () => setState(() => _obscure = !_obscure),
+                eyeKey: const Key('ai-key-eye'),
               ),
               CupertinoTextFormFieldRow(
                 prefix: Text('模型', style: _titleStyle),
@@ -428,7 +464,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     CupertinoButton.tinted(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 24, vertical: 10),
-                      minimumSize: const Size(0, 40),
+                      minimumSize: const Size(0, 44),
                       borderRadius: BorderRadius.circular(11),
                       onPressed: _testing ? null : _test,
                       child: Text(_testing ? '测试中…' : '测试连接',
@@ -453,23 +489,14 @@ class _SettingsPageState extends State<SettingsPage> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               ),
-              CupertinoTextFormFieldRow(
-                prefix: Text('Token', style: _titleStyle),
+              _secretField(
+                label: 'Token',
                 controller: _jevToken,
-                onChanged: (_) => _scheduleJevSave(),
                 placeholder: '留空 = 不启用',
-                obscureText: _jevObscure,
-                style: _inputStyle,
-                placeholderStyle: _placeholderStyle,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              ),
-              _tile(
-                title: '显示 Token',
-                trailing: ChromeSwitch(
-                  value: !_jevObscure,
-                  onChanged: (v) => setState(() => _jevObscure = !v),
-                ),
+                obscured: _jevObscure,
+                onChanged: (_) => _scheduleJevSave(),
+                onToggle: () => setState(() => _jevObscure = !_jevObscure),
+                eyeKey: const Key('jev-token-eye'),
               ),
               CupertinoTextFormFieldRow(
                 prefix: Text('模型', style: _titleStyle),
@@ -489,7 +516,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       key: const Key('jev-test'),
                       padding: const EdgeInsets.symmetric(
                           horizontal: 24, vertical: 10),
-                      minimumSize: const Size(0, 40),
+                      minimumSize: const Size(0, 44),
                       borderRadius: BorderRadius.circular(11),
                       onPressed: _jevTesting ? null : _testJev,
                       child: Text(_jevTesting ? '测试中…' : '测试连接',
@@ -503,7 +530,7 @@ class _SettingsPageState extends State<SettingsPage> {
               [
                 _jevDraft().isUsable
                     ? '已启用：输入时预判任务类型与发送范围，提交时决定 agent 角色；'
-                        '失败或拿不准自动回本地规则。Token 只存本机。'
+                        '失败或拿不准自动回本地规则。'
                     : '未启用：意图识别与角色路由全部走本地规则，不发任何请求。',
                 if (_jevTestResult != null) _jevTestResult!,
               ].join('\n'),
@@ -512,6 +539,11 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           _section('关于', [
             _tile(title: '版本', subtitle: '粉笔黑板 v$appVersion'),
+            _tile(
+              title: '开源许可与数据来源',
+              trailing: const CupertinoListTileChevron(),
+              onTap: _showLicense,
+            ),
             _tile(
                 title: '引擎', subtitle: 'Flutter 3.50 · perfect-freehand（笔迹几何）'),
             _tile(title: '源码', subtitle: 'github.com/polang208-alt/chalkboard'),
@@ -581,27 +613,34 @@ class _SettingsPageState extends State<SettingsPage> {
             label: a.label,
             child: GestureDetector(
               key: ValueKey('accent-${a.name}'),
+              behavior: HitTestBehavior.opaque,
               onTap: () {
                 HapticFeedback.selectionClick();
                 setState(() => _accent = a);
                 saveAccent(a);
               },
-              child: Container(
-                width: 28,
-                height: 28,
-                margin: const EdgeInsets.only(left: 10),
-                decoration: BoxDecoration(
-                  color: AppPalette.of(_p.brightness, a).accent,
-                  shape: BoxShape.circle,
-                  border: a == _accent
-                      ? Border.all(color: _p.label, width: 2)
-                      : null,
+              // 命中区 44pt（圆点仍是 28pt）：手指不必精确点中小圆点。
+              child: SizedBox(
+                width: 44,
+                height: 44,
+                child: Center(
+                  child: Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      color: AppPalette.of(_p.brightness, a).accent,
+                      shape: BoxShape.circle,
+                      border: a == _accent
+                          ? Border.all(color: _p.label, width: 2)
+                          : null,
+                    ),
+                    child: a == _accent
+                        ? Icon(CupertinoIcons.check_mark,
+                            size: 14,
+                            color: AppPalette.of(_p.brightness, a).onAccent)
+                        : null,
+                  ),
                 ),
-                child: a == _accent
-                    ? Icon(CupertinoIcons.check_mark,
-                        size: 14,
-                        color: AppPalette.of(_p.brightness, a).onAccent)
-                    : null,
               ),
             ),
           ),

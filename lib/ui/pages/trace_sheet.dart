@@ -4,6 +4,7 @@ import 'dart:typed_data' show Uint8List;
 import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../../ai/stroke_library.dart' show AiStrokeSpec;
+import '../../trace/ocr_language.dart';
 import '../../trace/svg_to_strokes.dart';
 import '../../trace/trace_mode.dart';
 import '../app_palette.dart';
@@ -14,6 +15,10 @@ import '../chrome/chrome.dart';
 class TraceSheet extends StatefulWidget {
   final Uint8List imageBytes;
   final TraceMode initialMode;
+
+  /// 誊写 OCR 语言；null = 面板自己按设置读（回落路径）。
+  /// 原生面板跑在独立引擎里，读不到主 app 的设置缓存，由主 app 传进来。
+  final OcrLanguage? ocrLanguage;
   final Future<SvgTraceResult> Function(TraceMode mode) process;
   final ValueChanged<SvgTraceResult> onPlace;
   final VoidCallback onClose;
@@ -25,6 +30,7 @@ class TraceSheet extends StatefulWidget {
     required this.process,
     required this.onPlace,
     required this.onClose,
+    this.ocrLanguage,
   });
 
   @override
@@ -35,6 +41,9 @@ class _TraceSheetState extends State<TraceSheet> {
   AppPalette get _p => AppPaletteScope.of(context);
 
   late TraceMode _mode;
+
+  /// 誊写 OCR 语言：打开面板时定下来，说明文案不声称没开的语言。
+  late final OcrLanguage _ocrLanguage;
   bool _busy = true;
   bool _placing = false;
   SvgTraceResult? _result;
@@ -45,6 +54,7 @@ class _TraceSheetState extends State<TraceSheet> {
   void initState() {
     super.initState();
     _mode = widget.initialMode;
+    _ocrLanguage = widget.ocrLanguage ?? loadOcrLanguage();
     _doRun();
   }
 
@@ -130,7 +140,7 @@ class _TraceSheetState extends State<TraceSheet> {
               _modeSwitch(),
               const SizedBox(height: 8),
               Text(
-                '誊写支持中文、英文、日文与韩文；其他语言请用临摹。',
+                '誊写只识别${labelOfOcrLanguage(_ocrLanguage)}；其他语言请用临摹。',
                 style: TextStyle(
                     color: _p.tertiaryLabel, fontSize: 11.5, height: 1.5),
               ),
@@ -141,7 +151,6 @@ class _TraceSheetState extends State<TraceSheet> {
                   Expanded(
                     child: _PreviewTile(
                       label: '原图',
-                      caption: '仅本次转换',
                       child: Image.memory(
                         widget.imageBytes,
                         fit: BoxFit.contain,
@@ -154,11 +163,10 @@ class _TraceSheetState extends State<TraceSheet> {
                   Expanded(
                     child: _PreviewTile(
                       label: '粉笔预览',
-                      caption: _busy
-                          ? '识别中…'
-                          : _result == null
-                              ? '待生成'
-                              : '${_result!.strokes.length} 笔',
+                      // 识别状态只由底部状态行说；busy 时这里不再重复「识别中」。
+                      caption: _result == null
+                          ? '待生成'
+                          : '${_result!.strokes.length} 笔',
                       child: _chalkPreview(),
                     ),
                   ),
@@ -168,9 +176,7 @@ class _TraceSheetState extends State<TraceSheet> {
               _statusLine(),
               const SizedBox(height: 14),
               _placeButton(),
-              const SizedBox(height: 2),
-              _cancelButton(),
-              const SizedBox(height: 4),
+              const SizedBox(height: 8),
               Text(
                 '照片只用于本次转换；放置后得到可擦除、可撤销的粉笔笔画。',
                 textAlign: TextAlign.center,
@@ -186,17 +192,8 @@ class _TraceSheetState extends State<TraceSheet> {
 
   Widget _chalkPreview() {
     if (_busy) {
-      return const Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CupertinoActivityIndicator(radius: 10),
-            SizedBox(height: 8),
-            Text('正在识别…',
-                style: TextStyle(color: Color(0xFFA8BBA0), fontSize: 11)),
-          ],
-        ),
-      );
+      // 识别中只留转圈：文字统一由底部状态行说。
+      return const Center(child: CupertinoActivityIndicator(radius: 10));
     }
     final result = _result;
     if (result == null || result.strokes.isEmpty) {
@@ -296,7 +293,7 @@ class _TraceSheetState extends State<TraceSheet> {
     return Semantics(
       button: true,
       selected: active,
-      label: '$label，${m == TraceMode.lineArt ? '保留轮廓与构图' : '中英文识别重写'}',
+      label: '$label，${m == TraceMode.lineArt ? '保留轮廓与构图' : '${labelOfOcrLanguage(_ocrLanguage)}识别重写'}',
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: active ? null : () => _selectMode(m),
@@ -360,23 +357,6 @@ class _TraceSheetState extends State<TraceSheet> {
     );
   }
 
-  Widget _cancelButton() {
-    return Semantics(
-      button: true,
-      label: '取消描摹',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onClose,
-        child: Container(
-          height: 44,
-          alignment: Alignment.center,
-          child: Text('取消',
-              style: TextStyle(color: _p.accent, fontSize: 15)),
-        ),
-      ),
-    );
-  }
-
   Widget _closeButton() {
     return Semantics(
       button: true,
@@ -423,12 +403,14 @@ class _TraceSheetState extends State<TraceSheet> {
 
 class _PreviewTile extends StatelessWidget {
   final String label;
-  final String caption;
+
+  /// 右上角小字；null 时不显示（隐私说明只在面板底部说一遍）。
+  final String? caption;
   final Widget child;
 
   const _PreviewTile({
     required this.label,
-    required this.caption,
+    this.caption,
     required this.child,
   });
 
@@ -455,11 +437,12 @@ class _PreviewTile extends StatelessWidget {
                   style:
                       TextStyle(color: p.secondaryLabel, fontSize: 11.5)),
               const Spacer(),
-              Text(caption,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style:
-                      TextStyle(color: p.tertiaryLabel, fontSize: 10.5)),
+              if (caption != null)
+                Text(caption!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style:
+                        TextStyle(color: p.tertiaryLabel, fontSize: 10.5)),
             ],
           ),
         ),

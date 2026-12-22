@@ -121,7 +121,7 @@ void main() {
     expect(btn.opacity, lessThan(1)); // 放置按钮置灰
   });
 
-  testWidgets('取消只关闭，不放置任何笔画', (tester) async {
+  testWidgets('关闭（右上角 X）只关闭，不放置任何笔画', (tester) async {
     var closed = 0;
     var placed = 0;
     await _pump(
@@ -134,7 +134,9 @@ void main() {
           onClose: () => closed++,
         ));
 
-    await tester.tap(find.text('取消'));
+    // 只有一个关闭入口：右上角 X（底部不再有「取消」）。
+    expect(find.text('取消'), findsNothing);
+    await tester.tap(find.byIcon(CupertinoIcons.xmark));
     expect(closed, 1);
     expect(placed, 0);
   });

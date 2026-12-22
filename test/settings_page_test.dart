@@ -241,11 +241,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('请先填写 Token'), findsOneWidget);
 
-    final token = find.widgetWithText(CupertinoTextFormFieldRow, 'Token');
+    final token = find.widgetWithText(CupertinoFormRow, 'Token');
     await _scrollTo(tester, token);
     await tester.enterText(token, 'test-token');
     await tester.pump(const Duration(milliseconds: 600)); // 防抖落盘
     await tester.pumpAndSettle();
+
+    // 密钥默认遮住；输入框右侧的小眼睛切换显示 / 隐藏（不单独占一行）。
+    final semantics = tester.ensureSemantics();
+    final eye = find.byKey(const Key('jev-token-eye'));
+    expect(find.bySemanticsLabel('显示Token'), findsOneWidget);
+    await tester.tap(eye);
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('隐藏Token'), findsOneWidget);
+    semantics.dispose();
 
     await _scrollTo(tester, find.textContaining('已启用'));
     final saved = JevConfig.load();
@@ -254,5 +263,20 @@ void main() {
     // 端点 / 模型留空时用默认值。
     expect(saved?.endpoint, JevConfig.defaultEndpoint);
     expect(saved?.model, JevConfig.defaultModel);
+  });
+
+  testWidgets('设置页：AI 配置不重复显示，密钥用小眼睛切换', (tester) async {
+    AiConfig.save(const AiConfig(
+        endpoint: 'https://example.test/v1', apiKey: 'k', model: 'm'));
+    await _openSettings(tester);
+
+    // 「显示密钥」不再独占一行；输入框右侧是眼睛按钮。
+    expect(find.text('显示密钥'), findsNothing);
+    final eye = find.byKey(const Key('ai-key-eye'));
+    await _scrollTo(tester, eye);
+    expect(eye, findsOneWidget);
+
+    // 页脚不再复述端点与模型（它们就在上方输入框里）。
+    expect(find.textContaining('已保存：'), findsNothing);
   });
 }

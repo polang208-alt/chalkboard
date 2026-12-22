@@ -86,6 +86,28 @@ void main() {
     });
   });
 
+  testWidgets('AI 对话：多行输入，回车换行不发送', (tester) async {
+    await pumpPanel(tester, {
+      'sheet': 'intent',
+      'modelReady': true,
+      'modelHost': 'example.com',
+    });
+    final input = find.byKey(const Key('intent-input'));
+    final oneLine = tester.getSize(input).height;
+    await tester.enterText(input, '画一只猫\n旁边再画一朵花');
+    await tester.pump();
+    // 输入框随文字长高；换行不会误发送。
+    expect(tester.getSize(input).height, greaterThan(oneLine));
+    expect(requests, isEmpty);
+
+    await tester.tap(find.byKey(const Key('intent-send')));
+    await tester.pump();
+    expect(requests.single.$1, 'intent.submit');
+    final args = requests.single.$2! as Map;
+    expect(args['text'], '画一只猫\n旁边再画一朵花');
+    expect(args['mode'], 'draw');
+  });
+
   testWidgets('画一张：落笔与「让 AI 排场景」都发回主 app', (tester) async {
     await pumpPanel(tester, {'sheet': 'doodle', 'aiAvailable': true});
     expect(find.text('画一张'), findsOneWidget);
@@ -100,6 +122,21 @@ void main() {
     await tester.tap(find.byKey(const Key('doodle-ask-ai')));
     await tester.pump();
     expect(requests.last.$1, 'doodle.askAi');
+  });
+
+  testWidgets('画一张：「换一张」之后主按钮只是「完成」，不再追加一张', (tester) async {
+    await pumpPanel(tester, {'sheet': 'doodle', 'aiAvailable': false});
+
+    await tester.tap(find.byKey(const Key('doodle-reroll')));
+    await tester.pump();
+    expect(requests.single.$1, 'doodle.draw');
+    expect((requests.single.$2! as Map)['replace'], true);
+    expect(find.text('完成'), findsOneWidget);
+
+    // 「完成」只收起面板：不再发一次 doodle.draw（否则板上会叠两张）。
+    await tester.tap(find.byKey(const Key('doodle-draw')));
+    await tester.pump();
+    expect(requests, hasLength(1));
   });
 
   testWidgets('粉笔编辑：保存发回改过的预设', (tester) async {
