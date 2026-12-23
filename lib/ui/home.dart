@@ -63,6 +63,7 @@ import '../trace/local_skeleton.dart';
 import '../trace/ocr_boxes.dart';
 import '../trace/trace_mode.dart';
 import '../trace/sketch_edges.dart';
+import '../trace/downsample.dart';
 import '../trace/remote_skeleton.dart';
 import '../ai/stroke_library.dart' show AiStrokeSpec;
 import '../draw/doodle_library.dart' show DoodleLibrary;
@@ -1499,8 +1500,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                   (m) => m.name == a['mode'],
                   orElse: loadTraceMode);
               try {
-                final r = await _traceDispatch(img.$1, img.$2, img.$3,
-                    originalBytes: bytes, modeOverride: mode);
+                final r = await _traceForSheet(
+                    img.$1, img.$2, img.$3, bytes, mode);
                 final token = ++seq;
                 results[token] = r;
                 return {
@@ -1534,8 +1535,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           imageBytes: bytes,
           initialMode: loadTraceMode(),
           ocrLanguage: loadOcrLanguage(),
-          process: (mode) => _traceDispatch(img.$1, img.$2, img.$3,
-              originalBytes: bytes, modeOverride: mode),
+          process: (mode) =>
+              _traceForSheet(img.$1, img.$2, img.$3, bytes, mode),
           onPlace: (result) {
             placed = true;
             Navigator.of(ctx).pop();
@@ -1594,42 +1595,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final scaled = await rec.endRecording().toImage(w, h);
     final bd = await scaled.toByteData(format: ui.ImageByteFormat.rawRgba);
     return (bd!.buffer.asUint8List(), w, h);
-  }
-
-  /// RGBA 下采样到 maxSide 内（2x2 box 平均）。
-  static (Uint8List, int, int) _downsample(
-      Uint8List rgba, int w, int h, int maxSide) {
-    final long = w > h ? w : h;
-    if (long <= maxSide) return (rgba, w, h);
-    final s = maxSide / long;
-    final nw = (w * s).floor(), nh = (h * s).floor();
-    final out = Uint8List(nw * nh * 4);
-    final step = (1 / s).round().clamp(1, w);
-    for (var y = 0; y < nh; y++) {
-      for (var x = 0; x < nw; x++) {
-        var r = 0, g = 0, b = 0, a = 0, n = 0;
-        for (var dy = 0; dy < step; dy++) {
-          final sy = y * step + dy;
-          if (sy >= h) break;
-          for (var dx = 0; dx < step; dx++) {
-            final sx = x * step + dx;
-            if (sx >= w) break;
-            final si = (sy * w + sx) * 4;
-            r += rgba[si];
-            g += rgba[si + 1];
-            b += rgba[si + 2];
-            a += rgba[si + 3];
-            n++;
-          }
-        }
-        final di = (y * nw + x) * 4;
-        out[di] = r ~/ n;
-        out[di + 1] = g ~/ n;
-        out[di + 2] = b ~/ n;
-        out[di + 3] = a ~/ n;
-      }
-    }
-    return (out, nw, nh);
   }
 
   /// 自动化验收：文本 → 誊写字形 → 落笔（不经 OCR），用于多语言视觉核查。
@@ -1714,7 +1679,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     } else {
       // 涂鸦兜底骨架化：降分辨率跑（纯 Dart 形态学耗时随像素数平方增长，
       // 不得在主图≤1600 上跑）；行位置在原图坐标，textBoxes 直接用。
-      final (fRgba, fw, fh) = _downsample(rgba, w, h, 768);
+      final (fRgba, fw, fh) = downsampleRgba(rgba, w, h, 768);
       final doodle = skel.SkeletonTrace.trace(fRgba, fw, fh,
           anchor: anchor,
           maxW: contentW,
@@ -1724,6 +1689,19 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     }
     return SvgTraceResult(all, ui.Rect.zero, all.length,
         modeLabel: '誊写模式 · $lineCount 行');
+  }
+
+  /// 描摹面板的生成入口：失败时把档位、尺寸与异常栈打进日志
+  /// （面板上只显示一句话，定位问题靠日志）。
+  Future<SvgTraceResult> _traceForSheet(Uint8List rgba, int w, int h,
+      Uint8List originalBytes, TraceMode mode) async {
+    try {
+      return await _traceDispatch(rgba, w, h,
+          originalBytes: originalBytes, modeOverride: mode);
+    } catch (e, st) {
+      debugPrint('[trace] 生成失败（$mode, ${w}x$h）：$e\n$st');
+      rethrow;
+    }
   }
 
   /// 分流：线稿档位下，照片 / 画作走边缘检测；其余情况线稿走骨架化（中心线
@@ -1870,7 +1848,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       }
       // 兜底：降分辨率 Otsu 骨架化（本地/远程都不可用时；不得在主图
       //（≤1600）上跑——纯 Dart 形态学耗时随像素数平方增长）。
-      final (fRgba, fw, fh) = _downsample(workRgba, w, h, 768);
+      final (fRgba, fw, fh) = downsampleRgba(workRgba, w, h, 768);
       final strokes = skel.SkeletonTrace.trace(fRgba, fw, fh,
           anchor: _traceAnchor(), maxW: box.width, maxH: box.height);
       return SvgTraceResult(strokes, ui.Rect.zero, strokes.length,
@@ -1883,7 +1861,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       return SvgTraceResult(const [], ui.Rect.zero, 0,
           modeLabel: '彩色图片', emptyHint: '彩色图片描摹暂仅支持 web 版；手写、线稿照片可正常导入');
     }
-    final (srgba, sw, sh) = _downsample(rgba, w, h, 512);
+    final (srgba, sw, sh) = downsampleRgba(rgba, w, h, 512);
     final svg = await traceSvg(
             srgba,
             sw,
@@ -1900,7 +1878,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   SvgTraceResult _traceSketch(Uint8List rgba, int w, int h) {
     _setTrace('生成线稿…', holdSeconds: 20);
     final box = _traceContentBox();
-    final (fRgba, fw, fh) = _downsample(rgba, w, h, 768);
+    final (fRgba, fw, fh) = downsampleRgba(rgba, w, h, 768);
     final mask = sketchEdgeMask(fRgba, fw, fh);
     final raw = skel.SkeletonTrace.trace(fRgba, fw, fh,
         anchor: _traceAnchor(),
