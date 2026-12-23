@@ -10,6 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chalkboard_mvp/ai/chalk_palette.dart';
 import 'package:chalkboard_mvp/ai/stroke_library.dart' show AiStrokeSpec;
+import 'package:chalkboard_mvp/trace/hanzi_strokes.dart';
+import 'package:chalkboard_mvp/trace/japanese_strokes.dart';
 import 'package:chalkboard_mvp/trace/sketch_edges.dart';
 import 'package:chalkboard_mvp/trace/sketch_pipeline.dart';
 
@@ -22,13 +24,16 @@ import 'sketch_scene.dart';
 /// SKETCH_COMPARE=1 flutter test test/sketch_compare_tool_test.dart
 /// SKETCH_COMPARE=1 SKETCH_COMPARE_IN=photo.jpg SKETCH_COMPARE_OUT=out.png flutter test test/sketch_compare_tool_test.dart
 /// SKETCH_COMPARE=1 SKETCH_COMPARE_IN=page.jpg SKETCH_COMPARE_TEXT=ocr.json SKETCH_COMPARE_OUT=out.png flutter test test/sketch_compare_tool_test.dart
+/// SKETCH_COMPARE=1 SKETCH_COMPARE_MIXED=1 SKETCH_COMPARE_IN=page.jpg SKETCH_COMPARE_TEXT=ocr.json SKETCH_COMPARE_OUT=out.png flutter test test/sketch_compare_tool_test.dart
 /// ```
 ///
 /// 不给 `SKETCH_COMPARE_IN` 就用合成的风景（`test/sketch_scene.dart`，没有版权顾虑）。
 /// 给了 `SKETCH_COMPARE_TEXT`（OCR 文字框）则输出「剔除文字框前后」的 2×3 对照：
 /// 第一行 原图（叠文字框）| 线条·剔除前 | 线条·剔除后，第二行 原图 | 素描·剔除前 | 素描·剔除后。
-/// 文字框文件支持 ppocrv6 CLI 的 ocr.json（width / height + results[].bbox 多边形），
-/// 或简单列表 `[[x0, y0, x1, y1], ...]`（按输入图片的原始像素坐标）。
+/// 再加 `SKETCH_COMPARE_MIXED=1`（需 ocr.json 带文字）变成 2×4：第四列是「图文混排」——
+/// 文字框原位重写成粉笔字（誊写字形），图片区仍走线条 / 素描。
+/// 文字框文件支持 ppocrv6 CLI 的 ocr.json（width / height + results[].bbox / text），
+/// 或简单列表 `[[x0, y0, x1, y1], ...]`（按输入图片的原始像素坐标，无文字不能混排）。
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final env = Platform.environment;
@@ -45,17 +50,32 @@ void main() {
       origW = w;
       origH = h;
     }
-    final boxes = (textPath != null && textPath.isNotEmpty)
-        ? _loadTextBoxes(File(textPath).readAsStringSync(), w, h, origW, origH)
-        : const <ui.Rect>[];
+    final textLines = (textPath != null && textPath.isNotEmpty)
+        ? _loadTextLines(File(textPath).readAsStringSync(), w, h, origW, origH)
+        : const <(ui.Rect, String)>[];
+    final boxes = [for (final l in textLines) l.$1];
+    final mixed = boxes.isNotEmpty &&
+        (env['SKETCH_COMPARE_MIXED'] ?? '').isNotEmpty;
+    var hanziOk = false;
+    var japaneseOk = false;
+    if (mixed) {
+      hanziOk = await HanziStrokes.ensureLoaded();
+      final needJapanese = textLines
+          .any((l) => l.$2.runes.any(JapaneseStrokes.isKana));
+      japaneseOk = needJapanese && await JapaneseStrokes.ensureKanjiLoaded();
+    }
 
-    List<AiStrokeSpec> run(SketchStyle style, [List<ui.Rect> tb = const []]) =>
+    List<AiStrokeSpec> run(SketchStyle style,
+            {List<ui.Rect> tb = const [], bool mix = false}) =>
         sketchStrokes(rgba, w, h,
             style: style,
             anchor: ui.Offset(w / 2, h / 2),
             maxW: w.toDouble(),
             maxH: h.toDouble(),
-            textBoxes: tb);
+            textBoxes: tb,
+            textLines: mix ? textLines : const [],
+            hanziLoaded: hanziOk,
+            japaneseLoaded: japaneseOk);
     final line = run(SketchStyle.line);
     final tone = run(SketchStyle.tone);
 
@@ -71,9 +91,10 @@ void main() {
       _drawStrokes(canvas, line, ui.Offset(gap * 2 + w, gap));
       _drawStrokes(canvas, tone, ui.Offset(gap * 3 + w * 2, gap));
     } else {
-      // 剔除前后 2×3：第一列原图（第一行叠文字框），第二列剔除前，第三列剔除后。
-      final lineT = run(SketchStyle.line, boxes);
-      final toneT = run(SketchStyle.tone, boxes);
+      // 剔除前后（+ 可选图文混排）：第一列原图（第一行叠文字框），第二列剔除前，
+      // 第三列仅剔除，第四列（SKETCH_COMPARE_MIXED=1）图文混排。
+      final lineT = run(SketchStyle.line, tb: boxes);
+      final toneT = run(SketchStyle.tone, tb: boxes);
       canvas.drawImage(src, const ui.Offset(gap, gap), ui.Paint());
       _drawBoxes(canvas, boxes, const ui.Offset(gap, gap));
       _drawStrokes(canvas, line, ui.Offset(gap * 2 + w, gap));
@@ -82,14 +103,24 @@ void main() {
       canvas.drawImage(src, ui.Offset(gap, y2), ui.Paint());
       _drawStrokes(canvas, tone, ui.Offset(gap * 2 + w, y2));
       _drawStrokes(canvas, toneT, ui.Offset(gap * 3 + w * 2, y2));
-      debugPrint('[sketch-compare] 文字框 ${boxes.length} 个：'
-          '线条 ${line.length}→${lineT.length} 笔，素描 ${tone.length}→${toneT.length} 笔');
+      var msg = '[sketch-compare] 文字框 ${boxes.length} 个：'
+          '线条 ${line.length}→${lineT.length} 笔，素描 ${tone.length}→${toneT.length} 笔';
+      if (mixed) {
+        final lineM = run(SketchStyle.line, tb: boxes, mix: true);
+        final toneM = run(SketchStyle.tone, tb: boxes, mix: true);
+        _drawStrokes(canvas, lineM, ui.Offset(gap * 4 + w * 3, gap));
+        _drawStrokes(canvas, toneM, ui.Offset(gap * 4 + w * 3, y2));
+        msg += '；图文混排 线条 ${lineM.length} 笔、素描 ${toneM.length} 笔'
+            '（文字笔画 +${lineM.length - lineT.length}/+${toneM.length - toneT.length}）';
+      }
+      debugPrint(msg);
     }
 
     final picture = recorder.endRecording();
     final rows = boxes.isEmpty ? 1 : 2;
+    final cols = mixed ? 4 : 3;
     final image = await picture.toImage(
-        (w * 3 + gap * 4).round(), (h * rows + gap * (rows + 1)).round());
+        (w * cols + gap * (cols + 1)).round(), (h * rows + gap * (rows + 1)).round());
     final png = await image.toByteData(format: ui.ImageByteFormat.png);
     picture.dispose();
     image.dispose();
@@ -106,11 +137,12 @@ void main() {
           : '设置 SKETCH_COMPARE=1 才运行（会写文件）');
 }
 
-/// 读文字框：ppocrv6 CLI 的 ocr.json（width / height + results[].bbox 多边形），
-/// 或简单列表 `[[x0, y0, x1, y1], ...]`（输入图片原始像素坐标）→ 解码后图片的像素坐标。
-List<ui.Rect> _loadTextBoxes(String source, int w, int h, int origW, int origH) {
+/// 读文字行：ppocrv6 CLI 的 ocr.json（width / height + results[].bbox 多边形 / text），
+/// 或简单列表 `[[x0, y0, x1, y1], ...]`（输入图片原始像素坐标，无文字）→ 解码后图片的像素坐标。
+List<(ui.Rect, String)> _loadTextLines(
+    String source, int w, int h, int origW, int origH) {
   final data = jsonDecode(source);
-  final out = <ui.Rect>[];
+  final out = <(ui.Rect, String)>[];
   if (data is Map) {
     final jw = (data['width'] as num?)?.toDouble() ?? origW.toDouble();
     final jh = (data['height'] as num?)?.toDouble() ?? origH.toDouble();
@@ -128,14 +160,16 @@ List<ui.Rect> _loadTextBoxes(String source, int w, int h, int origW, int origH) 
         y0 = math.min(y0, py);
         y1 = math.max(y1, py);
       }
-      out.add(ui.Rect.fromLTRB(x0, y0, x1, y1));
+      final text = r['text'];
+      out.add((ui.Rect.fromLTRB(x0, y0, x1, y1), text is String ? text : ''));
     }
   } else if (data is List) {
     final sx = w / origW, sy = h / origH;
     for (final b in data) {
       final l = (b as List).map((e) => (e as num).toDouble()).toList();
       if (l.length == 4) {
-        out.add(ui.Rect.fromLTRB(l[0] * sx, l[1] * sy, l[2] * sx, l[3] * sy));
+        out.add(
+            (ui.Rect.fromLTRB(l[0] * sx, l[1] * sy, l[2] * sx, l[3] * sy), ''));
       }
     }
   }

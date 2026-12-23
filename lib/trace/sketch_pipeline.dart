@@ -6,6 +6,7 @@ import '../ai/stroke_library.dart' show AiStrokeSpec;
 import 'downsample.dart';
 import 'sketch_edges.dart';
 import 'skeleton.dart';
+import 'text_strokes.dart';
 
 /// 照片 / 画作 → 粉笔笔画：线稿档的整条管线（纯计算，不碰文档）。
 ///
@@ -20,7 +21,11 @@ import 'skeleton.dart';
 ///
 /// [textBoxes]：OCR 文字框（原图坐标，可空）。图文页（杂志页、海报、带图笔记）里
 /// 文字不描线、不铺网点：掩码里把框内像素清零（被框切断留下的碎段再剪一次），
-/// 网点只保留框外格点——文字交给誊写重写，或干脆留白，不再变成碎线和网点糊。
+/// 网点只保留框外格点。
+///
+/// [textLines]：OCR 文字行（原图坐标 + 文字，可空）——图文混排：图片区照常走线条 /
+/// 素描，这些行按 [textBoxes] 同一套坐标映射原位重写成誊写粉笔字（字形分派见
+/// `TextStrokes.layoutInBoxes`，`hanziLoaded` / `japaneseLoaded` 是字形数据是否已加载）。
 List<AiStrokeSpec> sketchStrokes(
   Uint8List rgba,
   int w,
@@ -32,6 +37,9 @@ List<AiStrokeSpec> sketchStrokes(
   int maxSide = 768,
   int maxDots = 2000,
   List<ui.Rect> textBoxes = const [],
+  List<(ui.Rect, String)> textLines = const [],
+  bool hanziLoaded = false,
+  bool japaneseLoaded = false,
 }) {
   final tone = style == SketchStyle.tone;
   final (small, sw, sh) = downsampleRgba(rgba, w, h, maxSide);
@@ -98,6 +106,27 @@ List<AiStrokeSpec> sketchStrokes(
         ],
       ));
     }
+  }
+  if (textLines.isNotEmpty && sw > 0 && sh > 0) {
+    // 图文混排：文字行按与骨架 / 网点完全相同的映射（整幅图等比、中心在 anchor）
+    // 换算成世界坐标框，再原位重写；字号按各行自己的框定，不越框。
+    final scale = math.min(maxW / sw, maxH / sh).clamp(0.01, 8.0);
+    final sx = sw / w, sy = sh / h;
+    final boxes = <(ui.Rect, String)>[];
+    for (final (r, text) in textLines) {
+      if (!r.isFinite || r.width <= 0 || r.height <= 0) continue;
+      final left = anchor.dx + (r.left * sx - sw / 2) * scale;
+      final top = anchor.dy + (r.top * sy - sh / 2) * scale;
+      final right = anchor.dx + (r.right * sx - sw / 2) * scale;
+      final bottom = anchor.dy + (r.bottom * sy - sh / 2) * scale;
+      boxes.add((ui.Rect.fromLTRB(left, top, right, bottom), text));
+    }
+    strokes.addAll(TextStrokes.layoutInBoxes(
+      boxes: boxes,
+      color: chalk,
+      hanziLoaded: hanziLoaded,
+      japaneseLoaded: japaneseLoaded,
+    ).strokes);
   }
   return strokes;
 }

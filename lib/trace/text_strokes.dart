@@ -272,6 +272,82 @@ class TextStrokes {
     );
   }
 
+  /// 图文混排：把每行文字原位写进各自的框（世界坐标，由 OCR 行框等比映射而来）。
+  ///
+  /// 与 [layout] 的区别：不重排、不设全局最小字号——每行单独定字号，取
+  /// 「框高」与「框宽 ÷ 该行自然宽度」的较小值，字格顶贴框顶、左对齐框左边，
+  /// 文字不会越出自己的框、盖住旁边的线条。只画有可描字符的行：整行都画不出来
+  /// （空行 / 纯未收录字符）或一半以上画不出来时整行留白，不冒险写半句话；
+  /// 个别未收录字符跳过并记入 [TextLayoutResult.skipped]（与誊写共用 [charSpecs]）。
+  ///
+  /// [TextLayoutResult.fontSize] 是各行字格（em）的中位数，仅作参考。
+  static TextLayoutResult layoutInBoxes({
+    required List<(ui.Rect, String)> boxes,
+    required ui.Color color,
+    required bool hanziLoaded,
+    bool japaneseLoaded = false,
+  }) {
+    final strokes = <AiStrokeSpec>[];
+    final skipped = <String>{};
+    final cells = <double>[];
+    var lineCount = 0;
+    for (final (rect, raw) in boxes) {
+      final text = raw.trim();
+      if (text.isEmpty ||
+          !rect.isFinite ||
+          rect.width <= 0 ||
+          rect.height <= 0) {
+        continue;
+      }
+      final hasKana = JapaneseStrokes.hasKana(text);
+      var naturalEm = 0.0;
+      for (final cp in text.runes) {
+        naturalEm += advanceEm(cp);
+      }
+      if (naturalEm <= 0) continue;
+      // 字号：高不超过框高，宽不超过框宽（同一页里标题与正文各自按自己的框定）。
+      final cell = math.min(rect.height, rect.width / naturalEm);
+      if (cell <= 0 || !cell.isFinite) continue;
+      // 笔宽跟字号走：大字粗、小字细，避免小字被粗笔糊成一团。
+      final stroke = (cell * 0.055).clamp(0.5, 2.4).toDouble();
+      final lineStrokes = <AiStrokeSpec>[];
+      final lineSkipped = <String>{};
+      var drawable = 0;
+      var cursor = rect.left;
+      for (final cp in text.runes) {
+        final (specs, em, skippedChar) = charSpecs(
+          cp,
+          cellOrigin: ui.Offset(cursor, rect.top),
+          cell: cell,
+          color: color,
+          size: stroke,
+          hanziLoaded: hanziLoaded,
+          japaneseLoaded: japaneseLoaded,
+          hasKana: hasKana,
+        );
+        if (specs.isNotEmpty) {
+          lineStrokes.addAll(specs);
+          drawable++;
+        } else if (skippedChar != null && skippedChar.trim().isNotEmpty) {
+          lineSkipped.add(skippedChar);
+        }
+        cursor += em * cell;
+      }
+      if (drawable == 0 || lineSkipped.length > drawable) continue;
+      strokes.addAll(lineStrokes);
+      skipped.addAll(lineSkipped);
+      cells.add(cell);
+      lineCount++;
+    }
+    cells.sort();
+    return TextLayoutResult(
+      strokes: strokes,
+      skipped: skipped,
+      lineCount: lineCount,
+      fontSize: cells.isEmpty ? 0 : cells[cells.length ~/ 2],
+    );
+  }
+
   /// 一行拆成原子：普通字符 / 数学式（`$...$`，整体不可断）。
   static List<_Atom> _atomsOf(String line, List<String> warnings) {
     final out = <_Atom>[];

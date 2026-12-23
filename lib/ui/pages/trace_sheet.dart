@@ -283,8 +283,8 @@ class _TraceSheetState extends State<TraceSheet> {
       TraceMode.transcribe =>
         '誊写只识别${labelOfOcrLanguage(_ocrLanguage)}；其他语言请用临摹。',
       TraceMode.sketch => switch (_style) {
-          SketchStyle.tone => '素描：手绘感的粗线条加网点明暗，越暗的地方网点越密。',
-          SketchStyle.line => '线条：提取照片或画作的轮廓线，再画到黑板上。',
+          SketchStyle.tone => '素描：手绘感的粗线条加网点明暗，越暗的地方网点越密；图里的文字原位重写成粉笔字。',
+          SketchStyle.line => '线条：提取照片或画作的轮廓线，再画到黑板上；图里的文字原位重写成粉笔字。',
         },
       TraceMode.lineArt => '临摹：照着原图的线条描，保留原来的笔迹形态。',
     };

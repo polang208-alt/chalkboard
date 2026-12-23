@@ -706,6 +706,79 @@ void main() {
       expect(dotsAfter, greaterThan(0), reason: '圆里的网点还在');
     });
 
+    test('图文混排：文字框原位重写成粉笔字，图片区照旧走线条 / 素描', () {
+      const w = 240, h = 160;
+      // 与上一条同一张图：纸面 + 深色「文字」横条（左上）+ 深色「图片」大圆（右侧）。
+      final rgba = image(w, h, (x, y) {
+        final text = x >= 16 && x < 120 && y >= 16 && y < 34;
+        final dx = x - 186, dy = y - 96;
+        final disc = dx * dx + dy * dy <= 44 * 44;
+        return text || disc ? (30, 30, 30) : (245, 243, 235);
+      });
+      const textBox = Rect.fromLTRB(16, 16, 119, 33);
+      const textLine = 'HELLO';
+      bool inBox(double x, double y) =>
+          x >= 16 && x <= 119 && y >= 16 && y <= 33;
+      bool inDisc(double x, double y) {
+        final dx = x - 186, dy = y - 96;
+        return dx * dx + dy * dy <= 60 * 60;
+      }
+
+      List<AiStrokeSpec> run(SketchStyle style,
+              {bool boxes = true, bool text = false}) =>
+          sketchStrokes(rgba, w, h,
+              style: style,
+              anchor: const Offset(120, 80),
+              maxW: 240,
+              maxH: 160,
+              textBoxes: boxes ? const [textBox] : const [],
+              textLines: text ? const [(textBox, textLine)] : const []);
+
+      int boxPoints(List<AiStrokeSpec> ss) {
+        var n = 0;
+        for (final s in ss) {
+          for (final p in s.points) {
+            if (inBox(p.dx, p.dy)) n++;
+          }
+        }
+        return n;
+      }
+
+      int discPoints(List<AiStrokeSpec> ss) {
+        var n = 0;
+        for (final s in ss) {
+          for (final p in s.points) {
+            if (inDisc(p.dx, p.dy)) n++;
+          }
+        }
+        return n;
+      }
+
+      for (final style in SketchStyle.values) {
+        final excluded = run(style);
+        final mixed = run(style, text: true);
+        expect(boxPoints(excluded), 0, reason: '$style：纯剔除时框内留白');
+        expect(boxPoints(mixed), greaterThan(0), reason: '$style：文字原位重写进框内');
+        // 图片区照旧：圆里的笔画 / 网点一条不少。
+        expect(discPoints(mixed), discPoints(excluded), reason: '$style：圆区不受影响');
+        expect(discPoints(mixed), greaterThan(0), reason: '$style：圆还在画');
+      }
+
+      // 混排的文字是中文粉笔字宽度（笔宽跟字号走），不是原图被描出的空心边。
+      final lineMixed = run(SketchStyle.line, text: true);
+      final lineExcluded = run(SketchStyle.line);
+      final textStrokes = lineMixed.length - lineExcluded.length;
+      expect(textStrokes, greaterThan(0));
+      // 文字行的所有点都在框内（不越框、不盖到圆上）。
+      var leaked = 0;
+      for (final s in lineMixed) {
+        final allInBox =
+            s.points.every((p) => inBox(p.dx, p.dy) || inDisc(p.dx, p.dy));
+        if (!allInBox) leaked++;
+      }
+      expect(leaked, 0, reason: '文字笔画不越框，也不压到图片区');
+    });
+
     test('纯色图 / 退化尺寸：不崩', () {
       // 全亮：两档都为空（没有边缘，也没有暗部）。
       final bright = image(96, 96, (_, __) => (250, 250, 250));

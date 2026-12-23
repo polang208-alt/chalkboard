@@ -100,4 +100,80 @@ void main() {
       expect(r.skipped, containsAll(['П', 'р', 'и']));
     });
   });
+
+  group('TextStrokes.layoutInBoxes（图文混排原位重写）', () {
+    const chalk = ui.Color(0xFFF6F1E4);
+    TextLayoutResult boxes(List<(ui.Rect, String)> b) =>
+        TextStrokes.layoutInBoxes(
+          boxes: b,
+          color: chalk,
+          hanziLoaded: false,
+        );
+
+    test('每行写进自己的框：不出框、颜色一致、行数只算画出来的行', () {
+      const top = ui.Rect.fromLTWH(10, 20, 220, 30);
+      const bottom = ui.Rect.fromLTWH(40, 110, 90, 60);
+      final r = boxes([(top, 'Hello world'), (bottom, 'AB')]);
+      expect(r.lineCount, 2);
+      expect(r.skipped, isEmpty);
+      expect(r.strokes, isNotEmpty);
+      expect(r.strokes.every((s) => s.color == chalk), isTrue);
+      var inTop = 0, inBottom = 0;
+      for (final s in r.strokes) {
+        for (final p in s.points) {
+          expect(p.dx.isFinite && p.dy.isFinite, isTrue);
+          final a = top.inflate(2).contains(p);
+          final b = bottom.inflate(2).contains(p);
+          // 两个框相距很远：每个点必须恰好落在其中一个框里。
+          expect(a || b, isTrue, reason: '点 ($p) 越出了文字框');
+          if (a) inTop++;
+          if (b) inBottom++;
+        }
+      }
+      expect(inTop, greaterThan(0), reason: '第一行写出来了');
+      expect(inBottom, greaterThan(0), reason: '第二行写出来了');
+    });
+
+    test('字号按各自的框定：矮框的笔画更细', () {
+      const tall = ui.Rect.fromLTWH(0, 0, 400, 80);
+      const short = ui.Rect.fromLTWH(0, 200, 400, 16);
+      final r = boxes([(tall, 'HELLO'), (short, 'HELLO')]);
+      expect(r.strokes.map((s) => s.size).toSet().length, 2,
+          reason: '两行字号不同 → 笔宽不同');
+      // 顶行的笔宽 2.4（80×0.055 封顶），底行 16×0.055 = 0.88。
+      expect(r.strokes.where((s) => s.size == 2.4), isNotEmpty);
+      expect(r.strokes.where((s) => (s.size - 0.88).abs() < 1e-9), isNotEmpty);
+    });
+
+    test('空行、纯未收录行整行留白；半句可画时未收录字符进 skipped', () {
+      const blank = ui.Rect.fromLTWH(0, 0, 200, 30);
+      const unsupported = ui.Rect.fromLTWH(0, 40, 200, 30);
+      const partial = ui.Rect.fromLTWH(0, 80, 400, 30);
+      final r = boxes([
+        (blank, '   '),
+        (unsupported, 'Привет'),
+        (partial, 'Hello world Привет'),
+      ]);
+      expect(r.lineCount, 1, reason: '只有第三行画出来了');
+      expect(r.skipped, containsAll(['П', 'р', 'и', 'в', 'е', 'т']));
+      expect(r.strokes, isNotEmpty);
+      for (final s in r.strokes) {
+        for (final p in s.points) {
+          expect(partial.inflate(2).contains(p), isTrue,
+              reason: '空行 / 纯未收录行不该有笔画');
+        }
+      }
+    });
+
+    test('退化框（零宽 / 非有限坐标）不产生笔画也不崩', () {
+      final r = boxes([
+        (const ui.Rect.fromLTWH(0, 0, 0, 30), 'Hello'),
+        (ui.Rect.fromLTWH(double.nan, 0, 10, 10), 'Hello'),
+        (const ui.Rect.fromLTWH(0, 0, 20, 30), ''),
+      ]);
+      expect(r.strokes, isEmpty);
+      expect(r.lineCount, 0);
+      expect(r.fontSize, 0);
+    });
+  });
 }

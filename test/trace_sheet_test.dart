@@ -132,6 +132,7 @@ void main() {
     expect(modes, [TraceMode.lineArt, TraceMode.sketch]);
     expect(find.text('线稿 · 2 笔'), findsOneWidget);
     expect(find.textContaining('线条：提取照片或画作的轮廓线'), findsOneWidget);
+    expect(find.textContaining('图里的文字原位重写成粉笔字'), findsOneWidget);
     expect(find.byKey(const Key('trace-style-line')), findsOneWidget);
     expect(find.byKey(const Key('trace-style-tone')), findsOneWidget);
   });
@@ -164,6 +165,7 @@ void main() {
     ]);
     expect(find.text('素描 · 2 笔'), findsOneWidget);
     expect(find.textContaining('素描：手绘感的粗线条加网点明暗'), findsOneWidget);
+    expect(find.textContaining('图里的文字原位重写成粉笔字'), findsOneWidget);
   });
 
   testWidgets('空结果：诚实提示，不提供放置', (tester) async {

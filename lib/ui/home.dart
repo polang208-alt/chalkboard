@@ -1958,19 +1958,22 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   }
 
   /// 线稿：照片 / 画作 → 线条笔画（管线见 [sketchStrokes]）。
-  /// 不认字、不描色块；纯 Dart，原生端与 web 都能用。
+  /// 纯 Dart，原生端与 web 都能用。
   ///
-  /// 图文页（杂志页、海报、带图笔记）：先让本地 OCR 找文字行，描线时把它们从掩码
-  /// 和网点里剔掉——此前文字会被描成碎线、在素描档糊成网点。原图本来就是墨线
-  /// （手写、线稿照片、板书）时文字就是画面本身，不剔除、也不跑 OCR。
+  /// 图文页（杂志页、海报、带图笔记）：先让本地 OCR 找文字行。原图本来就是墨线
+  /// （手写、线稿照片、板书）时文字就是画面本身，不剔除、也不跑 OCR。否则：
+  /// - 文字够多、可誊写（[TranscribeGate]）→ **图文混排**：文字框原位重写成粉笔字
+  ///   （誊写字形），图片区走线条 / 素描（文字区不描线、不铺网点）；
+  /// - 文字不够 / 不可誊写 → 只把文字框从掩码和网点里剔掉、留白。
   /// [ocrOverride] 是自动档判定时已经跑过的同一张图的 OCR 结果（复用，不重复识别）。
   Future<SvgTraceResult> _traceSketch(
       Uint8List rgba, int w, int h, SketchStyle style,
       {List<OcrLine>? ocrOverride}) async {
     final tone = style == SketchStyle.tone;
+    final label = tone ? '素描' : '线稿';
     _setTrace(tone ? '生成素描…' : '生成线稿…', holdSeconds: 20);
-    // 文字剔除只针对照片 / 画作类图文页：原图本来就是墨线（手写、线稿照片、板书）
-    // 时"文字"就是画面本身，不剔除、也不为它跑 OCR。
+    // 文字剔除 / 重写只针对照片 / 画作类图文页：原图本来就是墨线（手写、线稿照片、
+    // 板书）时"文字"就是画面本身，不剔除、也不为它跑 OCR。
     final inkArt = skel.SkeletonTrace.looksLikeLineArt(rgba, w, h) ||
         looksInkLines(rgba, w, h);
     var ocr = inkArt ? null : ocrOverride;
@@ -1984,21 +1987,39 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       if (lines != null) {
         ocr = _mergeOcrLines(
             lines.where((l) => l.text.trim().isNotEmpty).toList());
-        debugPrint('[trace] 线稿：OCR ${ocr.length} 行 → 剔除文字区');
+        debugPrint('[trace] 线稿：OCR ${ocr.length} 行');
       }
     }
-    final boxes = [for (final l in ocr ?? const <OcrLine>[]) l.rect];
+    final lines = ocr ?? const <OcrLine>[];
+    final boxes = [for (final l in lines) l.rect];
+    // 图文混排：认出的可誊写文字够多（与誊写档同一道门槛）→ 文字框走誊写（原位
+    // 重写），图片区走线条 / 素描；不够（零散标注、未支持文字）→ 只剔除留白。
+    final gate = TranscribeGate.count(lines.map((l) => l.text));
+    final mixed = gate.allows;
+    var hanziOk = false;
+    var japaneseOk = false;
+    if (mixed) {
+      hanziOk = await HanziStrokes.ensureLoaded();
+      final needJapanese =
+          lines.any((l) => l.text.runes.any(JapaneseStrokes.isKana));
+      japaneseOk = needJapanese && await JapaneseStrokes.ensureKanjiLoaded();
+    }
     final box = _traceContentBox();
     final strokes = sketchStrokes(rgba, w, h,
         style: style,
         anchor: _traceAnchor(),
         maxW: box.width,
         maxH: box.height,
-        textBoxes: boxes);
-    debugPrint('[trace] ${tone ? "素描" : "线稿"}: ${w}x$h → ${strokes.length} 笔'
-        '（剔除文字框 ${boxes.length} 个）');
+        textBoxes: boxes,
+        textLines:
+            mixed ? [for (final l in lines) (l.rect, l.text)] : const [],
+        hanziLoaded: hanziOk,
+        japaneseLoaded: japaneseOk);
+    debugPrint('[trace] ${mixed ? "图文混排·" : ""}$label: ${w}x$h → ${strokes.length} 笔'
+        '（文字框 ${boxes.length} 个，'
+        '${mixed ? "原位重写 ${gate.textChars} 字" : "剔除留白"}）');
     return SvgTraceResult(strokes, ui.Rect.zero, strokes.length,
-        modeLabel: tone ? '素描' : '线稿');
+        modeLabel: mixed ? '图文混排 · ${tone ? "素描" : "线条"}' : label);
   }
 
   /// 紧凑工具坞占用高度（56pt）+ 上下留白 + 安全区。
