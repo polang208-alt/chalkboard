@@ -62,6 +62,7 @@ import '../trace/transcribe_gate.dart';
 import '../trace/local_skeleton.dart';
 import '../trace/ocr_boxes.dart';
 import '../trace/trace_mode.dart';
+import '../trace/trace_guess.dart';
 import '../trace/trace_route.dart';
 import '../trace/sketch_edges.dart';
 import '../trace/sketch_pipeline.dart';
@@ -1486,18 +1487,34 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       // 原生面板只拿到预览数据；放置时凭 token 换回原结果（压感等字段一个不丢）。
       final results = <int, SvgTraceResult>{};
       var seq = 0;
+      // 自动档：按图片判定一次档位；判成誊写时把 OCR 行留给紧接着的生成复用
+      //（不重复 OCR）。面板原生 / 回落两条路径共用这一份。
+      Future<TraceMode>? guess;
+      List<OcrLine>? guessedOcr;
+      Future<TraceMode> guessMode() => guess ??= _guessTraceMode(img.$1, img.$2, img.$3)
+          .then((g) {
+            guessedOcr = g.ocr;
+            return g.mode;
+          })
+          .catchError((Object e) {
+            debugPrint('[trace] 自动判定失败: $e');
+            return TraceMode.lineArt;
+          });
       await showChromeNativeSheet<void>(
         context,
         entrypoint: chromeSheetEntrypoint,
         payload: chromeSheetPayloadFor('trace', {
           'image': bytes,
           'mode': loadTraceMode().name,
+          'auto': isAutoTraceMode(),
           'ocrLanguage': loadOcrLanguage().name,
           'sketchStyle': loadSketchStyle().name,
         }),
         onRequest: (name, args) async {
           final a = args is Map ? args : const <String, Object?>{};
           switch (name) {
+            case 'trace.guess':
+              return {'ok': true, 'mode': (await guessMode()).name};
             case 'trace.process':
               final mode = TraceMode.values.firstWhere(
                   (m) => m.name == a['mode'],
@@ -1507,7 +1524,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                   orElse: loadSketchStyle);
               try {
                 final r = await _traceForSheet(
-                    img.$1, img.$2, img.$3, bytes, mode, style);
+                    img.$1, img.$2, img.$3, bytes, mode, style,
+                    ocrOverride:
+                        mode == TraceMode.transcribe ? guessedOcr : null);
                 final token = ++seq;
                 results[token] = r;
                 return {
@@ -1540,10 +1559,14 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         builder: (ctx) => TraceSheet(
           imageBytes: bytes,
           initialMode: loadTraceMode(),
+          autoFirst: isAutoTraceMode(),
+          guess: guessMode,
           ocrLanguage: loadOcrLanguage(),
           sketchStyle: loadSketchStyle(),
           process: (mode, style) =>
-              _traceForSheet(img.$1, img.$2, img.$3, bytes, mode, style),
+              _traceForSheet(img.$1, img.$2, img.$3, bytes, mode, style,
+                  ocrOverride:
+                      mode == TraceMode.transcribe ? guessedOcr : null),
           onPlace: (result) {
             placed = true;
             Navigator.of(ctx).pop();
@@ -1698,15 +1721,58 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         modeLabel: '誊写模式 · $lineCount 行');
   }
 
+  /// 自动档：按图片判定描摹方式（规则版，见 [guessTraceMode]）。
+  ///
+  /// - 不像线稿（照片 / 画作 / 彩色）→ 线稿，不跑 OCR；
+  /// - 像线稿（纸上墨线、手写、深底板书照）→ 本地 OCR：可誊写的文字够 → 誊写，
+  ///   否则临摹；OCR 不可用 / 失败 → 临摹；
+  /// - web 端没有本地 OCR（远程 OCR 不擅自发起）→ 临摹。
+  ///
+  /// 返回的 `ocr` 给紧接着的誊写生成复用，不重复 OCR。
+  Future<({TraceMode mode, List<OcrLine>? ocr})> _guessTraceMode(
+      Uint8List rgba, int w, int h) async {
+    bool lineArt;
+    try {
+      lineArt = skel.SkeletonTrace.looksLikeLineArt(rgba, w, h) ||
+          looksInkLines(rgba, w, h);
+    } catch (e) {
+      debugPrint('[trace] 自动判定失败: $e');
+      return (mode: TraceMode.lineArt, ocr: null);
+    }
+    if (!lineArt) return (mode: TraceMode.sketch, ocr: null);
+    TraceMode fallback() => guessTraceMode(
+        looksLineArt: true, ocrAvailable: false, transcribeAllowed: false);
+    if (kIsWeb) return (mode: fallback(), ocr: null);
+    // 深底浅字照片（黑板 / 暗色笔记）：与 _traceDispatch 一致，先反相再识别。
+    var workRgba = rgba;
+    if (skel.SkeletonTrace.isDarkBoardPhoto(rgba, w, h)) {
+      workRgba = skel.SkeletonTrace.invertRgba(rgba);
+    }
+    final lines = await LocalOcr.instance
+        .recognize(workRgba, w, h, lang: loadOcrLanguage());
+    if (lines == null) return (mode: fallback(), ocr: null);
+    final ocr = _mergeOcrLines(
+        lines.where((l) => l.text.trim().isNotEmpty).toList());
+    debugPrint('[trace] 自动判定: OCR ${ocr.length} 行');
+    final gate = TranscribeGate.count(ocr.map((l) => l.text));
+    return (
+      mode: guessTraceMode(
+          looksLineArt: true, ocrAvailable: true, transcribeAllowed: gate.allows),
+      ocr: ocr,
+    );
+  }
+
   /// 描摹面板的生成入口：失败时把档位、尺寸与异常栈打进日志
   /// （面板上只显示一句话，定位问题靠日志）。
   Future<SvgTraceResult> _traceForSheet(Uint8List rgba, int w, int h,
-      Uint8List originalBytes, TraceMode mode, SketchStyle style) async {
+      Uint8List originalBytes, TraceMode mode, SketchStyle style,
+      {List<OcrLine>? ocrOverride}) async {
     try {
       return await _traceDispatch(rgba, w, h,
           originalBytes: originalBytes,
           modeOverride: mode,
-          styleOverride: style);
+          styleOverride: style,
+          ocrOverride: ocrOverride);
     } catch (e, st) {
       debugPrint('[trace] 生成失败（$mode/$style, ${w}x$h）：$e\n$st');
       rethrow;
@@ -1719,7 +1785,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   Future<SvgTraceResult> _traceDispatch(Uint8List rgba, int w, int h,
       {Uint8List? originalBytes,
       TraceMode? modeOverride,
-      SketchStyle? styleOverride}) async {
+      SketchStyle? styleOverride,
+      List<OcrLine>? ocrOverride}) async {
     final mode = modeOverride ?? _urlTraceMode ?? loadTraceMode();
     final style = styleOverride ?? loadSketchStyle();
     final isLineArt = skel.SkeletonTrace.looksLikeLineArt(rgba, w, h);
@@ -1760,7 +1827,10 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         // 绝不调用远程 OCR 服务——功能承诺是本地运行。本地不可用或
         // 检不出文字行 → 明确提示并降级临摹，不静默上传照片。
         // web 无原生 ONNX 插件，才走远程（双尺度：原图优先、放大重试）。
-        if (!kIsWeb) {
+        if (ocrOverride != null) {
+          // 自动档判定时已经识别过一遍：直接用，不重复 OCR。
+          ocr = ocrOverride;
+        } else if (!kIsWeb) {
           final ocrLang = loadOcrLanguage();
           final localLines =
               await LocalOcr.instance.recognize(workRgba, w, h, lang: ocrLang);

@@ -313,6 +313,14 @@ Widget buildChromeSheetPanel(BuildContext context, Map<String, Object?> payload)
         initialMode: TraceMode.values.firstWhere(
             (m) => m.name == payload['mode'],
             orElse: () => TraceMode.lineArt),
+        autoFirst: payload['auto'] == true,
+        // 自动档：向主 app 要判定结果（规则在 trace_guess.dart，OCR 在主 app）。
+        guess: () async {
+          final raw = await chromeSheetRequest('trace.guess');
+          final reply = raw is Map ? raw : const {};
+          return TraceMode.values.firstWhere((m) => m.name == reply['mode'],
+              orElse: () => TraceMode.lineArt);
+        },
         // 面板引擎读不到主 app 的设置缓存：语言与线稿风格由 payload 带进来。
         ocrLanguage: payload['ocrLanguage'] == OcrLanguage.korean.name
             ? OcrLanguage.korean

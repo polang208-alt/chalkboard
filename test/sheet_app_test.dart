@@ -261,6 +261,56 @@ void main() {
     expect((requests.last.$2! as Map)['token'], 7);
   });
 
+  testWidgets('照片描摹：payload auto=true 时先问自动判定，再按判定的档位生成', (tester) async {
+    NativeSheet.setRequestHandler((name, args) async {
+      requests.add((name, args));
+      if (name == 'trace.guess') return {'ok': true, 'mode': 'sketch'};
+      return {
+        'ok': true,
+        'token': 3,
+        'strokes': encodeTraceStrokes(const []),
+        'modeLabel': '线稿',
+        'emptyHint': null,
+      };
+    });
+    await pumpPanel(tester, {
+      'sheet': 'trace',
+      'image': _png1x1,
+      'mode': 'lineArt',
+      'auto': true,
+    });
+    await tester.pump();
+    await tester.pump();
+
+    final sheet = tester.widget<TraceSheet>(find.byType(TraceSheet));
+    expect(sheet.autoFirst, isTrue);
+    expect(sheet.guess, isNotNull);
+    expect(requests.map((r) => r.$1).toList(), ['trace.guess', 'trace.process']);
+    expect((requests.last.$2! as Map)['mode'], 'sketch');
+    expect(find.textContaining('已自动选为「线稿 · 线条」'), findsOneWidget);
+  });
+
+  testWidgets('照片描摹：payload 没有 auto 时停在显式档位，不问自动判定', (tester) async {
+    reply = {
+      'ok': true,
+      'token': 1,
+      'strokes': encodeTraceStrokes(const []),
+      'modeLabel': '临摹',
+      'emptyHint': null,
+    };
+    await pumpPanel(tester, {
+      'sheet': 'trace',
+      'image': _png1x1,
+      'mode': 'lineArt',
+    });
+    await tester.pump();
+
+    final sheet = tester.widget<TraceSheet>(find.byType(TraceSheet));
+    expect(sheet.autoFirst, isFalse);
+    expect(requests.single.$1, 'trace.process');
+    expect(find.textContaining('已自动选为'), findsNothing);
+  });
+
   // 面板 app 的等待逻辑：预热不计时、上屏后再要一次数据、迟到的数据能恢复。
   group('原生面板的等待', () {
     const intent = {

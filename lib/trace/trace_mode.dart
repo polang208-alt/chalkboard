@@ -11,16 +11,41 @@ const _key = 'trace.mode';
 ///              见 [SketchStyle]。不认字、不描色块，彩色照片与油画在原生端也能导入。
 enum TraceMode { lineArt, transcribe, sketch }
 
-TraceMode loadTraceMode() {
+/// 设置里的「描摹方式」：多一个 [auto]——不提前定死档位，进面板时按图片内容判定
+/// （规则见 `trace_guess.dart` 的 `guessTraceMode`）。
+enum TraceModePref { auto, lineArt, transcribe, sketch }
+
+/// 读描摹方式偏好。没存过（新装，或旧版从没动过这个设置）→ 自动。
+TraceModePref loadTraceModePref() {
   final v = store.read(_key);
   return switch (v) {
-    'transcribe' => TraceMode.transcribe,
-    'sketch' => TraceMode.sketch,
-    _ => TraceMode.lineArt,
+    'lineArt' => TraceModePref.lineArt,
+    'transcribe' => TraceModePref.transcribe,
+    'sketch' => TraceModePref.sketch,
+    _ => TraceModePref.auto,
   };
 }
 
-void saveTraceMode(TraceMode m) => store.write(_key, m.name);
+void saveTraceModePref(TraceModePref p) =>
+    store.write(_key, p == TraceModePref.auto ? 'auto' : p.name);
+
+/// 偏好 → 显式档位（自动为 null）。
+TraceMode? traceModeOfPref(TraceModePref p) =>
+    p == TraceModePref.auto ? null : TraceMode.values.byName(p.name);
+
+/// 显式档位 → 偏好（自动 = null）。
+TraceModePref prefOfTraceMode(TraceMode? m) =>
+    m == null ? TraceModePref.auto : TraceModePref.values.byName(m.name);
+
+/// 显式档位（自动 / 未设置时回落临摹）。不走面板的路径与旧调用用它。
+TraceMode loadTraceMode() =>
+    traceModeOfPref(loadTraceModePref()) ?? TraceMode.lineArt;
+
+/// 存显式档位（兼容旧调用；要存「自动」用 [saveTraceModePref]）。
+void saveTraceMode(TraceMode m) => saveTraceModePref(prefOfTraceMode(m));
+
+/// 设置里选的是不是「自动」。
+bool isAutoTraceMode() => loadTraceModePref() == TraceModePref.auto;
 
 String labelOf(TraceMode m) => switch (m) {
       TraceMode.transcribe => '誊写重写',

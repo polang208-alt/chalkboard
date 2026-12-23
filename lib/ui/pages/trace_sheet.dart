@@ -23,6 +23,14 @@ class TraceSheet extends StatefulWidget {
 
   /// 线稿风格（线条 / 素描）；null = 面板自己按设置读（回落路径）。
   final SketchStyle? sketchStyle;
+
+  /// 打开时是否停在「自动」档位（设置里选的是自动）。
+  final bool autoFirst;
+
+  /// 自动档：向主 app 要图片判定结果（规则见 `trace_guess.dart`）。
+  /// null = 自动档不可用（面板不显示「自动」按钮）。
+  final Future<TraceMode> Function()? guess;
+
   final Future<SvgTraceResult> Function(TraceMode mode, SketchStyle style)
       process;
   final ValueChanged<SvgTraceResult> onPlace;
@@ -37,6 +45,8 @@ class TraceSheet extends StatefulWidget {
     required this.onClose,
     this.ocrLanguage,
     this.sketchStyle,
+    this.autoFirst = false,
+    this.guess,
   });
 
   @override
@@ -47,6 +57,13 @@ class _TraceSheetState extends State<TraceSheet> {
   AppPalette get _p => AppPaletteScope.of(context);
 
   late TraceMode _mode;
+
+  /// 是否停在「自动」档位：进面板时先让主 app 判定，再按判定出的档位生成。
+  /// `_mode` 在判定后就是判定出的档位。
+  late bool _auto;
+
+  /// 自动档是否已经拿到判定结果（拿到后才显示「已自动选为…」）。
+  bool _resolved = false;
 
   /// 线稿风格：只在「线稿」档位下参与生成。
   late SketchStyle _style;
@@ -63,15 +80,30 @@ class _TraceSheetState extends State<TraceSheet> {
   void initState() {
     super.initState();
     _mode = widget.initialMode;
+    _auto = widget.autoFirst && widget.guess != null;
     _style = widget.sketchStyle ?? loadSketchStyle();
     _ocrLanguage = widget.ocrLanguage ?? loadOcrLanguage();
     _doRun();
   }
 
   void _selectMode(TraceMode m) {
-    if (m == _mode) return;
+    if (!_auto && m == _mode) return;
     setState(() {
+      _auto = false;
+      _resolved = false;
       _mode = m;
+      _busy = true;
+      _result = null;
+      _error = null;
+    });
+    _doRun();
+  }
+
+  void _selectAuto() {
+    if (_auto || widget.guess == null) return;
+    setState(() {
+      _auto = true;
+      _resolved = false;
       _busy = true;
       _result = null;
       _error = null;
@@ -93,6 +125,15 @@ class _TraceSheetState extends State<TraceSheet> {
   Future<void> _doRun() async {
     final token = ++_token;
     try {
+      if (_auto && !_resolved) {
+        // 自动档：先判定档位。只判定一次——之后只换线稿风格不重新判定。
+        final picked = await widget.guess!();
+        if (!mounted || token != _token) return;
+        setState(() {
+          _mode = picked;
+          _resolved = true;
+        });
+      }
       final result = await widget.process(_mode, _style);
       if (!mounted || token != _token) return;
       setState(() {
@@ -165,19 +206,13 @@ class _TraceSheetState extends State<TraceSheet> {
                 const SizedBox(height: 8),
               ],
               Text(
-                switch (_mode) {
-                  TraceMode.transcribe =>
-                    '誊写只识别${labelOfOcrLanguage(_ocrLanguage)}；其他语言请用临摹。',
-                  TraceMode.sketch => switch (_style) {
-                      SketchStyle.tone =>
-                        '素描：手绘感的粗线条加网点明暗，越暗的地方网点越密。',
-                      SketchStyle.line =>
-                        '线条：提取照片或画作的轮廓线，再画到黑板上。',
-                    },
-                  TraceMode.lineArt => '临摹：照着原图的线条描，保留原来的笔迹形态。',
-                },
+                _hint,
                 style: TextStyle(
-                    color: _p.tertiaryLabel, fontSize: 11.5, height: 1.5),
+                    color: _auto && _resolved
+                        ? _p.secondaryLabel
+                        : _p.tertiaryLabel,
+                    fontSize: 11.5,
+                    height: 1.5),
               ),
               const SizedBox(height: 12),
               Row(
@@ -225,6 +260,36 @@ class _TraceSheetState extends State<TraceSheet> {
     );
   }
 
+  /// 底部状态行的进行中文案：自动档判定阶段单独一句话。
+  String get _busyText {
+    if (_auto && !_resolved) return '正在识别图片…';
+    return _mode != TraceMode.sketch
+        ? '正在识别轮廓与文字…'
+        : (_style == SketchStyle.tone ? '正在生成素描…' : '正在生成线稿…');
+  }
+
+  /// 档位说明：自动档显示判定结果（已自动选为…），显式档位显示该档说明。
+  String get _hint {
+    if (_auto) {
+      if (!_resolved) return '自动：按图片内容在临摹 / 誊写 / 线稿里挑一档。';
+      return switch (_mode) {
+        TraceMode.sketch =>
+          '已自动选为「线稿 · ${_style == SketchStyle.tone ? '素描' : '线条'}」：图片像照片或画作。',
+        TraceMode.transcribe => '已自动选为「誊写」：图里认出了可重写的文字。',
+        TraceMode.lineArt => '已自动选为「临摹」：图片像手写或线稿，没认出足够文字。',
+      };
+    }
+    return switch (_mode) {
+      TraceMode.transcribe =>
+        '誊写只识别${labelOfOcrLanguage(_ocrLanguage)}；其他语言请用临摹。',
+      TraceMode.sketch => switch (_style) {
+          SketchStyle.tone => '素描：手绘感的粗线条加网点明暗，越暗的地方网点越密。',
+          SketchStyle.line => '线条：提取照片或画作的轮廓线，再画到黑板上。',
+        },
+      TraceMode.lineArt => '临摹：照着原图的线条描，保留原来的笔迹形态。',
+    };
+  }
+
   Widget _chalkPreview() {
     if (_busy) {
       // 识别中只留转圈：文字统一由底部状态行说。
@@ -261,12 +326,7 @@ class _TraceSheetState extends State<TraceSheet> {
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
-                _mode != TraceMode.sketch
-                    ? '正在识别轮廓与文字…'
-                    : (_style == SketchStyle.tone
-                        ? '正在生成素描…'
-                        : '正在生成线稿…'),
+            child: Text(_busyText,
                 style: TextStyle(color: _p.secondaryLabel, fontSize: 12)),
           ),
         ],
@@ -321,6 +381,8 @@ class _TraceSheetState extends State<TraceSheet> {
       ),
       child: Row(
         children: [
+          // 「自动」由图片内容判定档位（主 app 给判定结果）；没有判定能力就不显示。
+          if (widget.guess != null) Expanded(child: _autoButton()),
           Expanded(child: _modeButton('临摹', TraceMode.lineArt)),
           Expanded(child: _modeButton('誊写', TraceMode.transcribe)),
           Expanded(child: _modeButton('线稿', TraceMode.sketch)),
@@ -374,18 +436,44 @@ class _TraceSheetState extends State<TraceSheet> {
   }
 
   Widget _modeButton(String label, TraceMode m) {
-    final active = _mode == m;
-    return Semantics(
-      button: true,
-      selected: active,
-      label: '$label，${switch (m) {
+    return _tab(
+      key: Key('trace-mode-${m.name}'),
+      label: label,
+      active: !_auto && _mode == m,
+      semanticsLabel: '$label，${switch (m) {
         TraceMode.lineArt => '保留轮廓与构图',
         TraceMode.transcribe => '${labelOfOcrLanguage(_ocrLanguage)}识别重写',
         TraceMode.sketch => '照片转线条',
       }}',
+      onTap: () => _selectMode(m),
+    );
+  }
+
+  Widget _autoButton() {
+    return _tab(
+      key: const Key('trace-mode-auto'),
+      label: '自动',
+      active: _auto,
+      semanticsLabel: '自动，按图片内容在临摹、誊写、线稿里选一档',
+      onTap: _selectAuto,
+    );
+  }
+
+  Widget _tab({
+    required Key key,
+    required String label,
+    required bool active,
+    required String semanticsLabel,
+    required VoidCallback onTap,
+  }) {
+    return Semantics(
+      button: true,
+      selected: active,
+      label: semanticsLabel,
       child: GestureDetector(
+        key: key,
         behavior: HitTestBehavior.opaque,
-        onTap: active ? null : () => _selectMode(m),
+        onTap: active ? null : onTap,
         child: Container(
           height: 44,
           alignment: Alignment.center,

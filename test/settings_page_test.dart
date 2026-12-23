@@ -7,6 +7,7 @@ import 'package:chalkboard_mvp/ai/ai_config.dart';
 import 'package:chalkboard_mvp/ai/ai_storage.dart' as kv;
 import 'package:chalkboard_mvp/ai/jev_router.dart';
 import 'package:chalkboard_mvp/engine/stroke.dart';
+import 'package:chalkboard_mvp/trace/trace_mode.dart';
 import 'package:chalkboard_mvp/ui/appearance.dart';
 import 'package:chalkboard_mvp/ui/brush_settings.dart';
 import 'package:chalkboard_mvp/ui/chrome/chrome.dart';
@@ -263,6 +264,30 @@ void main() {
     // 端点 / 模型留空时用默认值。
     expect(saved?.endpoint, JevConfig.defaultEndpoint);
     expect(saved?.model, JevConfig.defaultModel);
+  });
+
+  testWidgets('设置页：描摹方式可选「自动」（默认）或显式档位，并落盘', (tester) async {
+    kv.write('trace.mode', '');
+    await _openSettings(tester);
+
+    final auto = find.byKey(const Key('trace-pref-auto'));
+    await _scrollTo(tester, auto);
+    // 没存过 = 自动。
+    expect(isAutoTraceMode(), isTrue);
+
+    await tester.tap(find.byKey(const Key('trace-pref-sketch')));
+    await tester.pumpAndSettle();
+    expect(kv.read('trace.mode'), 'sketch');
+    expect(isAutoTraceMode(), isFalse);
+
+    await tester.tap(find.byKey(const Key('trace-pref-transcribe')));
+    await tester.pumpAndSettle();
+    expect(kv.read('trace.mode'), 'transcribe');
+
+    await tester.tap(auto);
+    await tester.pumpAndSettle();
+    expect(kv.read('trace.mode'), 'auto');
+    expect(isAutoTraceMode(), isTrue);
   });
 
   testWidgets('设置页：AI 配置不重复显示，密钥用小眼睛切换', (tester) async {

@@ -52,7 +52,7 @@ class _SettingsPageState extends State<SettingsPage> {
   AppearanceMode _appearance = appearanceMode.value;
   AccentChoice _accent = accentChoice.value;
   AiConfig? _saved;
-  TraceMode _traceMode = TraceMode.lineArt;
+  TraceModePref _traceModePref = TraceModePref.auto;
   SketchStyle _sketchStyle = SketchStyle.line;
   OcrLanguage _ocrLanguage = OcrLanguage.general;
   double _strokeScale = 1.0;
@@ -69,7 +69,7 @@ class _SettingsPageState extends State<SettingsPage> {
   void initState() {
     super.initState();
     _saved = AiConfig.load();
-    _traceMode = loadTraceMode();
+    _traceModePref = loadTraceModePref();
     _sketchStyle = loadSketchStyle();
     _ocrLanguage = loadOcrLanguage();
     _strokeScale = loadStrokeScale();
@@ -324,19 +324,27 @@ class _SettingsPageState extends State<SettingsPage> {
           _section(
             '图片描摹模式',
             [
-              _tile(
-                title: '描摹方式',
-                trailing: ChromeSegmented<TraceMode>(
-                  value: _traceMode,
+              // 「描摹方式」四个选项：窄屏 / veneer 下分段控件换行到标题下面。
+              _segmentedRow(
+                '描摹方式',
+                ChromeSegmented<TraceModePref>(
+                  value: _traceModePref,
                   items: const {
-                    TraceMode.lineArt: '临摹',
-                    TraceMode.transcribe: '誊写',
-                    TraceMode.sketch: '线稿',
+                    TraceModePref.auto: '自动',
+                    TraceModePref.lineArt: '临摹',
+                    TraceModePref.transcribe: '誊写',
+                    TraceModePref.sketch: '线稿',
                   },
-                  onChanged: (m) {
+                  itemKeys: const {
+                    TraceModePref.auto: Key('trace-pref-auto'),
+                    TraceModePref.lineArt: Key('trace-pref-lineArt'),
+                    TraceModePref.transcribe: Key('trace-pref-transcribe'),
+                    TraceModePref.sketch: Key('trace-pref-sketch'),
+                  },
+                  onChanged: (p) {
                     HapticFeedback.selectionClick();
-                    setState(() => _traceMode = m);
-                    saveTraceMode(m);
+                    setState(() => _traceModePref = p);
+                    saveTraceModePref(p);
                   },
                 ),
               ),
@@ -357,6 +365,8 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ],
             footer: Text(
+              '自动：进面板时按图片内容在临摹 / 誊写 / 线稿里选一档（照片画作走线稿，'
+              '手写线稿认出文字走誊写，否则临摹），面板里可随时改。'
               '临摹：照着原图的线条描。誊写：认出文字后用工整字体重写。'
               '线稿：把照片或画作转成线条再画到黑板上；'
               '「线条」只画轮廓，「素描」用更粗的手绘线条并加网点明暗。',

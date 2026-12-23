@@ -37,7 +37,8 @@ AI 黑板应用：灵感碰撞 / 草稿 / 演算。
   为粉笔笔迹：**临摹**（骨架化）、**誊写**（OCR→笔画重写；汉字用 Make Me a Hanzi 笔顺，
   英文/数字/ASCII 标点用内嵌 Hershey 单线字形，不依赖系统字体）或**线稿**
   （照片 / 画作 → 线条（Canny 边缘检测）或素描（XDoG 手绘线条 + 网点明暗）；
-  纯 Dart，原生端与 web 都能用）；
+  纯 Dart，原生端与 web 都能用）；面板里还有**自动**档：按图片内容在临摹 / 誊写 / 线稿里
+  选一档并显示选择结果；
   iOS/Android 临摹默认应用内 ONNX 推理（离线，INT8 模型随包，
   flutter_onnxruntime 插件；端点可在设置自定义）；
   顶部菜单 = 项目 · 模式切换 · 撤销 ·
@@ -218,7 +219,7 @@ lib/ui/compact_dock.dart           紧凑工具坞（当前粉笔 / 板擦 / 撤
 lib/ui/chalk_tray.dart             按需粉笔盒（用户预设粉笔，选完收起；长按编辑 / ＋新增）
 lib/ui/pages/board_sheet.dart      「板与模式」sheet（板导航 / 模式 / 适合画面）
 lib/ui/pages/chalk_edit_sheet.dart 粉笔编辑 sheet（自绘调色板 + HSL / 粗细 / 改名 / 删除）
-lib/ui/pages/trace_sheet.dart      照片描摹 sheet（临摹/誊写/线稿 · 预览 · 放到当前板）
+lib/ui/pages/trace_sheet.dart      照片描摹 sheet（自动/临摹/誊写/线稿 · 线稿风格 · 预览 · 放到当前板）
 lib/ui/pages/doodle_sheet.dart     「画一张」输入 sheet（本地类别路由 / 换一张）
 lib/draw/doodle_library.dart       DQD1 紧凑库解析（按需单样本）
 lib/draw/doodle_router.dart        中文别名 → 类别 + 可复现 seed
@@ -239,6 +240,7 @@ lib/trace/ocr_language.dart        誊写 OCR 语言偏好
 lib/trace/sketch_edges.dart         线稿掩码（Canny 线条 / XDoG 手绘线条）、网点明暗、双边去噪、纸上墨线判定
 lib/trace/sketch_pipeline.dart      线稿管线：下采样 → 掩码（去噪 + 剪碎边）→ 骨架化 → 粉笔笔画（线条 / 素描）
 lib/trace/trace_route.dart          描摹分流：档位 + 是否线稿图 + 是否 web → 管线（线稿档一律走线稿管线）
+lib/trace/trace_guess.dart          自动档判定规则（纯函数）：照片画作→线稿；像线稿的图按 OCR 文字够不够 → 誊写 / 临摹
 lib/ui/pages/projects_page.dart    项目柜（双列缩略图 / 底部新建 / 回收站）
 lib/ui/pages/settings_page.dart    设置（描摹 / 笔宽 / AI）
 lib/ui/…                           壳：home / board_page / painter / bench
@@ -294,6 +296,21 @@ serve_web.py 把 `/testimg/` 前缀映射到 `test/web_images/`，不随构建�
 网点跟着暗部铺，笔画数明显更多（实测 451–512px 的照片约 1000–1700 笔，一个网点一笔）。
 参数（sigma / 阈值 / 网点间距与上限 / 去噪强度）暂不开放给用户。
 彩色照片与油画在原生端也能导入——此前这类图只能走 web 专属的 VTracer 色块描边。
+
+## 描摹自动档（规则版）
+
+设置里「描摹方式」选**自动**（新装默认；也可在面板里点「自动」）。进面板时先判定、再按判定
+结果生成，面板说明行显示「已自动选为「…」」（线稿档还会写线条 / 素描），随时可点其他档位手动改：
+
+- 不像线稿（照片 / 画作 / 彩色图）→ **线稿**（不跑 OCR）；
+- 像线稿（`looksLikeLineArt` / `looksInkLines`：纸上墨线、手写、深底板书照）→ 本地 OCR
+  （`LocalOcr`，PP-OCRv6 small det+rec，离线）：`TranscribeGate` 认出够誊写的文字 → **誊写**，
+  否则 → **临摹**；OCR 不可用 / 失败 → 临摹；
+- web 端没有本地 OCR（不擅自发起远程 OCR）：像线稿时判临摹。
+
+判定规则是纯函数 `guessTraceMode`（`lib/trace/trace_guess.dart`）；图片特征与 OCR 在主 app 里算
+（`_guessTraceMode`），判成誊写时这份 OCR 结果直接给紧接着的生成复用，不跑两遍。原生面板经
+`trace.guess` 取判定结果（payload 的 `auto` 决定打开时是否停在自动档）。
 
 ## 已知边界（诚实清单）
 
