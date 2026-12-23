@@ -939,6 +939,7 @@ String intentSystemPrompt({
           'draw_svg 只画轮廓，不要阴影/纹理/重复描边，单条 svg ≤1200 字符；不要解释。${String.fromCharCode(10)}'
       : '';
   return '$opening$coord$zoomNote$enhanceNote${String.fromCharCode(10)}$compactNote'
+      '$kCanvasIsBlackboardRule\n'
       '你要**接过画笔**帮用户完成这件事，但只输出【语义动作 JSON】——'
       '实际笔画与几何全部由应用在本地执行（文字用真实笔顺字形，物体用真实手绘笔顺）。\n'
       '输出格式固定为 `{"version":2,"goal":"...","actions":[...]}`；version 必须是 2。\n'
@@ -1040,6 +1041,7 @@ String toolSystemPrompt({
       '可用工具：\n$tools\n'
       '规则：\n'
       '· 实际笔画与几何全部由应用在本地执行；你不要输出笔画坐标。rect=[x,y,宽,高]，点=[x,y]。\n'
+      '· $kCanvasIsBlackboardRule\n'
       '· 一次可以调用多个工具；每个工具执行后会告诉你结果（落笔数、告警、当前板面）。\n'
       '· 需要读板上已有内容时，先在回复文字里原文写出你读到的内容，再调用工具。\n'
       '· 只允许操作当前板：不要切换或新增黑板。\n'

@@ -15,7 +15,8 @@ import 'package:flutter/foundation.dart'
         defaultTargetPlatform,
         TargetPlatform,
         debugPrint,
-        visibleForTesting;
+        visibleForTesting,
+        Listenable;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -184,6 +185,11 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   BoardDocument? _watchedDoc;
   bool _watchedEmpty = true;
 
+  /// 撤销 / 重做的可用态：跟着当前文档走（手绘一落笔就要亮起来）。
+  final ValueNotifier<bool> _canUndo = ValueNotifier(false);
+  final ValueNotifier<bool> _canRedo = ValueNotifier(false);
+  late final Listenable _undoRedo = Listenable.merge([_canUndo, _canRedo]);
+
   // ---- 手势助手（v0.7）：按住专注把手 + 画布触点 = 单指平移/双指缩放/翻板 ----
   final ValueNotifier<bool> _assistPan = ValueNotifier<bool>(false);
   bool _assistConsumed = false;
@@ -323,6 +329,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     }
     _infinite.dispose();
     _assistPan.dispose();
+    _canUndo.dispose();
+    _canRedo.dispose();
     super.dispose();
   }
 
@@ -336,18 +344,26 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     return _engines[i].doc;
   }
 
-  /// 订阅当前板：只在「空 ↔ 非空」翻转时重建页面（菜单项要跟着变）。
+  /// 订阅当前板：「空 ↔ 非空」翻转时重建页面（菜单项要跟着变）；
+  /// 撤销 / 重做的可用态同步给工具坞（手绘一落笔就要亮起来）。
   void _watchActiveDoc() {
     final doc = _activeDoc;
     if (identical(doc, _watchedDoc)) return;
     _watchedDoc?.removeListener(_onWatchedDocChanged);
     _watchedDoc = doc;
     _watchedEmpty = doc.isEmpty;
+    _canUndo.value = doc.canUndo;
+    _canRedo.value = doc.canRedo;
     doc.addListener(_onWatchedDocChanged);
   }
 
   void _onWatchedDocChanged() {
-    final empty = _watchedDoc?.isEmpty ?? true;
+    final doc = _watchedDoc;
+    if (doc == null) return;
+    // 书写过程中文档通知很密：只在可用态真的变了才通知工具坞。
+    if (doc.canUndo != _canUndo.value) _canUndo.value = doc.canUndo;
+    if (doc.canRedo != _canRedo.value) _canRedo.value = doc.canRedo;
+    final empty = doc.isEmpty;
     if (empty == _watchedEmpty) return;
     _watchedEmpty = empty;
     if (mounted) setState(() {});
@@ -4060,25 +4076,26 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
             constraints: const BoxConstraints(maxWidth: 520),
             child: ChromeGlass(
               borderRadius: 16,
-              child: CompactDock(
-                tool: _tool,
-                presets: _presets,
-                activeChalk: _chalk,
-                trayOpen: _trayOpen,
-                aiBusy: _aiIntent.busy || _lesson.busy,
-                canUndo: _mode == StudioMode.paged
-                    ? _engines[_page].canUndo
-                    : _infinite.canUndo,
-                canRedo: _mode == StudioMode.paged
-                    ? _engines[_page].canRedo
-                    : _infinite.canRedo,
-                onOpenTray: _toggleTray,
-                onToggleEraser: _toggleEraser,
-                onUndo: _undo,
-                onRedo: _redo,
-                onAi: _onFabTap,
-                onAiLongPress: _onAiLongPress,
-                onFocus: _enterFocus,
+              child: ListenableBuilder(
+                // 撤销 / 重做的可用态跟着文档走：手绘一落笔就要亮起来，
+                // 不必等下一次整页重建（AI 流程才会顺手刷新）。
+                listenable: _undoRedo,
+                builder: (context, _) => CompactDock(
+                  tool: _tool,
+                  presets: _presets,
+                  activeChalk: _chalk,
+                  trayOpen: _trayOpen,
+                  aiBusy: _aiIntent.busy || _lesson.busy,
+                  canUndo: _canUndo.value,
+                  canRedo: _canRedo.value,
+                  onOpenTray: _toggleTray,
+                  onToggleEraser: _toggleEraser,
+                  onUndo: _undo,
+                  onRedo: _redo,
+                  onAi: _onFabTap,
+                  onAiLongPress: _onAiLongPress,
+                  onFocus: _enterFocus,
+                ),
               ),
             ),
           ),

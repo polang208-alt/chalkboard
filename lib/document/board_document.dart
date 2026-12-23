@@ -296,7 +296,10 @@ class BoardDocument extends ChangeNotifier {
       for (final op in erases) {
         _ops.add(op);
       }
-      if (erases.isNotEmpty) _redoOps.clear();
+      if (erases.isNotEmpty) {
+        _redoOps.clear();
+        notifyListeners(); // 撤销栈变了：canUndo / canRedo 的监听者要知道
+      }
       return;
     }
     _redoOps.clear(); // 新编辑使重做失效
@@ -314,6 +317,9 @@ class BoardDocument extends ChangeNotifier {
     for (final op in erases) {
       _ops.add(op);
     }
+    // 批量期间单笔提交时撤销栈还没变（整批算一个单元），到这里才入栈：
+    // 通知一次，撤销 / 重做的可用态才跟得上。
+    notifyListeners();
   }
 
   /// 重做上一步撤销的操作（与 [removeLast] 互为逆操作）。

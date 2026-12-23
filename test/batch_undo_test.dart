@@ -36,6 +36,25 @@ void main() {
     expect(d.strokes.length, 7);
   });
 
+  test('批量结束会通知监听者：撤销栈在 endBatch 才入栈', () {
+    final d = BoardDocument();
+    var notified = 0;
+    d.addListener(() => notified++);
+    d.beginBatch();
+    for (var i = 0; i < 3; i++) {
+      d.beginStroke(ui.Offset(i * 10.0, 100), 0.5, style,
+          simulatedPressure: false, author: StrokeAuthor.ai);
+      d.extendStroke(ui.Offset(i * 10.0 + 5, 120), 0.5);
+      d.endStroke();
+    }
+    expect(d.canUndo, isFalse, reason: '整批还没结算，撤销栈是空的');
+    final before = notified;
+    d.endBatch();
+    expect(d.canUndo, isTrue);
+    expect(notified, greaterThan(before),
+        reason: '否则界面的撤销 / 重做可用态会停在旧值');
+  });
+
   test('批量导入前后还有用户自己的笔画时，撤销不误伤', () {
     final d = BoardDocument();
     d.beginStroke(const ui.Offset(0, 0), 0.5, style, simulatedPressure: false);

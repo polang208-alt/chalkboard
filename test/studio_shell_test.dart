@@ -58,6 +58,38 @@ void main() {
       expect(more.dx, greaterThan(195));
     });
 
+    testWidgets('手绘一笔后撤销 / 重做立即可用', (tester) async {
+      await _pumpHome(tester);
+
+      bool enabled(String key) =>
+          tester.widget<GestureDetector>(find.byKey(Key(key))).onTap != null;
+      final doc =
+          tester.widget<BoardPage>(find.byType(BoardPage).first).engine.doc;
+      expect(enabled('undo'), isFalse);
+      expect(enabled('redo'), isFalse);
+
+      final g = await tester.startGesture(const Offset(195, 300));
+      await g.moveBy(const Offset(40, 10));
+      await g.up();
+      await tester.pump();
+
+      expect(doc.strokes, hasLength(1));
+      expect(enabled('undo'), isTrue, reason: '手绘落笔后撤销就该亮起来');
+      expect(enabled('redo'), isFalse);
+
+      await tester.tap(find.byKey(const Key('undo')));
+      await tester.pump();
+      expect(doc.strokes, isEmpty);
+      expect(enabled('undo'), isFalse);
+      expect(enabled('redo'), isTrue);
+
+      await tester.tap(find.byKey(const Key('redo')));
+      await tester.pump();
+      expect(doc.strokes, hasLength(1));
+      expect(enabled('undo'), isTrue);
+      expect(enabled('redo'), isFalse);
+    });
+
     testWidgets('横屏：工具坞按内容收缩，不拉成整条', (tester) async {
       saveStudioMode(StudioMode.paged);
       tester.view.physicalSize = const Size(844, 390);

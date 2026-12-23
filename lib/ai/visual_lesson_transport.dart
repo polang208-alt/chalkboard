@@ -11,6 +11,7 @@ import 'package:schemantic/schemantic.dart' show SchemanticType;
 import 'ai_board_mode.dart';
 import 'ai_config.dart';
 import 'ai_dialect.dart';
+import 'composition_presets.dart';
 
 part 'visual_lesson_genkit.dart';
 
@@ -41,7 +42,7 @@ $lessonBoardRules''',
       '''你是中文板书老师。优先用 2 到 3 个简短的关键步骤说明为什么，最多 4 步。每步一句说明、只添加必要的图元，不重复画已有线条；用整数坐标，省略装饰。不要猜缺失条件，核对分格、数量、边长和面积。直接输出板书，不写推导草稿或额外文字。
 $lessonBoardRules''',
   };
-  return '$instructions\n${structured ? '只输出一个 JSON 对象，唯一的键是 steps，值是按顺序排列的步骤数组。不能用图说明时返回 {"steps":[]}。' : '只输出 JSON Lines（每行一个完整步骤对象），不写数组、Markdown 或结束标记。不能用图说明时只输出 {"unsupported":true}。'}';
+  return '$instructions\n$kCanvasIsBlackboardRule\n${structured ? '只输出一个 JSON 对象，唯一的键是 steps，值是按顺序排列的步骤数组。不能用图说明时返回 {"steps":[]}。' : '只输出 JSON Lines（每行一个完整步骤对象），不写数组、Markdown 或结束标记。不能用图说明时只输出 {"unsupported":true}。'}';
 }
 
 enum LessonDelivery { streaming, buffered }

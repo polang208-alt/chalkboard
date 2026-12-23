@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import 'ai_board_mode.dart';
 import 'board_skill.dart';
+import 'composition_presets.dart';
 import 'intent_transport.dart' show IntentCancelled;
 import 'tool_transport.dart';
 import 'visual_lesson_transport.dart';
@@ -18,6 +19,7 @@ String lessonToolSystemPrompt(AiBoardMode mode) {
       : '用 2 到 4 个简短步骤讲清「为什么」：每步一句说明，只添加必要的图元，'
           '不重复画已有线条；不要猜缺失条件，核对分格、数量、边长和面积。';
   return '$role$goal\n'
+      '$kCanvasIsBlackboardRule\n'
       '每完成一步就调用一次 $lessonStepToolType 工具（title、caption、marks），'
       '一轮里可以连续调用多步；全部做完后不再调用工具，用一句话说明你做了什么。\n'
       '$lessonBoardRules\n'

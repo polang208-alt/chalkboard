@@ -2,9 +2,11 @@ import 'package:chalkboard_mvp/ai/chalk_palette.dart';
 import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:chalkboard_mvp/ai/ai_board_mode.dart';
 import 'package:chalkboard_mvp/ai/board_capture.dart';
 import 'package:chalkboard_mvp/ai/composition_presets.dart';
 import 'package:chalkboard_mvp/ai/intent_plan.dart';
+import 'package:chalkboard_mvp/ai/lesson_tool_transport.dart';
 
 void main() {
   const img = CapturedBoard(
@@ -336,6 +338,21 @@ void main() {
     });
   });
 
+  group('画布就是黑板', () {
+    test('各条提示词都带这条硬规则', () {
+      const rule = '绝不要在画布里再画一块黑板';
+      expect(toolSystemPrompt(img: img), contains(rule));
+      expect(toolSystemPrompt(enhance: true), contains(rule));
+      expect(
+          intentSystemPrompt(userText: '画一幅黑板报', categories: const []),
+          contains(rule));
+      expect(lessonToolSystemPrompt(AiBoardMode.draw), contains(rule));
+      expect(lessonToolSystemPrompt(AiBoardMode.explain), contains(rule));
+      // 「黑板报」预设自己也要说清：直接排在画布上。
+      expect(compositionPresetPrompt(), contains('不画黑板外框'));
+    });
+  });
+
   group('智能完善（enhance）', () {
     test('goal 解析与全部动作白名单', () {
       expect(IntentGoal.parse('enhance'), IntentGoal.enhance);
@@ -392,7 +409,8 @@ void main() {
         img: img,
       );
       expect(normal, isNot(contains('作品类型')));
-      expect(normal, isNot(contains('黑板报')));
+      // 预设清单（标题行）不进普通请求；「黑板报」三个字会作为画布规则出现。
+      expect(normal, isNot(contains('可选的作品类型')));
     });
 
     test('系统提示：enhance 段与空板指令；普通请求不带这段', () {
