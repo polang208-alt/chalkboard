@@ -9,7 +9,9 @@ import 'skeleton.dart';
 
 /// 照片 / 画作 → 粉笔笔画：线稿档的整条管线（纯计算，不碰文档）。
 ///
-/// - [SketchStyle.line]：Canny 边缘检测 → 骨架化，轮廓干净利落。
+/// - [SketchStyle.line]：轮廓线。照片 / 画作用 Canny 边缘检测（先双边滤波去纹理、
+///   再剪掉面积过小的碎边）；原图本来就是纸上墨线（手绘稿、钢笔速写）时不能做
+///   Canny——每条墨线会被描成两条空心边——改用墨迹掩码直接骨架化成中心线。
 /// - [SketchStyle.tone]：XDoG 手绘线条 + 网点明暗（越暗的地方网点越大越密）。
 ///
 /// 先下采样到 [maxSide] 以内（纯 Dart 逐像素循环，大图会卡），线条按整幅图等比放进
@@ -28,8 +30,16 @@ List<AiStrokeSpec> sketchStrokes(
 }) {
   final tone = style == SketchStyle.tone;
   final (small, sw, sh) = downsampleRgba(rgba, w, h, maxSide);
-  final mask =
-      tone ? xdogLineMask(small, sw, sh) : sketchEdgeMask(small, sw, sh);
+  final inkLines = !tone && looksInkLines(small, sw, sh);
+  // 照片直接求边缘会满屏毛发 / 布纹 / 树叶的碎线：先双边滤波（保边、压纹理），
+  // 再剪掉面积不到整图 0.03% 的孤立碎边——成形的轮廓远大于这个数。
+  final minArea = math.max(8, (sw * sh * 0.0003).round());
+  final mask = tone
+      ? xdogLineMask(small, sw, sh,
+          sigma: 2.0, denoise: true, minArea: minArea)
+      : inkLines
+          ? inkLineMask(small, sw, sh)
+          : sketchEdgeMask(small, sw, sh, denoise: true, minArea: minArea);
   final raw = SkeletonTrace.trace(
     small,
     sw,

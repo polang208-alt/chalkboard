@@ -100,6 +100,45 @@ void main() {
       expect(countOn(sketchEdgeMask(Uint8List(2 * 2 * 4), 2, 2)), 0);
     });
 
+    test('denoise：细碎纹理不再满屏出线，台阶边还在', () {
+      const w = 96, h = 64;
+      Uint8List noisy((int, int, int) Function(int x, int y) base) =>
+          image(w, h, (x, y) {
+            final n = ((x * 53 + y * 29) % 61) - 30;
+            final (r, g, b) = base(x, y);
+            return ((r + n).clamp(0, 255), (g + n).clamp(0, 255), (b + n).clamp(0, 255));
+          });
+      // 左亮右暗的台阶，两边都带 ±30 的细噪声。
+      final rgba = noisy((x, y) => x < w ~/ 2 ? (220, 220, 220) : (45, 45, 45));
+      final raw = sketchEdgeMask(rgba, w, h);
+      final denoised = sketchEdgeMask(rgba, w, h, denoise: true);
+      // 有去噪：台阶处的边还在，噪声边少很多。
+      expect(near(denoised, w, w ~/ 2, h ~/ 2), isTrue);
+      expect(countOn(denoised), lessThan(countOn(raw)));
+      // 全是细噪声的平坦图：不去噪会出一些线，去噪后出一条都不出（或几乎不出）。
+      final flat = noisy((_, __) => (128, 128, 128));
+      expect(countOn(sketchEdgeMask(flat, w, h, denoise: true)),
+          lessThanOrEqualTo(countOn(sketchEdgeMask(flat, w, h)) ~/ 4));
+    });
+
+    test('minArea：孤立的短边被剪掉，长边保留', () {
+      const w = 128, h = 96;
+      // 一条 4px 宽的长竖线（x=30..33，全高 → 两条边各 96px）
+      // + 一个 8×8 的小方块（四条边连成一圈，约 28px）。
+      final rgba = image(w, h, (x, y) {
+        final bar = x >= 30 && x < 34;
+        final dot = x >= 90 && x < 98 && y >= 40 && y < 48;
+        return bar || dot ? (20, 20, 20) : (250, 250, 250);
+      });
+      final all = sketchEdgeMask(rgba, w, h);
+      final pruned = sketchEdgeMask(rgba, w, h, minArea: 60);
+      // 小方块的边被剪掉，长竖线的边还在。
+      expect(near(all, w, 94, 40), isTrue, reason: '方块上边原本有线');
+      expect(near(pruned, w, 94, 40), isFalse, reason: '方块被剪');
+      expect(near(pruned, w, 30, 50), isTrue, reason: '长竖线保留');
+      expect(countOn(pruned), lessThan(countOn(all) - 20));
+    });
+
     test('接骨架化：一个圆 → 沿圆周的线条笔画', () {
       const w = 128, h = 128, cx = 64.0, cy = 64.0, r = 40.0;
       final rgba = image(w, h, (x, y) {
@@ -295,6 +334,137 @@ void main() {
     });
   });
 
+  group('bilateralSmooth（保边去纹理）', () {
+    test('噪声被抹平，明暗台阶保留', () {
+      const w = 64, h = 48;
+      final lum = Float32List(w * h);
+      for (var y = 0; y < h; y++) {
+        for (var x = 0; x < w; x++) {
+          final n = ((x * 37 + y * 61) % 41) - 20.0; // ±20 的抖动
+          lum[y * w + x] = (x < w ~/ 2 ? 220.0 : 40.0) + n;
+        }
+      }
+      double stdOf(Float32List v, bool left) {
+        var sum = 0.0, sum2 = 0.0;
+        var n = 0;
+        for (var y = 0; y < h; y++) {
+          for (var x = left ? 3 : w ~/ 2 + 3; x < (left ? w ~/ 2 - 3 : w - 3); x++) {
+            final a = v[y * w + x];
+            sum += a;
+            sum2 += a * a;
+            n++;
+          }
+        }
+        final m = sum / n;
+        return math.sqrt(math.max(0, sum2 / n - m * m));
+      }
+
+      expect(stdOf(lum, true), greaterThan(8));
+      final out = bilateralSmooth(lum, w, h, sigmaColor: 24);
+      // 同一侧的噪声起伏被抹掉大半。
+      expect(stdOf(out, true), lessThan(stdOf(lum, true) / 3));
+      expect(stdOf(out, false), lessThan(stdOf(lum, false) / 3));
+      // 台阶还在：左半还亮、右半还暗，交界附近没有被抹成一片灰。
+      expect(out[24 * w + (w ~/ 2 - 2)], greaterThan(150));
+      expect(out[24 * w + (w ~/ 2 + 2)], lessThan(110));
+    });
+
+    test('低对比度细纹理（2px 棋盘格 ±15）被抹平，半径 0 原样返回', () {
+      const w = 48, h = 48;
+      final lum = Float32List(w * h);
+      for (var y = 0; y < h; y++) {
+        for (var x = 0; x < w; x++) {
+          lum[y * w + x] = ((x ~/ 2 + y ~/ 2).isEven ? 140.0 : 110.0);
+        }
+      }
+      expect(identical(bilateralSmooth(lum, w, h, radius: 0), lum), isTrue);
+      final out = bilateralSmooth(lum, w, h, sigmaColor: 24);
+      var lo = double.infinity, hi = 0.0;
+      for (final v in out) {
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+      }
+      expect(hi - lo, lessThan(40), reason: '棋盘格的明暗起伏（原 30）应被压掉大半');
+    });
+  });
+
+  group('dropSmallMaskComponents', () {
+    test('小碎点去掉，成块的留下，不改原数组', () {
+      const w = 32, h = 32;
+      final mask = Uint8List(w * h);
+      // 一个 2×2 的小点（面积 4）
+      for (final (x, y) in const [(2, 2), (3, 2), (2, 3), (3, 3)]) {
+        mask[y * w + x] = 255;
+      }
+      // 一个 5×5 的块（面积 25）
+      for (var y = 10; y < 15; y++) {
+        for (var x = 10; x < 15; x++) {
+          mask[y * w + x] = 255;
+        }
+      }
+      final out = dropSmallMaskComponents(mask, w, h, 10);
+      expect(out[2 * w + 2], 0);
+      expect(out[12 * w + 12], 255);
+      expect(mask[2 * w + 2], 255, reason: '原数组不变');
+    });
+  });
+
+  group('looksInkLines / inkLineMask（纸上墨线）', () {
+    // 白纸（±4 噪声）+ 3px 宽的黑线（房子轮廓 / 直线 / 圆）。
+    (Uint8List, int, int) inkDrawing() {
+      const w = 160, h = 120;
+      bool onLine(int x, int y) {
+        final border = x < 3 || x >= w - 3 || y < 3 || y >= h - 3;
+        final bar = y >= 40 && y < 43 && x > 20 && x < 140;
+        final vbar = x >= 60 && x < 63 && y > 20 && y < 100;
+        return border || bar || vbar;
+      }
+
+      return (image(w, h, (x, y) {
+        final n = ((x * 13 + y * 7) % 9) - 4;
+        if (onLine(x, y)) return (25 + n, 25 + n, 25 + n);
+        return (245 + n, 242 + n, 236 + n);
+      }), w, h);
+    }
+
+    test('白纸黑线：判为纸上墨线；inkLineMask 盖住墨线、不盖纸底', () {
+      final (rgba, w, h) = inkDrawing();
+      final p = inkLineProfile(rgba, w, h);
+      expect(p.inkFrac, lessThan(0.2));
+      expect(p.inkSat, lessThan(0.1));
+      expect(p.thinness, lessThan(0.55));
+      expect(looksInkLines(rgba, w, h), isTrue);
+
+      final mask = inkLineMask(rgba, w, h);
+      expect(mask.length, w * h);
+      expect(mask[41 * w + 100], 255, reason: '横线上的像素是墨');
+      expect(mask[10 * w + 100], 0, reason: '纸底不是墨');
+      expect(mask.every((v) => v == 0 || v == 255), isTrue);
+    });
+
+    test('彩色照片 / 灰度照片（暗部成块）：不是纸上墨线', () {
+      // 彩色：饱和的渐变 + 中间一块暗色。
+      const w = 96, h = 96;
+      final colorPhoto = image(w, h, (x, y) {
+        final d = (x - 48) * (x - 48) + (y - 48) * (y - 48);
+        if (d < 400) return (90, 60, 40);
+        return (40 + x, 120 + y ~/ 2, 200 - y);
+      });
+      expect(looksInkLines(colorPhoto, w, h), isFalse);
+
+      // 灰度：暗部是一大片（不是细线）。
+      final grayPhoto = image(w, h, (x, y) {
+        return (x > 20 && x < 70 && y > 20 && y < 70) ? (40, 40, 40) : (200, 200, 200);
+      });
+      expect(looksInkLines(grayPhoto, w, h), isFalse);
+    });
+
+    test('退化尺寸不是纸上墨线', () {
+      expect(looksInkLines(Uint8List(4), 1, 1), isFalse);
+      expect(looksInkLines(Uint8List(2 * 2 * 4), 2, 2), isFalse);
+    });
+  });
+
   group('sketchStrokes（线稿管线）', () {
     const anchor = Offset(200, 150);
     List<AiStrokeSpec> run(SketchStyle style, {int maxDots = 2000}) {
@@ -368,6 +538,57 @@ void main() {
       final dots = tone.where((s) => dotRadius(s) != null).length;
       expect(dots, greaterThan(0));
       expect(dots, lessThanOrEqualTo(50));
+    });
+
+    test('纸上墨线：线条档走墨迹骨架化（单线居中，不是 Canny 的双边）', () {
+      // 一条 3px 的竖线，白纸（像钢笔线稿）。
+      const w = 96, h = 64;
+      final rgba = image(
+          w, h, (x, _) => (x >= 46 && x < 49) ? (20, 20, 20) : (248, 248, 248));
+      expect(looksInkLines(rgba, w, h), isTrue);
+      final line = sketchStrokes(rgba, w, h,
+          style: SketchStyle.line,
+          anchor: const Offset(48, 32),
+          maxW: w.toDouble(),
+          maxH: h.toDouble());
+      final pts = <Offset>[for (final s in line) for (final p in s.points) p];
+      expect(pts, isNotEmpty);
+      // 笔画点集中在墨线中心（x≈47）附近，而不是两侧的 x≈46 / 48 两条边。
+      final mid = pts.where((p) => (p.dx - 47).abs() <= 1.5).length;
+      expect(mid / pts.length, greaterThan(0.8));
+      // 对照：同样的图走 Canny（照片路径）会得到贴两侧的边，width 方向上有两条线。
+      expect(sketchEdgeMask(rgba, w, h).where((v) => v != 0).length,
+          greaterThan(pts.length));
+    });
+
+    test('纸上墨线：线条与素描给出不同的笔画（风格有效）', () {
+      const w = 128, h = 96;
+      // 白纸上的黑线：一条横线 + 两条竖线（3px 宽）。
+      final rgba = image(w, h, (x, y) {
+        final ink = (y >= 50 && y < 53 && x > 10 && x < 118) ||
+            (x >= 30 && x < 33 && y > 20 && y < 86) ||
+            (x >= 90 && x < 93 && y > 20 && y < 86);
+        return ink ? (22, 22, 22) : (246, 243, 235);
+      });
+      expect(looksInkLines(rgba, w, h), isTrue);
+      final line = sketchStrokes(rgba, w, h,
+          style: SketchStyle.line,
+          anchor: const Offset(64, 48),
+          maxW: 128,
+          maxH: 96);
+      final tone = sketchStrokes(rgba, w, h,
+          style: SketchStyle.tone,
+          anchor: const Offset(64, 48),
+          maxW: 128,
+          maxH: 96);
+      expect(line, isNotEmpty);
+      expect(tone, isNotEmpty);
+      // 两档的笔画几何不相同（墨迹骨架 vs XDoG 手绘线）。
+      expect(tone.map((s) => s.points).toList(),
+          isNot(equals(line.map((s) => s.points).toList())));
+      // 都是白粉笔。
+      expect(line.every((s) => s.color == SkeletonTrace.palette.first), isTrue);
+      expect(tone.every((s) => s.color == SkeletonTrace.palette.first), isTrue);
     });
 
     test('纯色图 / 退化尺寸：不崩', () {

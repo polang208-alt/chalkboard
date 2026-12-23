@@ -14,6 +14,10 @@ import 'dart:typed_data';
 ///
 /// 复杂度 O(w·h·r)（r = 模糊半径）。请在 ≤768 的图上跑：768×768 在手机上约
 /// 百毫秒级，更大的图先下采样（纯 Dart 逐像素循环会明显卡顿）。
+///
+/// 照片（毛发、布纹、草地）直接做梯度会满屏碎边：先 [denoise] 双边滤波压掉
+/// 细碎纹理，再模糊求梯度；[minArea] 把面积过小的孤立边缘（碎毛、噪点）整段
+/// 丢掉——留下的才是成形的轮廓。两者都为 0 / false 时是原始 Canny。
 Uint8List sketchEdgeMask(
   Uint8List rgba,
   int w,
@@ -21,20 +25,28 @@ Uint8List sketchEdgeMask(
   double sigma = 1.4,
   int minHigh = 56,
   double lowRatio = 0.4,
+  bool denoise = false,
+  double edgeSigma = 24,
+  int denoisePasses = 1,
+  int minArea = 0,
 }) {
   final n = w * h;
-  final out = Uint8List(n);
+  var out = Uint8List(n);
   if (w < 3 || h < 3) return out;
 
-  // 1. 灰度（Rec.601 亮度）。
-  final gray = Float32List(n);
+  // 1. 灰度（Rec.601 亮度，0..255）。
+  var lum = Float32List(n);
   for (var i = 0; i < n; i++) {
     final s = i * 4;
-    gray[i] = rgba[s] * 0.299 + rgba[s + 1] * 0.587 + rgba[s + 2] * 0.114;
+    lum[i] = rgba[s] * 0.299 + rgba[s + 1] * 0.587 + rgba[s + 2] * 0.114;
+  }
+  if (denoise) {
+    lum = bilateralSmooth(lum, w, h,
+        radius: 2, sigmaSpace: 2.0, sigmaColor: edgeSigma, passes: denoisePasses);
   }
 
   // 2. 高斯模糊：压掉纹理噪点，边缘位置基本不动。
-  final blur = _gaussian(gray, w, h, sigma);
+  final blur = _gaussian(lum, w, h, sigma);
 
   // 3. Sobel 梯度与方向（方向量化成 4 档：0 / 45 / 90 / 135 度）。
   final mag = Float32List(n);
@@ -118,6 +130,114 @@ Uint8List sketchEdgeMask(
       }
     }
   }
+  if (minArea > 0) out = dropSmallMaskComponents(out, w, h, minArea);
+  return out;
+}
+
+/// 双边滤波（保边平滑），输入 / 输出是同一量纲的亮度（这里用 0..255 或 0..1）。
+///
+/// 窗口 (2·[radius]+1)²：[sigmaSpace] 是空间衰减，[sigmaColor] 是亮度差衰减
+/// （与输入同量纲：越小越"保边"，只抹平比它小的起伏）。值域权重查表，
+/// 逐像素 O(r²)。毛发、布纹、草地这类 2–6px 的细碎纹理被抹平，物体轮廓、
+/// 明暗交界这类大台阶保留——Canny / XDoG 之前的一道去噪。
+Float32List bilateralSmooth(
+  Float32List lum,
+  int w,
+  int h, {
+  int radius = 2,
+  double sigmaSpace = 2.0,
+  double sigmaColor = 24,
+  int passes = 1,
+}) {
+  if (radius <= 0 || sigmaSpace <= 0 || sigmaColor <= 0 || passes <= 0) {
+    return lum;
+  }
+  final n = w * h;
+  final side = 2 * radius + 1;
+  final space = Float32List(side * side);
+  for (var dy = -radius; dy <= radius; dy++) {
+    for (var dx = -radius; dx <= radius; dx++) {
+      space[(dy + radius) * side + dx + radius] =
+          math.exp(-(dx * dx + dy * dy) / (2 * sigmaSpace * sigmaSpace));
+    }
+  }
+  // 值域权重表：亮度差量化成 256 档（刻度 = sigmaColor 的 1/64，覆盖 ±4σ）。
+  const scale = 64.0;
+  final range = Float32List(256);
+  for (var i = 0; i < 256; i++) {
+    final d = i / scale;
+    range[i] = math.exp(-(d * d) / (2 * sigmaColor * sigmaColor));
+  }
+  var cur = lum;
+  for (var pass = 0; pass < passes; pass++) {
+    final next = Float32List(n);
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        final c = cur[y * w + x];
+        var acc = 0.0, wsum = 0.0;
+        for (var dy = -radius; dy <= radius; dy++) {
+          final yy = (y + dy).clamp(0, h - 1);
+          final row = yy * w;
+          final srow = (dy + radius) * side;
+          for (var dx = -radius; dx <= radius; dx++) {
+            final xx = (x + dx).clamp(0, w - 1);
+            final v = cur[row + xx];
+            final idx = ((v - c).abs() * scale + 0.5).toInt();
+            final wgt =
+                space[srow + dx + radius] * range[idx > 255 ? 255 : idx];
+            acc += v * wgt;
+            wsum += wgt;
+          }
+        }
+        next[y * w + x] = acc / wsum;
+      }
+    }
+    cur = next;
+  }
+  return cur;
+}
+
+/// 去掉 8 连通面积小于 [minArea]（像素）的掩码分量，返回新数组。
+///
+/// 毛发、树叶、传感器噪点在边缘掩码里是一小段一小段的孤立弧线；成形的
+/// 轮廓（哪怕断成几截）面积通常远大于阈值。0 / 255 掩码口径不变。
+Uint8List dropSmallMaskComponents(Uint8List mask, int w, int h, int minArea) {
+  final n = w * h;
+  final out = Uint8List.fromList(mask);
+  if (minArea <= 1) return out;
+  final seen = Uint8List(n);
+  final stack = Int32List(n);
+  final comp = Int32List(n);
+  for (var start = 0; start < n; start++) {
+    if (mask[start] == 0 || seen[start] != 0) continue;
+    var sp = 0, cp = 0;
+    stack[sp++] = start;
+    seen[start] = 1;
+    while (sp > 0) {
+      final i = stack[--sp];
+      comp[cp++] = i;
+      final x = i % w, y = i ~/ w;
+      for (var dy = -1; dy <= 1; dy++) {
+        final ny = y + dy;
+        if (ny < 0 || ny >= h) continue;
+        for (var dx = -1; dx <= 1; dx++) {
+          if (dx == 0 && dy == 0) continue;
+          final nx = x + dx;
+          if (nx < 0 || nx >= w) continue;
+          final j = ny * w + nx;
+          if (mask[j] != 0 && seen[j] == 0) {
+            seen[j] = 1;
+            stack[sp++] = j;
+          }
+        }
+      }
+    }
+    if (cp < minArea) {
+      for (var k = 0; k < cp; k++) {
+        out[comp[k]] = 0;
+      }
+    }
+  }
   return out;
 }
 
@@ -153,11 +273,19 @@ Uint8List xdogLineMask(
   double epsilon = -0.006,
   double phi = 60,
   double inkThreshold = 0.5,
+  bool denoise = false,
+  double edgeSigma = 0.095,
+  int denoisePasses = 1,
+  int minArea = 0,
 }) {
   final n = w * h;
-  final out = Uint8List(n);
+  var out = Uint8List(n);
   if (w < 3 || h < 3) return out;
-  final gray = _luminance01(rgba, n);
+  var gray = _luminance01(rgba, n);
+  if (denoise) {
+    gray = bilateralSmooth(gray, w, h,
+        radius: 2, sigmaSpace: 2.0, sigmaColor: edgeSigma, passes: denoisePasses);
+  }
   final g1 = _gaussian(gray, w, h, sigma);
   final g2 = _gaussian(gray, w, h, sigma * k);
   for (var i = 0; i < n; i++) {
@@ -166,6 +294,7 @@ Uint8List xdogLineMask(
     final v = 1.0 + _tanh(phi * (d - epsilon));
     if (1.0 - v >= inkThreshold) out[i] = 255;
   }
+  if (minArea > 0) out = dropSmallMaskComponents(out, w, h, minArea);
   return out;
 }
 
@@ -183,6 +312,140 @@ Float32List _luminance01(Uint8List rgba, int n) {
     gray[i] = (rgba[s] * 0.299 + rgba[s + 1] * 0.587 + rgba[s + 2] * 0.114) / 255.0;
   }
   return gray;
+}
+
+/// 灰度（Rec.601，0..255）。
+Float32List _luminance255(Uint8List rgba, int n) {
+  final gray = Float32List(n);
+  for (var i = 0; i < n; i++) {
+    final s = i * 4;
+    gray[i] = rgba[s] * 0.299 + rgba[s + 1] * 0.587 + rgba[s + 2] * 0.114;
+  }
+  return gray;
+}
+
+/// 0..255 灰度的 Otsu 阈值（暗 / 亮两类的分界）。
+int _otsuLevel(Float32List gray) {
+  final hist = List<int>.filled(256, 0);
+  for (final v in gray) {
+    hist[v.round().clamp(0, 255)]++;
+  }
+  var total = 0;
+  var sum = 0.0;
+  for (var i = 0; i < 256; i++) {
+    total += hist[i];
+    sum += i * hist[i];
+  }
+  var wB = 0;
+  var sumB = 0.0;
+  var best = -1.0;
+  var th = 128;
+  for (var t = 0; t < 256; t++) {
+    wB += hist[t];
+    if (wB == 0) continue;
+    final wF = total - wB;
+    if (wF == 0) break;
+    sumB += t * hist[t];
+    final mB = sumB / wB, mF = (sum - sumB) / wF;
+    final v = wB * wF * (mB - mF) * (mB - mF);
+    if (v > best) {
+      best = v;
+      th = t;
+    }
+  }
+  return th;
+}
+
+/// 「纸上墨线」画像 [looksInkLines] 的中间量（测试 / 调参用）。
+///
+/// - [inkFrac] / [inkSat] / [inkVal]：Otsu 暗类（墨迹）的占比、平均饱和度、平均最大通道；
+/// - [bgFrac] / [bgVal]：亮类（纸底）的占比与平均最大通道；
+/// - [thinness]：墨迹做一遍十字腐蚀（3×3 去四角）后还剩的比例——
+///   3px 线约 0.3–0.4，成片的暗块（照片暗部）> 0.6。
+class InkLineProfile {
+  const InkLineProfile(this.inkFrac, this.inkSat, this.inkVal, this.bgFrac,
+      this.bgVal, this.thinness);
+  final double inkFrac, inkSat, inkVal, bgFrac, bgVal, thinness;
+}
+
+InkLineProfile inkLineProfile(Uint8List rgba, int w, int h) {
+  final n = w * h;
+  final gray = _luminance255(rgba, n);
+  final th = _otsuLevel(gray);
+  final ink = Uint8List(n); // 1 = 暗类
+  var inkCount = 0, bgCount = 0;
+  var inkSat = 0.0, inkVal = 0.0, bgVal = 0.0;
+  for (var i = 0; i < n; i++) {
+    final s = i * 4;
+    final r = rgba[s], g = rgba[s + 1], b = rgba[s + 2];
+    final mx = math.max(r, math.max(g, b));
+    final mn = math.min(r, math.min(g, b));
+    if (gray[i] <= th) {
+      ink[i] = 1;
+      inkCount++;
+      inkSat += mx == 0 ? 0.0 : (mx - mn) / mx;
+      inkVal += mx;
+    } else {
+      bgCount++;
+      bgVal += mx;
+    }
+  }
+  var core = 0;
+  for (var y = 1; y < h - 1; y++) {
+    for (var x = 1; x < w - 1; x++) {
+      final i = y * w + x;
+      if (ink[i] == 0) continue;
+      if (ink[i - 1] != 0 &&
+          ink[i + 1] != 0 &&
+          ink[i - w] != 0 &&
+          ink[i + w] != 0) {
+        core++;
+      }
+    }
+  }
+  return InkLineProfile(
+    n == 0 ? 0 : inkCount / n,
+    inkCount == 0 ? 0 : inkSat / inkCount,
+    inkCount == 0 ? 0 : inkVal / inkCount,
+    n == 0 ? 0 : bgCount / n,
+    bgCount == 0 ? 0 : bgVal / bgCount,
+    inkCount == 0 ? 0 : core / inkCount,
+  );
+}
+
+/// 是不是「纸上墨线」型原图（手绘线稿、钢笔速写、白板笔线条）？
+///
+/// 判据：纸底亮（>150）且占大头（>60%）、墨迹暗（<140）且低饱和（<0.25）、
+/// 墨迹占比 0.4%–35%、并且是细线（[InkLineProfile.thinness] < 0.55）。
+/// 照片 / 画作的暗部是成片的块（腐蚀后大半还在）或带颜色，通不过。
+///
+/// 线稿档的「线条」对这类图不能做 Canny：每条墨线会被描成两条边（空心双线），
+/// 应该直接把墨迹骨架化成一条中心线，所以用 [inkLineMask]。
+bool looksInkLines(Uint8List rgba, int w, int h) {
+  if (w < 3 || h < 3) return false;
+  final p = inkLineProfile(rgba, w, h);
+  return p.inkFrac >= 0.004 &&
+      p.inkFrac <= 0.35 &&
+      p.inkSat < 0.25 &&
+      p.inkVal < 140 &&
+      p.bgFrac > 0.6 &&
+      p.bgVal > 150 &&
+      p.thinness > 0 &&
+      p.thinness < 0.55;
+}
+
+/// 墨迹掩码（0 / 255）：Otsu 二分，暗于阈值的算墨。给线稿档「线条」在
+/// 纸上墨线图上当 `inkMask` 用（骨架化后就是一条条中心线）。
+Uint8List inkLineMask(Uint8List rgba, int w, int h) {
+  final n = w * h;
+  final out = Uint8List(n);
+  if (w <= 0 || h <= 0) return out;
+  final gray = _luminance255(rgba, n);
+  final th = _otsuLevel(gray);
+  for (var i = 0; i < n; i++) {
+    if (gray[i] <= th) out[i] = 255;
+  }
+  return out;
 }
 
 /// 一个网点：中心与半径（图像像素坐标）。

@@ -62,6 +62,7 @@ import '../trace/transcribe_gate.dart';
 import '../trace/local_skeleton.dart';
 import '../trace/ocr_boxes.dart';
 import '../trace/trace_mode.dart';
+import '../trace/trace_route.dart';
 import '../trace/sketch_edges.dart';
 import '../trace/sketch_pipeline.dart';
 import '../trace/downsample.dart';
@@ -1712,8 +1713,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     }
   }
 
-  /// 分流：线稿档位下，照片 / 画作走边缘检测；其余情况线稿走骨架化（中心线
-  /// 笔画），彩色图走 VTracer 色块描边。
+  /// 描摹分流（规则见 [routeTrace]）：线稿档一律走线稿管线（线条 / 素描）；
+  /// 临摹 / 誊写在线稿图（手写、线稿照片、深底板书照）上走骨架化，
+  /// 彩色图 web 端走 VTracer 色块描边、原生端明确不支持。
   Future<SvgTraceResult> _traceDispatch(Uint8List rgba, int w, int h,
       {Uint8List? originalBytes,
       TraceMode? modeOverride,
@@ -1721,13 +1723,21 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final mode = modeOverride ?? _urlTraceMode ?? loadTraceMode();
     final style = styleOverride ?? loadSketchStyle();
     final isLineArt = skel.SkeletonTrace.looksLikeLineArt(rgba, w, h);
-    // 线稿：原图本来就是线条（手写、线稿照片）照旧骨架化，笔画更干净；
-    // 照片 / 画作走边缘检测。
-    if (mode == TraceMode.sketch && !isLineArt) {
+    final route =
+        routeTrace(mode, looksLineArt: isLineArt, isWeb: kIsWeb);
+    // 线稿：一律走线稿管线（线条 = Canny，素描 = XDoG + 网点）。
+    if (route == TraceRoute.sketch) {
       return _traceSketch(rgba, w, h, style);
     }
+    if (route == TraceRoute.unsupportedColor) {
+      // 彩色图（VTracer WASM 色块描边）是 web 专属能力。原生端没有实现，
+      // 不让 stub 的 UnsupportedError 裸抛给用户——返回带人话提示的空结果，
+      // 引导用手写/线稿照片（骨架化路径原生可用）。
+      return SvgTraceResult(const [], ui.Rect.zero, 0,
+          modeLabel: '彩色图片', emptyHint: '彩色图片描摹暂仅支持 web 版；手写、线稿照片可正常导入');
+    }
     debugPrint('[trace] 分流: ${isLineArt ? "线稿骨架化" : "色块描边"}');
-    if (isLineArt) {
+    if (route == TraceRoute.inkSkeleton) {
       final box = _traceContentBox();
       final gScale = math.min(box.width / w, box.height / h);
       // 深底浅字照片（黑板/暗色笔记）：反相后所有下游（模型/OCR/骨架化）
@@ -1865,13 +1875,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       return SvgTraceResult(strokes, ui.Rect.zero, strokes.length,
           modeLabel: '临摹·本地');
     }
-    // 彩色图（VTracer WASM 色块描边）是 web 专属能力。原生端没有实现，
-    // 不让 stub 的 UnsupportedError 裸抛给用户——返回带人话提示的空结果，
-    // 引导用手写/线稿照片（骨架化路径原生可用）。
-    if (!kIsWeb) {
-      return SvgTraceResult(const [], ui.Rect.zero, 0,
-          modeLabel: '彩色图片', emptyHint: '彩色图片描摹暂仅支持 web 版；手写、线稿照片可正常导入');
-    }
+    // 剩下的是 web 端的彩色图色块描边（VTracer WASM）。
     final (srgba, sw, sh) = downsampleRgba(rgba, w, h, 512);
     final svg = await traceSvg(
             srgba,

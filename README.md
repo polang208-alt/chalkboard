@@ -236,8 +236,9 @@ lib/trace/latin_extended.dart      重音/特殊拉丁字母（NFD 分解 + 手�
 lib/trace/japanese_*.dart          假名/常用汉字笔顺（Hershey + KanjiVG）
 lib/trace/hangul_*.dart            韩文音节笔顺（hangul-writer）
 lib/trace/ocr_language.dart        誊写 OCR 语言偏好
-lib/trace/sketch_edges.dart         照片 / 画作 → 线稿掩码（Canny 线条 / XDoG 手绘线条）与网点明暗
-lib/trace/sketch_pipeline.dart      线稿管线：下采样 → 掩码 → 骨架化 → 粉笔笔画（线条 / 素描两档）
+lib/trace/sketch_edges.dart         线稿掩码（Canny 线条 / XDoG 手绘线条）、网点明暗、双边去噪、纸上墨线判定
+lib/trace/sketch_pipeline.dart      线稿管线：下采样 → 掩码（去噪 + 剪碎边）→ 骨架化 → 粉笔笔画（线条 / 素描）
+lib/trace/trace_route.dart          描摹分流：档位 + 是否线稿图 + 是否 web → 管线（线稿档一律走线稿管线）
 lib/ui/pages/projects_page.dart    项目柜（双列缩略图 / 底部新建 / 回收站）
 lib/ui/pages/settings_page.dart    设置（描摹 / 笔宽 / AI）
 lib/ui/…                           壳：home / board_page / painter / bench
@@ -269,21 +270,29 @@ serve_web.py 把 `/testimg/` 前缀映射到 `test/web_images/`，不随构建�
 描摹面板第三档「线稿」，下设两档风格（面板里切换，设置里改默认，记在 `trace.sketch_style`）。
 两档共用同一条管线 `sketchStrokes`（`lib/trace/sketch_pipeline.dart`）：原图先下采样到 768 以内
 → 掩码 → `SkeletonTrace.trace`（`inkMask`）骨架化、追踪成中心线笔画；统一白粉笔，按整幅图
-等比映射（保留构图），不删长直线（地平线、边框是画面本身）。
+等比映射（保留构图），不删长直线（地平线、边框是画面本身）。线稿档一律走这条管线
+（`trace_route.dart` 的 `routeTrace`），不再因为「原图像线稿」退回骨架化——此前那条捷径会让
+临摹 / 线条 / 素描三个档位的预览一模一样、笔画数也相同。
 
 - **线条**：`sketchEdgeMask` 做 Canny 边缘检测（灰度 → 可分离高斯模糊 → Sobel 梯度 →
-  非极大值抑制 → Otsu + 下限的滞后阈值）。轮廓干净利落。
-- **素描**：`xdogLineMask`（XDoG，Winnemöller 等 2012：D = G(σ) − τ·G(kσ) + 软阈值；默认
-  τ = 1、ε 为负，只在边缘暗侧出线，粗而连贯的手绘线条）叠加 `screentoneDots` 网点明暗
-  （45° 旋转方格、间距 10，半径 r = period·√(t/π)，越暗网点越大；没有任何邻点的孤点不出）。
+  非极大值抑制 → Otsu + 下限的滞后阈值）。照片直接做梯度会满屏毛发、布纹的碎线，所以先
+  `bilateralSmooth` 双边滤波（保边、压纹理），再 `dropSmallMaskComponents` 剪掉面积不到整图
+  0.03% 的孤立碎边（实测：猫照 451×300 从 179 笔降到 68 笔，房子+车 512×512 从 325 笔降到
+  98 笔，湖景 325 → 82 笔）。原图本来就是纸上墨线（`looksInkLines`：纸底亮、墨迹暗且细）时
+  不做 Canny——每条墨线会被描成两条空心边——改用 `inkLineMask`（Otsu 墨迹）直接骨架化成
+  一条条中心线。
+- **素描**：`xdogLineMask`（XDoG，Winnemöller 等 2012：D = G(σ) − τ·G(kσ) + 软阈值；τ = 1、
+  ε 为负，只在边缘暗侧出线，粗而连贯的手绘线条；σ = 2.0，同样先去噪、剪碎边）叠加
+  `screentoneDots` 网点明暗（45° 旋转方格、间距 10，半径 r = period·√(t/π)，越暗网点越大；
+  没有任何邻点的孤点不出）。
 
 ![线稿两档对比：左原图，中线条，右素描](docs/sketch_styles.png)
 
 上图由 `test/sketch_compare_tool_test.dart` 生成（合成场景，无外部图片）：
 `SKETCH_COMPARE=1 flutter test test/sketch_compare_tool_test.dart`，可用 `SKETCH_COMPARE_IN` /
-`SKETCH_COMPARE_OUT` 换图。真实照片上的表现：线条档轮廓清楚；素描档偏「网点版画」，网点跟着
-暗部铺，笔画数明显更多（实测 451–512px 的照片约 1200–1900 笔，一个网点一笔）。参数
-（sigma / 阈值 / 网点间距与上限）暂不开放给用户。
+`SKETCH_COMPARE_OUT` 换图。真实照片上的表现：线条档轮廓清楚、碎线少；素描档偏「网点版画」，
+网点跟着暗部铺，笔画数明显更多（实测 451–512px 的照片约 1000–1700 笔，一个网点一笔）。
+参数（sigma / 阈值 / 网点间距与上限 / 去噪强度）暂不开放给用户。
 彩色照片与油画在原生端也能导入——此前这类图只能走 web 专属的 VTracer 色块描边。
 
 ## 已知边界（诚实清单）
