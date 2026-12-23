@@ -104,6 +104,31 @@ void main() {
     expect(find.text('誊写 · 2 笔'), findsOneWidget);
   });
 
+  testWidgets('线稿档位：说明跟着换，切档按线稿重新生成', (tester) async {
+    final modes = <TraceMode>[];
+    await _pump(
+        tester,
+        TraceSheet(
+          imageBytes: _png1x1,
+          initialMode: TraceMode.lineArt,
+          process: (m) async {
+            modes.add(m);
+            return _result(label: m == TraceMode.sketch ? '线稿' : '临摹');
+          },
+          onPlace: (_) {},
+          onClose: () {},
+        ));
+
+    expect(find.textContaining('临摹：照着原图的线条描'), findsOneWidget);
+
+    await tester.tap(find.text('线稿'));
+    await tester.pumpAndSettle();
+
+    expect(modes, [TraceMode.lineArt, TraceMode.sketch]);
+    expect(find.text('线稿 · 2 笔'), findsOneWidget);
+    expect(find.textContaining('线稿：把照片或画作转成线条'), findsOneWidget);
+  });
+
   testWidgets('空结果：诚实提示，不提供放置', (tester) async {
     await _pump(
         tester,

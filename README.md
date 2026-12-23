@@ -34,8 +34,9 @@ AI 黑板应用：灵感碰撞 / 草稿 / 演算。
 - 粉笔盒 = **用户预设粉笔**（颜色 × 粗细档位，1~12 支，可增删改，持久化在
   `chalk.presets.v2`；名字按「色系 + 深浅 + 档位」推导，如 `浅紫65`、`深红100`，
   改颜色/改档位名字必跟着变；也可填「备注名」覆盖）+ 刷子 + 📷 图片导入（选图→自动描摹
-  为粉笔笔迹：**临摹**（骨架化）或**誊写**（OCR→笔画重写；汉字用 Make Me a Hanzi 笔顺，
-  英文/数字/ASCII 标点用内嵌 Hershey 单线字形，不依赖系统字体）；
+  为粉笔笔迹：**临摹**（骨架化）、**誊写**（OCR→笔画重写；汉字用 Make Me a Hanzi 笔顺，
+  英文/数字/ASCII 标点用内嵌 Hershey 单线字形，不依赖系统字体）或**线稿**
+  （照片 / 画作 → Canny 边缘检测 → 线条；纯 Dart，原生端与 web 都能用）；
   iOS/Android 临摹默认应用内 ONNX 推理（离线，INT8 模型随包，
   flutter_onnxruntime 插件；端点可在设置自定义）；
   顶部菜单 = 项目 · 模式切换 · 撤销 ·
@@ -214,9 +215,9 @@ lib/ui/chalk_presets.dart          粉笔预设模型 / 档位映射 / 命名推
 lib/ui/studio_mode.dart            模式枚举
 lib/ui/compact_dock.dart           紧凑工具坞（当前粉笔 / 板擦 / 撤销 / 专注 / AI）
 lib/ui/chalk_tray.dart             按需粉笔盒（用户预设粉笔，选完收起；长按编辑 / ＋新增）
-lib/ui/pages/board_sheet.dart      「黑板与模式」sheet（板导航 / 模式 / 适合画面）
+lib/ui/pages/board_sheet.dart      「板与模式」sheet（板导航 / 模式 / 适合画面）
 lib/ui/pages/chalk_edit_sheet.dart 粉笔编辑 sheet（自绘调色板 + HSL / 粗细 / 改名 / 删除）
-lib/ui/pages/trace_sheet.dart      照片描摹 sheet（临摹/誊写 · 预览 · 放到当前板）
+lib/ui/pages/trace_sheet.dart      照片描摹 sheet（临摹/誊写/线稿 · 预览 · 放到当前板）
 lib/ui/pages/doodle_sheet.dart     「画一张」输入 sheet（本地类别路由 / 换一张）
 lib/draw/doodle_library.dart       DQD1 紧凑库解析（按需单样本）
 lib/draw/doodle_router.dart        中文别名 → 类别 + 可复现 seed
@@ -234,6 +235,7 @@ lib/trace/latin_extended.dart      重音/特殊拉丁字母（NFD 分解 + 手�
 lib/trace/japanese_*.dart          假名/常用汉字笔顺（Hershey + KanjiVG）
 lib/trace/hangul_*.dart            韩文音节笔顺（hangul-writer）
 lib/trace/ocr_language.dart        誊写 OCR 语言偏好
+lib/trace/sketch_edges.dart         照片 / 画作 → 线稿掩码（Canny：灰度→高斯→Sobel→非极大值抑制→滞后阈值）
 lib/ui/pages/projects_page.dart    项目柜（双列缩略图 / 底部新建 / 回收站）
 lib/ui/pages/settings_page.dart    设置（描摹 / 笔宽 / AI）
 lib/ui/…                           壳：home / board_page / painter / bench
@@ -259,6 +261,15 @@ ssh 后运行: /data/home/bin/deploy-demo.sh
 serve_web.py 把 `/testimg/` 前缀映射到 `test/web_images/`，不随构建打包）。
 引擎：visioncortex/vtracer 1.0（MIT），自建包装 crate `vtracer-web`
 （RGBA + JSON 参数 → SVG），wasm-pack web target 编译。
+
+## 线稿：照片 / 画作 → 线条（纯 Dart）
+
+描摹面板第三档「线稿」：原图先下采样到 768 以内，`sketchEdgeMask` 做 Canny 边缘检测
+（灰度 → 可分离高斯模糊 → Sobel 梯度 → 非极大值抑制 → Otsu + 下限的滞后阈值），
+掩码交给同一套 `SkeletonTrace.trace`（`inkMask`）骨架化、追踪成中心线笔画；统一白粉笔，
+按整幅图等比映射（保留构图），不删长直线（地平线、边框是画面本身）。
+彩色照片与油画在原生端也能导入——此前这类图只能走 web 专属的 VTracer 色块描边。
+是「线条画」，不含明暗排线；参数（sigma / 阈值下限）暂不开放给用户。
 
 ## 已知边界（诚实清单）
 

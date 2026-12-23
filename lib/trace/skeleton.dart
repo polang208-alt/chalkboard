@@ -119,6 +119,8 @@ class SkeletonTrace {
   /// [textBoxes]：OCR 文本框（原图坐标，可空）。非空时为「誊写本地兜底」
   /// 语义：框内笔画整体剔除（文本由誊写重写，不与原字重叠上屏），
   /// 框外的高直线度长笔画（格线/装订线等背景干扰）也丢弃；空 = 不过滤。
+  /// [removeRules]：掩码路径下是否删除贯穿整行 / 整列的长直线（格线、页边）。
+  /// 线稿（边缘检测）要关掉：那里的长直线是画面本身（地平线、边框、楼角）。
   static List<AiStrokeSpec> trace(
     Uint8List rgba,
     int w,
@@ -132,6 +134,7 @@ class SkeletonTrace {
     bool noMerge = false,
     bool fitToFrame = false,
     Uint8List? inkMask,
+    bool removeRules = true,
   }) {
     final effSpur = pruneSpur > 0 ? pruneSpur : math.max(3, w ~/ 120);
     final gray = _gray(rgba, w, h);
@@ -161,10 +164,12 @@ class SkeletonTrace {
       _removeSmallComponents(bin, w, h, math.max(12, (w * h * 0.00004).round()));
       sw.stop();
       debugPrint('[trace-time] 掩码直用 ${sw.elapsedMilliseconds}ms');
-      final sw2 = Stopwatch()..start();
-      bin = _removeRulesGated(bin, w, h);
-      sw2.stop();
-      debugPrint('[trace-time] 掩码去线(门控) ${sw2.elapsedMilliseconds}ms');
+      if (removeRules) {
+        final sw2 = Stopwatch()..start();
+        bin = _removeRulesGated(bin, w, h);
+        sw2.stop();
+        debugPrint('[trace-time] 掩码去线(门控) ${sw2.elapsedMilliseconds}ms');
+      }
     } else if (!invert) {
       // 浅底深线（纸/白板）：自适应阈值（抗光照不均）+ 彩墨判定 + 去小噪
       // forceOtsu：合成图（字体渲染/纯色图）双峰干净，Otsu 优于自适应

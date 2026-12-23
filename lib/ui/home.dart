@@ -62,6 +62,7 @@ import '../trace/transcribe_gate.dart';
 import '../trace/local_skeleton.dart';
 import '../trace/ocr_boxes.dart';
 import '../trace/trace_mode.dart';
+import '../trace/sketch_edges.dart';
 import '../trace/remote_skeleton.dart';
 import '../ai/stroke_library.dart' show AiStrokeSpec;
 import '../draw/doodle_library.dart' show DoodleLibrary;
@@ -1421,6 +1422,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final urlMode = Uri.base.queryParameters['tracemode'];
     if (urlMode == 'transcribe') _urlTraceMode = TraceMode.transcribe;
     if (urlMode == 'lineart') _urlTraceMode = TraceMode.lineArt;
+    if (urlMode == 'sketch') _urlTraceMode = TraceMode.sketch;
     _tracing = true;
     debugPrint('[trace] 开始 $url');
     _setTrace('描摹中…');
@@ -1724,11 +1726,17 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         modeLabel: '誊写模式 · $lineCount 行');
   }
 
-  /// 分流：线稿走骨架化（中心线笔画），彩色图走 VTracer 色块描边。
-  /// 线稿分支尝试获取 OCR 文本框（服务不可达时静默降级），用于格线过滤。
+  /// 分流：线稿档位下，照片 / 画作走边缘检测；其余情况线稿走骨架化（中心线
+  /// 笔画），彩色图走 VTracer 色块描边。
   Future<SvgTraceResult> _traceDispatch(Uint8List rgba, int w, int h,
       {Uint8List? originalBytes, TraceMode? modeOverride}) async {
+    final mode = modeOverride ?? _urlTraceMode ?? loadTraceMode();
     final isLineArt = skel.SkeletonTrace.looksLikeLineArt(rgba, w, h);
+    // 线稿：原图本来就是线条（手写、线稿照片）照旧骨架化，笔画更干净；
+    // 照片 / 画作走边缘检测。
+    if (mode == TraceMode.sketch && !isLineArt) {
+      return _traceSketch(rgba, w, h);
+    }
     debugPrint('[trace] 分流: ${isLineArt ? "线稿骨架化" : "色块描边"}');
     if (isLineArt) {
       final box = _traceContentBox();
@@ -1744,9 +1752,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       }
       // 档位分流：临摹=纯骨架化；誊写=OCR 识别行重写+框外临摹。
       // 每次导入都从设置读最新模式（设置页切换后无需重启）。
-      final wantTranscribe =
-          (modeOverride ?? _urlTraceMode ?? loadTraceMode()) ==
-              TraceMode.transcribe;
+      final wantTranscribe = mode == TraceMode.transcribe;
       var ocr = <OcrLine>[];
       var ocrFailed = false;
       if (wantTranscribe) {
@@ -1887,6 +1893,34 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         .timeout(const Duration(seconds: 30), onTimeout: () => throw '描摹超时');
     debugPrint('[trace] svg ${svg.length}B');
     return SvgToStrokes.convert(svg, anchor: _traceAnchor(), modeLabel: '图片');
+  }
+
+  /// 线稿：照片 / 画作 → 边缘检测（Canny）→ 骨架化 → 线条笔画。
+  /// 不认字、不描色块；纯 Dart，原生端与 web 都能用。
+  SvgTraceResult _traceSketch(Uint8List rgba, int w, int h) {
+    _setTrace('生成线稿…', holdSeconds: 20);
+    final box = _traceContentBox();
+    final (fRgba, fw, fh) = _downsample(rgba, w, h, 768);
+    final mask = sketchEdgeMask(fRgba, fw, fh);
+    final raw = skel.SkeletonTrace.trace(fRgba, fw, fh,
+        anchor: _traceAnchor(),
+        maxW: box.width,
+        maxH: box.height,
+        inkMask: mask,
+        // 线稿里的长直线是画面本身（地平线、边框、楼角），不是格线：不去。
+        removeRules: false,
+        // 按整幅图等比映射：保留照片里的构图，小物体不会被拉伸到铺满画布。
+        fitToFrame: true);
+    // 线稿统一用白粉笔：边缘像素是两种颜色的混合，取平均色没有意义。
+    final chalk = skel.SkeletonTrace.palette.first;
+    final strokes = [
+      for (final s in raw)
+        AiStrokeSpec(
+            color: chalk, size: s.size, points: s.points, pressures: s.pressures),
+    ];
+    debugPrint('[trace] 线稿: ${fw}x$fh → ${strokes.length} 笔');
+    return SvgTraceResult(strokes, ui.Rect.zero, strokes.length,
+        modeLabel: '线稿');
   }
 
   /// 紧凑工具坞占用高度（56pt）+ 上下留白 + 安全区。

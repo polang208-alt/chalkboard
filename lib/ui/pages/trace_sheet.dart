@@ -140,7 +140,13 @@ class _TraceSheetState extends State<TraceSheet> {
               _modeSwitch(),
               const SizedBox(height: 8),
               Text(
-                '誊写只识别${labelOfOcrLanguage(_ocrLanguage)}；其他语言请用临摹。',
+                switch (_mode) {
+                  TraceMode.transcribe =>
+                    '誊写只识别${labelOfOcrLanguage(_ocrLanguage)}；其他语言请用临摹。',
+                  TraceMode.sketch =>
+                    '线稿：把照片或画作转成线条（边缘检测），再画到黑板上。',
+                  TraceMode.lineArt => '临摹：照着原图的线条描，保留原来的笔迹形态。',
+                },
                 style: TextStyle(
                     color: _p.tertiaryLabel, fontSize: 11.5, height: 1.5),
               ),
@@ -226,7 +232,10 @@ class _TraceSheetState extends State<TraceSheet> {
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: Text('正在识别轮廓与文字…',
+            child: Text(
+                _mode == TraceMode.sketch
+                    ? '正在生成线稿…'
+                    : '正在识别轮廓与文字…',
                 style: TextStyle(color: _p.secondaryLabel, fontSize: 12)),
           ),
         ],
@@ -283,6 +292,7 @@ class _TraceSheetState extends State<TraceSheet> {
         children: [
           Expanded(child: _modeButton('临摹', TraceMode.lineArt)),
           Expanded(child: _modeButton('誊写', TraceMode.transcribe)),
+          Expanded(child: _modeButton('线稿', TraceMode.sketch)),
         ],
       ),
     );
@@ -293,7 +303,11 @@ class _TraceSheetState extends State<TraceSheet> {
     return Semantics(
       button: true,
       selected: active,
-      label: '$label，${m == TraceMode.lineArt ? '保留轮廓与构图' : '${labelOfOcrLanguage(_ocrLanguage)}识别重写'}',
+      label: '$label，${switch (m) {
+        TraceMode.lineArt => '保留轮廓与构图',
+        TraceMode.transcribe => '${labelOfOcrLanguage(_ocrLanguage)}识别重写',
+        TraceMode.sketch => '照片转线条',
+      }}',
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: active ? null : () => _selectMode(m),

@@ -318,23 +318,32 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
             _tile(title: '强调色', trailing: _accentPicker()),
           ]),
-          _section('图片描摹模式', [
-            _tile(
-              title: '描摹方式',
-              trailing: ChromeSegmented<TraceMode>(
-                value: _traceMode,
-                items: const {
-                  TraceMode.lineArt: '临摹',
-                  TraceMode.transcribe: '誊写',
-                },
-                onChanged: (m) {
-                  HapticFeedback.selectionClick();
-                  setState(() => _traceMode = m);
-                  saveTraceMode(m);
-                },
+          _section(
+            '图片描摹模式',
+            [
+              _tile(
+                title: '描摹方式',
+                trailing: ChromeSegmented<TraceMode>(
+                  value: _traceMode,
+                  items: const {
+                    TraceMode.lineArt: '临摹',
+                    TraceMode.transcribe: '誊写',
+                    TraceMode.sketch: '线稿',
+                  },
+                  onChanged: (m) {
+                    HapticFeedback.selectionClick();
+                    setState(() => _traceMode = m);
+                    saveTraceMode(m);
+                  },
+                ),
               ),
+            ],
+            footer: Text(
+              '临摹：照着原图的线条描。誊写：认出文字后用工整字体重写。'
+              '线稿：把照片或画作转成线条，再画到黑板上。',
+              style: _footerStyle,
             ),
-          ]),
+          ),
           _section('誊写 OCR 语言', [
             _tile(
               title: '识别语言',
