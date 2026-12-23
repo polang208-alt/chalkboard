@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 /// 照片 / 画作 → 线稿掩码（0 / 255）：纯 Dart 的 Canny 边缘检测。
 ///
@@ -448,6 +449,38 @@ Uint8List inkLineMask(Uint8List rgba, int w, int h) {
   return out;
 }
 
+/// 把 [rects] 覆盖的掩码像素清零（图文页里的文字区不描线），返回新数组，不改入参。
+///
+/// 矩形是掩码自己的像素坐标；超出画布的部分裁掉，和画布不相交的矩形跳过。
+Uint8List maskOutRects(Uint8List mask, int w, int h, List<ui.Rect> rects) {
+  if (rects.isEmpty || w <= 0 || h <= 0) return mask;
+  final out = Uint8List.fromList(mask);
+  for (final r in rects) {
+    if (!r.isFinite || r.right <= 0 || r.bottom <= 0 || r.left >= w || r.top >= h) {
+      continue;
+    }
+    final x0 = r.left.floor().clamp(0, w - 1);
+    final x1 = r.right.ceil().clamp(0, w - 1);
+    final y0 = r.top.floor().clamp(0, h - 1);
+    final y1 = r.bottom.ceil().clamp(0, h - 1);
+    for (var y = y0; y <= y1; y++) {
+      final row = y * w;
+      for (var x = x0; x <= x1; x++) {
+        out[row + x] = 0;
+      }
+    }
+  }
+  return out;
+}
+
+/// 点 (x, y) 是否落在任一矩形内（网点剔除文字区用）。
+bool _inAnyRect(List<ui.Rect> rects, double x, double y) {
+  for (final r in rects) {
+    if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true;
+  }
+  return false;
+}
+
 /// 一个网点：中心与半径（图像像素坐标）。
 class ToneDot {
   const ToneDot(this.x, this.y, this.radius);
@@ -463,6 +496,8 @@ class ToneDot {
 /// （覆盖率 = t）。亮度高于 [base] 的区域干净无点。
 ///
 /// 网点太密会拖慢落笔：超过 [maxDots] 时先加大格距，仍超量再均匀抽稀。
+///
+/// [exclude] 里的矩形（像素坐标）不出网点：图文页的文字区不铺网点。
 List<ToneDot> screentoneDots(
   Uint8List rgba,
   int w,
@@ -473,6 +508,7 @@ List<ToneDot> screentoneDots(
   double range = 0.5,
   double minRadius = 0.8,
   int maxDots = 2000,
+  List<ui.Rect> exclude = const [],
 }) {
   if (w < 3 || h < 3 || maxDots <= 0) return const [];
   final blur = _gaussian(_luminance01(rgba, w * h), w, h, sigma);
@@ -480,6 +516,12 @@ List<ToneDot> screentoneDots(
   var dots = const <ToneDot>[];
   for (var attempt = 0; attempt < 6; attempt++) {
     dots = _dotsForPeriod(blur, w, h, p, base, range, minRadius);
+    if (exclude.isNotEmpty) {
+      dots = [
+        for (final d in dots)
+          if (!_inAnyRect(exclude, d.x, d.y)) d
+      ];
+    }
     if (dots.length <= maxDots) return dots;
     p *= 1.2;
   }

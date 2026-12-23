@@ -237,8 +237,8 @@ lib/trace/latin_extended.dart      重音/特殊拉丁字母（NFD 分解 + 手�
 lib/trace/japanese_*.dart          假名/常用汉字笔顺（Hershey + KanjiVG）
 lib/trace/hangul_*.dart            韩文音节笔顺（hangul-writer）
 lib/trace/ocr_language.dart        誊写 OCR 语言偏好
-lib/trace/sketch_edges.dart         线稿掩码（Canny 线条 / XDoG 手绘线条）、网点明暗、双边去噪、纸上墨线判定
-lib/trace/sketch_pipeline.dart      线稿管线：下采样 → 掩码（去噪 + 剪碎边）→ 骨架化 → 粉笔笔画（线条 / 素描）
+lib/trace/sketch_edges.dart         线稿掩码（Canny 线条 / XDoG 手绘线条）、网点明暗、双边去噪、纸上墨线判定、文字框剔除
+lib/trace/sketch_pipeline.dart      线稿管线：下采样 → 掩码（去噪 + 剪碎边 + 剔文字框）→ 骨架化 → 粉笔笔画（线条 / 素描）
 lib/trace/trace_route.dart          描摹分流：档位 + 是否线稿图 + 是否 web → 管线（线稿档一律走线稿管线）
 lib/trace/trace_guess.dart          自动档判定规则（纯函数）：照片画作→线稿；像线稿的图按 OCR 文字够不够 → 誊写 / 临摹
 lib/ui/pages/projects_page.dart    项目柜（双列缩略图 / 底部新建 / 回收站）
@@ -296,6 +296,24 @@ serve_web.py 把 `/testimg/` 前缀映射到 `test/web_images/`，不随构建�
 网点跟着暗部铺，笔画数明显更多（实测 451–512px 的照片约 1000–1700 笔，一个网点一笔）。
 参数（sigma / 阈值 / 网点间距与上限 / 去噪强度）暂不开放给用户。
 彩色照片与油画在原生端也能导入——此前这类图只能走 web 专属的 VTracer 色块描边。
+
+### 图文照片：剔除 OCR 文字框
+
+杂志页、海报、带图笔记这类照片里，文字在「线条」档会被描成碎线、在「素描」档糊成网点。
+线稿档现在会先跑本地 OCR（`LocalOcr`，仅原生端；web 不擅自发远程请求），把文字框
+换算到下采样坐标、向外放宽一点（短边 1%，至少 2px），再从掩码里清零（`maskOutRects`，
+被框切断留下的碎段按原门槛再剪一次）、网点只留框外格点（`screentoneDots(exclude:)`）。
+文字区留白（或改用誊写重写）。原图本来就是墨线（手写、线稿照片、板书）时文字就是画面
+本身，不剔除、也不为此跑 OCR（`_traceSketch`：`looksLikeLineArt || looksInkLines` 为真就跳过）。
+自动档判定时已经跑过的 OCR 结果会复用给线稿档，不重复识别。
+
+![图文页剔除文字框前后：第一行 原图（红框为 OCR 文字框）| 线条·剔除前 | 线条·剔除后；第二行 原图 | 素描·剔除前 | 素描·剔除后](docs/sketch_text_exclude.png)
+
+上图用 `ocr-trace-demo` 样张（AI 生成的杂志页 + ppocrv6 的 28 个文字框）经对比工具生成：
+`SKETCH_COMPARE=1 SKETCH_COMPARE_IN=page.jpg SKETCH_COMPARE_TEXT=ocr.json SKETCH_COMPARE_OUT=out.png flutter test test/sketch_compare_tool_test.dart`
+（`SKETCH_COMPARE_TEXT` 接受 ppocrv6 的 ocr.json 或 `[[x0,y0,x1,y1],…]`）。同一张图：
+线条 40 → 23 笔、素描 1477 → 1340 笔，标题与正文的碎线 / 网点消失，页边、照片框、照片区还在。
+代价：照片类图片进线稿档会先跑一遍本地 OCR（耗时随设备，样张 PC 上 ppocrv6 约 0.9s）。
 
 ## 描摹自动档（规则版）
 

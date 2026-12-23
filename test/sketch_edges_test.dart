@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' show Rect;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chalkboard_mvp/ai/stroke_library.dart' show AiStrokeSpec;
@@ -43,6 +44,20 @@ bool near(Uint8List mask, int w, int x, int y) {
     }
   }
   return false;
+}
+
+/// 网点笔画的圆心（7 点闭合圆且绕圆心等距）；不是网点返回 null。
+Offset? dotCenterOf(AiStrokeSpec s) {
+  if (s.points.length != 7 || s.points.first != s.points.last) return null;
+  final cx = (s.points[0].dx + s.points[3].dx) / 2;
+  final cy = (s.points[0].dy + s.points[3].dy) / 2;
+  final r = math.sqrt((s.points[0].dx - cx) * (s.points[0].dx - cx) +
+      (s.points[0].dy - cy) * (s.points[0].dy - cy));
+  for (final p in s.points) {
+    final d = math.sqrt((p.dx - cx) * (p.dx - cx) + (p.dy - cy) * (p.dy - cy));
+    if ((d - r).abs() > 1e-9) return null;
+  }
+  return Offset(cx, cy);
 }
 
 void main() {
@@ -409,6 +424,44 @@ void main() {
     });
   });
 
+  group('文字框剔除', () {
+    test('maskOutRects：框内清零、框外不动、不改原数组、越界 / 非有限矩形忽略', () {
+      final mask = Uint8List(10 * 8)..fillRange(0, 80, 255);
+      final out = maskOutRects(mask, 10, 8, const [Rect.fromLTRB(2, 3, 4, 5)]);
+      for (var y = 0; y < 8; y++) {
+        for (var x = 0; x < 10; x++) {
+          final inside = x >= 2 && x <= 4 && y >= 3 && y <= 5;
+          expect(out[y * 10 + x], inside ? 0 : 255, reason: '($x,$y)');
+        }
+      }
+      expect(mask[3 * 10 + 2], 255, reason: '原数组不变');
+
+      final outside = maskOutRects(mask, 10, 8, const [
+        Rect.fromLTRB(-50, -50, -10, -10),
+        Rect.fromLTRB(20, 20, 30, 30),
+        Rect.fromLTRB(double.nan, 0, 1, 1),
+      ]);
+      expect(outside.every((v) => v == 255), isTrue);
+      expect(identical(maskOutRects(mask, 10, 8, const []), mask), isTrue);
+    });
+
+    test('screentoneDots exclude：框内不出网点，框外照旧', () {
+      const w = 96, h = 96;
+      final dark = image(w, h, (_, __) => (10, 10, 10));
+      final all = screentoneDots(dark, w, h, period: 10);
+      expect(all, isNotEmpty);
+      final kept = screentoneDots(dark, w, h,
+          period: 10, exclude: const [Rect.fromLTRB(0, 0, 48, 96)]);
+      expect(kept.length, lessThan(all.length));
+      expect(kept, isNotEmpty);
+      expect(kept.every((d) => d.x > 48), isTrue, reason: '只剩右半边');
+      expect(
+          screentoneDots(dark, w, h,
+              period: 10, exclude: const [Rect.fromLTRB(0, 0, 96, 96)]),
+          isEmpty);
+    });
+  });
+
   group('looksInkLines / inkLineMask（纸上墨线）', () {
     // 白纸（±4 噪声）+ 3px 宽的黑线（房子轮廓 / 直线 / 圆）。
     (Uint8List, int, int) inkDrawing() {
@@ -589,6 +642,68 @@ void main() {
       // 都是白粉笔。
       expect(line.every((s) => s.color == SkeletonTrace.palette.first), isTrue);
       expect(tone.every((s) => s.color == SkeletonTrace.palette.first), isTrue);
+    });
+
+    test('文字框：图文页的文字不描线、不出网点，图片部分照旧', () {
+      const w = 240, h = 160;
+      // 纸面 + 一块深色「文字」（左上横条）+ 一块深色「图片」（右侧大圆）。
+      final rgba = image(w, h, (x, y) {
+        final text = x >= 16 && x < 120 && y >= 16 && y < 34;
+        final dx = x - 186, dy = y - 96;
+        final disc = dx * dx + dy * dy <= 44 * 44;
+        return text || disc ? (30, 30, 30) : (245, 243, 235);
+      });
+      const textBox = Rect.fromLTRB(16, 16, 119, 33);
+      bool inBox(double x, double y) =>
+          x >= 16 && x <= 119 && y >= 16 && y <= 33;
+      List<AiStrokeSpec> run(SketchStyle style, {List<Rect> boxes = const []}) =>
+          sketchStrokes(rgba, w, h,
+              style: style,
+              anchor: const Offset(120, 80),
+              maxW: 240,
+              maxH: 160,
+              textBoxes: boxes);
+
+      // 线条：剔除前文字块边界有笔画；剔除后框里一条都没有，圆还在。
+      final lineBefore = run(SketchStyle.line);
+      final lineAfter = run(SketchStyle.line, boxes: const [textBox]);
+      var beforeIn = 0, afterIn = 0, afterOut = 0;
+      for (final s in lineBefore) {
+        for (final p in s.points) {
+          if (inBox(p.dx, p.dy)) beforeIn++;
+        }
+      }
+      for (final s in lineAfter) {
+        for (final p in s.points) {
+          if (inBox(p.dx, p.dy)) {
+            afterIn++;
+          } else {
+            afterOut++;
+          }
+        }
+      }
+      expect(beforeIn, greaterThan(0), reason: '剔除前文字块被描成碎线');
+      expect(afterIn, 0, reason: '剔除后框内没有笔画');
+      expect(afterOut, greaterThan(10), reason: '圆（图片区）的线还在');
+
+      // 素描：文字块里有网点 / 笔画；剔除后框里既没有线也没有网点，圆里的网点还在。
+      final toneBefore = run(SketchStyle.tone);
+      final toneAfter = run(SketchStyle.tone, boxes: const [textBox]);
+      int dotsInside(List<AiStrokeSpec> ss) => ss
+          .map(dotCenterOf)
+          .where((c) => c != null && inBox(c.dx, c.dy))
+          .length;
+      expect(dotsInside(toneBefore), greaterThan(0));
+      expect(dotsInside(toneAfter), 0);
+      var pointsInAfter = 0, dotsAfter = 0;
+      for (final s in toneAfter) {
+        if (dotCenterOf(s) != null) dotsAfter++;
+        for (final p in s.points) {
+          if (inBox(p.dx, p.dy)) pointsInAfter++;
+        }
+      }
+      expect(pointsInAfter, 0, reason: '框内没有线条笔画，也没有网点');
+      expect(dotsAfter, greaterThan(0), reason: '圆里的网点还在');
     });
 
     test('纯色图 / 退化尺寸：不崩', () {

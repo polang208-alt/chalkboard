@@ -17,6 +17,10 @@ import 'skeleton.dart';
 /// 先下采样到 [maxSide] 以内（纯 Dart 逐像素循环，大图会卡），线条按整幅图等比放进
 /// [maxW]×[maxH]、中心在 [anchor]（保留照片里的构图），统一白粉笔。
 /// home 的描摹分流与效果对比工具共用这一份。
+///
+/// [textBoxes]：OCR 文字框（原图坐标，可空）。图文页（杂志页、海报、带图笔记）里
+/// 文字不描线、不铺网点：掩码里把框内像素清零（被框切断留下的碎段再剪一次），
+/// 网点只保留框外格点——文字交给誊写重写，或干脆留白，不再变成碎线和网点糊。
 List<AiStrokeSpec> sketchStrokes(
   Uint8List rgba,
   int w,
@@ -27,19 +31,35 @@ List<AiStrokeSpec> sketchStrokes(
   required double maxH,
   int maxSide = 768,
   int maxDots = 2000,
+  List<ui.Rect> textBoxes = const [],
 }) {
   final tone = style == SketchStyle.tone;
   final (small, sw, sh) = downsampleRgba(rgba, w, h, maxSide);
+  // 文字框换算到下采样坐标，向外放宽一点盖住字形边缘：短边 1%（512 → 5px），至少 2px。
+  final boxes = <ui.Rect>[];
+  if (textBoxes.isNotEmpty && sw > 0 && sh > 0) {
+    final sx = sw / w, sy = sh / h;
+    final pad = math.max(2.0, math.min(sw, sh) * 0.01);
+    for (final t in textBoxes) {
+      if (!t.isFinite || t.width <= 0 || t.height <= 0) continue;
+      boxes.add(ui.Rect.fromLTRB(t.left * sx, t.top * sy, t.right * sx, t.bottom * sy)
+          .inflate(pad));
+    }
+  }
   final inkLines = !tone && looksInkLines(small, sw, sh);
   // 照片直接求边缘会满屏毛发 / 布纹 / 树叶的碎线：先双边滤波（保边、压纹理），
   // 再剪掉面积不到整图 0.03% 的孤立碎边——成形的轮廓远大于这个数。
   final minArea = math.max(8, (sw * sh * 0.0003).round());
-  final mask = tone
+  var mask = tone
       ? xdogLineMask(small, sw, sh,
           sigma: 2.0, denoise: true, minArea: minArea)
       : inkLines
           ? inkLineMask(small, sw, sh)
           : sketchEdgeMask(small, sw, sh, denoise: true, minArea: minArea);
+  if (boxes.isNotEmpty) {
+    mask = dropSmallMaskComponents(
+        maskOutRects(mask, sw, sh, boxes), sw, sh, minArea);
+  }
   final raw = SkeletonTrace.trace(
     small,
     sw,
@@ -63,7 +83,8 @@ List<AiStrokeSpec> sketchStrokes(
   if (tone) {
     // 网点与线条同一套映射；每个网点画成一个小圆圈（7 个点，首尾闭合）。
     final scale = math.min(maxW / sw, maxH / sh).clamp(0.01, 8.0);
-    for (final d in screentoneDots(small, sw, sh, maxDots: maxDots)) {
+    for (final d in screentoneDots(small, sw, sh,
+        maxDots: maxDots, exclude: boxes)) {
       final r = math.max(d.radius * scale, 0.6);
       final cx = anchor.dx + (d.x - sw / 2) * scale;
       final cy = anchor.dy + (d.y - sh / 2) * scale;

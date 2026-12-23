@@ -1525,8 +1525,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
               try {
                 final r = await _traceForSheet(
                     img.$1, img.$2, img.$3, bytes, mode, style,
-                    ocrOverride:
-                        mode == TraceMode.transcribe ? guessedOcr : null);
+                    ocrOverride: guessedOcr);
                 final token = ++seq;
                 results[token] = r;
                 return {
@@ -1565,8 +1564,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           sketchStyle: loadSketchStyle(),
           process: (mode, style) =>
               _traceForSheet(img.$1, img.$2, img.$3, bytes, mode, style,
-                  ocrOverride:
-                      mode == TraceMode.transcribe ? guessedOcr : null),
+                  ocrOverride: guessedOcr),
           onPlace: (result) {
             placed = true;
             Navigator.of(ctx).pop();
@@ -1793,8 +1791,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final route =
         routeTrace(mode, looksLineArt: isLineArt, isWeb: kIsWeb);
     // 线稿：一律走线稿管线（线条 = Canny，素描 = XDoG + 网点）。
+    // 图文照片：_traceSketch 里用 OCR 文字框把文字区从掩码和网点里剔掉。
     if (route == TraceRoute.sketch) {
-      return _traceSketch(rgba, w, h, style);
+      return _traceSketch(rgba, w, h, style, ocrOverride: ocrOverride);
     }
     if (route == TraceRoute.unsupportedColor) {
       // 彩色图（VTracer WASM 色块描边）是 web 专属能力。原生端没有实现，
@@ -1960,17 +1959,44 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
   /// 线稿：照片 / 画作 → 线条笔画（管线见 [sketchStrokes]）。
   /// 不认字、不描色块；纯 Dart，原生端与 web 都能用。
-  SvgTraceResult _traceSketch(
-      Uint8List rgba, int w, int h, SketchStyle style) {
+  ///
+  /// 图文页（杂志页、海报、带图笔记）：先让本地 OCR 找文字行，描线时把它们从掩码
+  /// 和网点里剔掉——此前文字会被描成碎线、在素描档糊成网点。原图本来就是墨线
+  /// （手写、线稿照片、板书）时文字就是画面本身，不剔除、也不跑 OCR。
+  /// [ocrOverride] 是自动档判定时已经跑过的同一张图的 OCR 结果（复用，不重复识别）。
+  Future<SvgTraceResult> _traceSketch(
+      Uint8List rgba, int w, int h, SketchStyle style,
+      {List<OcrLine>? ocrOverride}) async {
     final tone = style == SketchStyle.tone;
     _setTrace(tone ? '生成素描…' : '生成线稿…', holdSeconds: 20);
+    // 文字剔除只针对照片 / 画作类图文页：原图本来就是墨线（手写、线稿照片、板书）
+    // 时"文字"就是画面本身，不剔除、也不为它跑 OCR。
+    final inkArt = skel.SkeletonTrace.looksLikeLineArt(rgba, w, h) ||
+        looksInkLines(rgba, w, h);
+    var ocr = inkArt ? null : ocrOverride;
+    if (!inkArt && ocr == null && !kIsWeb) {
+      // 深底照片先反相再识别（与 _traceDispatch / _guessTraceMode 同口径）。
+      final work = skel.SkeletonTrace.isDarkBoardPhoto(rgba, w, h)
+          ? skel.SkeletonTrace.invertRgba(rgba)
+          : rgba;
+      final lines = await LocalOcr.instance
+          .recognize(work, w, h, lang: loadOcrLanguage());
+      if (lines != null) {
+        ocr = _mergeOcrLines(
+            lines.where((l) => l.text.trim().isNotEmpty).toList());
+        debugPrint('[trace] 线稿：OCR ${ocr.length} 行 → 剔除文字区');
+      }
+    }
+    final boxes = [for (final l in ocr ?? const <OcrLine>[]) l.rect];
     final box = _traceContentBox();
     final strokes = sketchStrokes(rgba, w, h,
         style: style,
         anchor: _traceAnchor(),
         maxW: box.width,
-        maxH: box.height);
-    debugPrint('[trace] ${tone ? "素描" : "线稿"}: ${w}x$h → ${strokes.length} 笔');
+        maxH: box.height,
+        textBoxes: boxes);
+    debugPrint('[trace] ${tone ? "素描" : "线稿"}: ${w}x$h → ${strokes.length} 笔'
+        '（剔除文字框 ${boxes.length} 个）');
     return SvgTraceResult(strokes, ui.Rect.zero, strokes.length,
         modeLabel: tone ? '素描' : '线稿');
   }

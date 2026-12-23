@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -20,43 +21,79 @@ import 'sketch_scene.dart';
 /// ```
 /// SKETCH_COMPARE=1 flutter test test/sketch_compare_tool_test.dart
 /// SKETCH_COMPARE=1 SKETCH_COMPARE_IN=photo.jpg SKETCH_COMPARE_OUT=out.png flutter test test/sketch_compare_tool_test.dart
+/// SKETCH_COMPARE=1 SKETCH_COMPARE_IN=page.jpg SKETCH_COMPARE_TEXT=ocr.json SKETCH_COMPARE_OUT=out.png flutter test test/sketch_compare_tool_test.dart
 /// ```
 ///
 /// 不给 `SKETCH_COMPARE_IN` 就用合成的风景（`test/sketch_scene.dart`，没有版权顾虑）。
+/// 给了 `SKETCH_COMPARE_TEXT`（OCR 文字框）则输出「剔除文字框前后」的 2×3 对照：
+/// 第一行 原图（叠文字框）| 线条·剔除前 | 线条·剔除后，第二行 原图 | 素描·剔除前 | 素描·剔除后。
+/// 文字框文件支持 ppocrv6 CLI 的 ocr.json（width / height + results[].bbox 多边形），
+/// 或简单列表 `[[x0, y0, x1, y1], ...]`（按输入图片的原始像素坐标）。
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final env = Platform.environment;
   test('线稿 / 素描效果对比图', () async {
     final outPath = env['SKETCH_COMPARE_OUT'] ?? 'docs/sketch_styles.png';
     final inPath = env['SKETCH_COMPARE_IN'];
-    final (rgba, w, h) = (inPath != null && inPath.isNotEmpty)
-        ? await _decodePhoto(File(inPath).readAsBytesSync())
-        : sketchScene();
+    final textPath = env['SKETCH_COMPARE_TEXT'];
+    final Uint8List rgba;
+    final int w, h, origW, origH;
+    if (inPath != null && inPath.isNotEmpty) {
+      (rgba, w, h, origW, origH) = await _decodePhoto(File(inPath).readAsBytesSync());
+    } else {
+      (rgba, w, h) = sketchScene();
+      origW = w;
+      origH = h;
+    }
+    final boxes = (textPath != null && textPath.isNotEmpty)
+        ? _loadTextBoxes(File(textPath).readAsStringSync(), w, h, origW, origH)
+        : const <ui.Rect>[];
 
-    List<AiStrokeSpec> run(SketchStyle style) => sketchStrokes(rgba, w, h,
-        style: style,
-        anchor: ui.Offset(w / 2, h / 2),
-        maxW: w.toDouble(),
-        maxH: h.toDouble());
+    List<AiStrokeSpec> run(SketchStyle style, [List<ui.Rect> tb = const []]) =>
+        sketchStrokes(rgba, w, h,
+            style: style,
+            anchor: ui.Offset(w / 2, h / 2),
+            maxW: w.toDouble(),
+            maxH: h.toDouble(),
+            textBoxes: tb);
     final line = run(SketchStyle.line);
     final tone = run(SketchStyle.tone);
 
-    // 三联：左原图，中线条，右素描。面板间距 12。
     const gap = 12.0;
-    final totalW = (w * 3 + gap * 4).round();
-    final totalH = (h + gap * 2).round();
     final recorder = ui.PictureRecorder();
     final canvas = ui.Canvas(recorder);
     canvas.drawColor(ChalkPalette.board, ui.BlendMode.src);
-    canvas.drawImage(await _imageFromPixels(rgba, w, h), const ui.Offset(gap, gap),
-        ui.Paint());
-    _drawStrokes(canvas, line, ui.Offset(gap * 2 + w, gap));
-    _drawStrokes(canvas, tone, ui.Offset(gap * 3 + w * 2, gap));
+    final src = await _imageFromPixels(rgba, w, h);
+
+    if (boxes.isEmpty) {
+      // 三联：左原图，中线条，右素描。
+      canvas.drawImage(src, const ui.Offset(gap, gap), ui.Paint());
+      _drawStrokes(canvas, line, ui.Offset(gap * 2 + w, gap));
+      _drawStrokes(canvas, tone, ui.Offset(gap * 3 + w * 2, gap));
+    } else {
+      // 剔除前后 2×3：第一列原图（第一行叠文字框），第二列剔除前，第三列剔除后。
+      final lineT = run(SketchStyle.line, boxes);
+      final toneT = run(SketchStyle.tone, boxes);
+      canvas.drawImage(src, const ui.Offset(gap, gap), ui.Paint());
+      _drawBoxes(canvas, boxes, const ui.Offset(gap, gap));
+      _drawStrokes(canvas, line, ui.Offset(gap * 2 + w, gap));
+      _drawStrokes(canvas, lineT, ui.Offset(gap * 3 + w * 2, gap));
+      final y2 = gap * 2 + h;
+      canvas.drawImage(src, ui.Offset(gap, y2), ui.Paint());
+      _drawStrokes(canvas, tone, ui.Offset(gap * 2 + w, y2));
+      _drawStrokes(canvas, toneT, ui.Offset(gap * 3 + w * 2, y2));
+      debugPrint('[sketch-compare] 文字框 ${boxes.length} 个：'
+          '线条 ${line.length}→${lineT.length} 笔，素描 ${tone.length}→${toneT.length} 笔');
+    }
+
     final picture = recorder.endRecording();
-    final image = await picture.toImage(totalW, totalH);
+    final rows = boxes.isEmpty ? 1 : 2;
+    final image = await picture.toImage(
+        (w * 3 + gap * 4).round(), (h * rows + gap * (rows + 1)).round());
     final png = await image.toByteData(format: ui.ImageByteFormat.png);
     picture.dispose();
     image.dispose();
+    src.dispose();
 
     final file = File(outPath);
     file.parent.createSync(recursive: true);
@@ -67,6 +104,42 @@ void main() {
       skip: env.containsKey('SKETCH_COMPARE')
           ? false
           : '设置 SKETCH_COMPARE=1 才运行（会写文件）');
+}
+
+/// 读文字框：ppocrv6 CLI 的 ocr.json（width / height + results[].bbox 多边形），
+/// 或简单列表 `[[x0, y0, x1, y1], ...]`（输入图片原始像素坐标）→ 解码后图片的像素坐标。
+List<ui.Rect> _loadTextBoxes(String source, int w, int h, int origW, int origH) {
+  final data = jsonDecode(source);
+  final out = <ui.Rect>[];
+  if (data is Map) {
+    final jw = (data['width'] as num?)?.toDouble() ?? origW.toDouble();
+    final jh = (data['height'] as num?)?.toDouble() ?? origH.toDouble();
+    final sx = w / jw, sy = h / jh;
+    for (final r in (data['results'] as List? ?? const [])) {
+      final pts = ((r as Map)['bbox'] as List? ?? const []);
+      if (pts.isEmpty) continue;
+      var x0 = double.infinity, y0 = double.infinity;
+      var x1 = -double.infinity, y1 = -double.infinity;
+      for (final p in pts) {
+        final px = ((p as List)[0] as num).toDouble() * sx;
+        final py = (p[1] as num).toDouble() * sy;
+        x0 = math.min(x0, px);
+        x1 = math.max(x1, px);
+        y0 = math.min(y0, py);
+        y1 = math.max(y1, py);
+      }
+      out.add(ui.Rect.fromLTRB(x0, y0, x1, y1));
+    }
+  } else if (data is List) {
+    final sx = w / origW, sy = h / origH;
+    for (final b in data) {
+      final l = (b as List).map((e) => (e as num).toDouble()).toList();
+      if (l.length == 4) {
+        out.add(ui.Rect.fromLTRB(l[0] * sx, l[1] * sy, l[2] * sx, l[3] * sy));
+      }
+    }
+  }
+  return out;
 }
 
 /// 按世界坐标 1:1 画笔画（与画布渲染同一口径：圆头、圆角、线宽 = size）。
@@ -89,8 +162,20 @@ void _drawStrokes(ui.Canvas canvas, List<AiStrokeSpec> strokes, ui.Offset origin
   }
 }
 
-/// 解码任意图片（png / jpg），缩到长边不超过 640：返回 (rgba, w, h)。
-Future<(Uint8List, int, int)> _decodePhoto(Uint8List bytes) async {
+/// 在原图上叠出 OCR 文字框（红框，只用于看清剔除的是哪些区域）。
+void _drawBoxes(ui.Canvas canvas, List<ui.Rect> boxes, ui.Offset origin) {
+  final paint = ui.Paint()
+    ..color = const ui.Color(0xFFFF5252)
+    ..style = ui.PaintingStyle.stroke
+    ..strokeWidth = 2;
+  for (final b in boxes) {
+    canvas.drawRect(b.shift(origin), paint);
+  }
+}
+
+/// 解码任意图片（png / jpg），缩到长边不超过 640：
+/// 返回 (rgba, w, h, 原图宽, 原图高)。
+Future<(Uint8List, int, int, int, int)> _decodePhoto(Uint8List bytes) async {
   final src = await _decode(bytes);
   final scale = math.min(1.0, 640 / math.max(src.width, src.height));
   final w = math.max(1, (src.width * scale).round());
@@ -105,9 +190,10 @@ Future<(Uint8List, int, int)> _decodePhoto(Uint8List bytes) async {
   );
   final image = await recorder.endRecording().toImage(w, h);
   final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+  final ow = src.width, oh = src.height;
   src.dispose();
   image.dispose();
-  return (data!.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes), w, h);
+  return (data!.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes), w, h, ow, oh);
 }
 
 Future<ui.Image> _decode(Uint8List bytes) {
