@@ -189,7 +189,7 @@ void main() {
             builder: (sheetCtx) => TraceSheet(
               imageBytes: _png1x1,
               initialMode: TraceMode.lineArt,
-              process: (_) async => _result(),
+              process: (_, __) async => _result(),
               onPlace: (r) {
                 placed = r;
                 Navigator.of(sheetCtx).pop();

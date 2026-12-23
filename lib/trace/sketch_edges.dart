@@ -121,6 +121,154 @@ Uint8List sketchEdgeMask(
   return out;
 }
 
+/// 线稿风格。
+enum SketchStyle {
+  /// 线条：Canny 轮廓线，干净利落。
+  line,
+
+  /// 素描：XDoG 手绘线条 + 网点明暗。
+  tone,
+}
+
+/// XDoG（Winnemöller 等，2012）：差分高斯 + 软阈值，得到手绘感的线条掩码
+/// （0 / 255，255 = 线条）。
+///
+/// D = G(σ) − τ·G(kσ)；D ≥ ε 处是纸白，否则按 1 + tanh(φ·(D − ε)) 变暗，
+/// 墨量（1 − 值）≥ [inkThreshold] 的像素算线条。
+///
+/// 默认取 τ = 1、ε 为负：平坦区域 D 恒为 0（不涂），只有边缘暗侧的负瓣出线——
+/// 线条粗而连贯，像手描的墨线。经典取值（τ ≈ 0.98、ε 为正）会把中灰区域整片涂满
+/// （平坦处 D = (1−τ)·亮度，低于 ε 就变黑），那是「木刻 / 炭笔」的调子，
+/// 骨架化后是一团乱线，不适合落笔。合成场景的两档对比见 `docs/sketch_styles.png`。
+///
+/// [tau] 越接近 1，平坦区域越接近 0；[epsilon] 越大线越粗越黑；[phi] 越大边缘越硬。
+/// 算法是公开方法，这里按论文公式自行实现，没有搬用任何库的代码。
+Uint8List xdogLineMask(
+  Uint8List rgba,
+  int w,
+  int h, {
+  double sigma = 1.6,
+  double k = 1.6,
+  double tau = 1.0,
+  double epsilon = -0.006,
+  double phi = 60,
+  double inkThreshold = 0.5,
+}) {
+  final n = w * h;
+  final out = Uint8List(n);
+  if (w < 3 || h < 3) return out;
+  final gray = _luminance01(rgba, n);
+  final g1 = _gaussian(gray, w, h, sigma);
+  final g2 = _gaussian(gray, w, h, sigma * k);
+  for (var i = 0; i < n; i++) {
+    final d = g1[i] - tau * g2[i];
+    if (d >= epsilon) continue;
+    final v = 1.0 + _tanh(phi * (d - epsilon));
+    if (1.0 - v >= inkThreshold) out[i] = 255;
+  }
+  return out;
+}
+
+double _tanh(double x) {
+  if (x > 20) return 1;
+  if (x < -20) return -1;
+  final e2 = math.exp(2 * x);
+  return (e2 - 1) / (e2 + 1);
+}
+
+Float32List _luminance01(Uint8List rgba, int n) {
+  final gray = Float32List(n);
+  for (var i = 0; i < n; i++) {
+    final s = i * 4;
+    gray[i] = (rgba[s] * 0.299 + rgba[s + 1] * 0.587 + rgba[s + 2] * 0.114) / 255.0;
+  }
+  return gray;
+}
+
+/// 一个网点：中心与半径（图像像素坐标）。
+class ToneDot {
+  const ToneDot(this.x, this.y, this.radius);
+  final double x;
+  final double y;
+  final double radius;
+}
+
+/// 网点明暗（调幅网点）：越暗的区域网点越大越密。
+///
+/// 亮度先做高斯模糊（压掉纹理），在 45° 旋转的方格（最近邻间距 [period]）上取样：
+/// 亮度低于 [base] 开始出点，[range] 之内从无到满；半径 r = period·√(t/π)
+/// （覆盖率 = t）。亮度高于 [base] 的区域干净无点。
+///
+/// 网点太密会拖慢落笔：超过 [maxDots] 时先加大格距，仍超量再均匀抽稀。
+List<ToneDot> screentoneDots(
+  Uint8List rgba,
+  int w,
+  int h, {
+  double sigma = 2.5,
+  double period = 10,
+  double base = 0.6,
+  double range = 0.5,
+  double minRadius = 0.8,
+  int maxDots = 2000,
+}) {
+  if (w < 3 || h < 3 || maxDots <= 0) return const [];
+  final blur = _gaussian(_luminance01(rgba, w * h), w, h, sigma);
+  var p = period;
+  var dots = const <ToneDot>[];
+  for (var attempt = 0; attempt < 6; attempt++) {
+    dots = _dotsForPeriod(blur, w, h, p, base, range, minRadius);
+    if (dots.length <= maxDots) return dots;
+    p *= 1.2;
+  }
+  final kept = <ToneDot>[];
+  final stride = dots.length / maxDots;
+  for (var i = 0; i < maxDots; i++) {
+    kept.add(dots[(i * stride).floor()]);
+  }
+  return kept;
+}
+
+List<ToneDot> _dotsForPeriod(Float32List blur, int w, int h, double period,
+    double base, double range, double minRadius) {
+  final step = period / math.sqrt2;
+  final maxR = period * math.sqrt(1 / math.pi);
+  final nx = ((w - 1) / step).floor();
+  final ny = ((h - 1) / step).floor();
+  final row = nx + 1;
+  // 先在格点上算半径（0 = 不出点），再丢掉没有任何邻点的孤点：孤点只会出现在
+  // 明暗交界的那条阈值线上（亮区里恰好够暗的一个像素），是噪点不是明暗。
+  final radii = Float64List(row * (ny + 1));
+  for (var j = 0; j <= ny; j++) {
+    final y = j * step;
+    // 45° 旋转的方格：只取 i + j 为偶数的格点，最近邻间距正好是 period。
+    for (var i = (j.isEven ? 0 : 1); i <= nx; i += 2) {
+      final x = i * step;
+      final lum = blur[y.round() * w + x.round()];
+      final t = ((base - lum) / range).clamp(0.0, 1.0);
+      if (t <= 0) continue;
+      final r = maxR * math.sqrt(t);
+      if (r >= minRadius) radii[j * row + i] = r;
+    }
+  }
+  final dots = <ToneDot>[];
+  for (var j = 0; j <= ny; j++) {
+    for (var i = (j.isEven ? 0 : 1); i <= nx; i += 2) {
+      final r = radii[j * row + i];
+      if (r <= 0) continue;
+      var neighbors = 0;
+      // 最近邻在格点下标里是四条对角线（间距 = period）。
+      for (final (di, dj) in const [(1, 1), (1, -1), (-1, 1), (-1, -1)]) {
+        final ii = i + di, jj = j + dj;
+        if (ii < 0 || ii > nx || jj < 0 || jj > ny) continue;
+        if (radii[jj * row + ii] > 0) neighbors++;
+      }
+      if (neighbors == 0) continue;
+      dots.add(ToneDot(i * step, j * step, r));
+    }
+  }
+  return dots;
+}
+
 /// 可分离高斯模糊（边界取最近像素）。sigma ≤ 0 时原样返回。
 Float32List _gaussian(Float32List src, int w, int h, double sigma) {
   if (sigma <= 0) return src;

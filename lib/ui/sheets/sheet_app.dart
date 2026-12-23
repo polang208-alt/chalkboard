@@ -14,6 +14,7 @@ import '../../document/board_document.dart';
 import '../../engine/stroke.dart';
 import '../../storage/board_codec.dart';
 import '../../trace/ocr_language.dart';
+import '../../trace/sketch_edges.dart' show SketchStyle;
 import '../../trace/svg_to_strokes.dart';
 import '../../trace/trace_mode.dart';
 import '../appearance.dart';
@@ -312,12 +313,16 @@ Widget buildChromeSheetPanel(BuildContext context, Map<String, Object?> payload)
         initialMode: TraceMode.values.firstWhere(
             (m) => m.name == payload['mode'],
             orElse: () => TraceMode.lineArt),
-        // 面板引擎读不到主 app 的设置缓存：语言由 payload 带进来。
+        // 面板引擎读不到主 app 的设置缓存：语言与线稿风格由 payload 带进来。
         ocrLanguage: payload['ocrLanguage'] == OcrLanguage.korean.name
             ? OcrLanguage.korean
             : OcrLanguage.general,
-        process: (mode) async {
-          final raw = await chromeSheetRequest('trace.process', {'mode': mode.name});
+        sketchStyle: payload['sketchStyle'] == SketchStyle.tone.name
+            ? SketchStyle.tone
+            : SketchStyle.line,
+        process: (mode, style) async {
+          final raw = await chromeSheetRequest(
+              'trace.process', {'mode': mode.name, 'style': style.name});
           final reply = raw is Map ? raw : const {};
           if (reply['ok'] != true) throw reply['error'] ?? '描摹失败';
           token = reply['token'] as int;

@@ -5,6 +5,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../../ai/stroke_library.dart' show AiStrokeSpec;
 import '../../trace/ocr_language.dart';
+import '../../trace/sketch_edges.dart' show SketchStyle;
 import '../../trace/svg_to_strokes.dart';
 import '../../trace/trace_mode.dart';
 import '../app_palette.dart';
@@ -19,7 +20,11 @@ class TraceSheet extends StatefulWidget {
   /// 誊写 OCR 语言；null = 面板自己按设置读（回落路径）。
   /// 原生面板跑在独立引擎里，读不到主 app 的设置缓存，由主 app 传进来。
   final OcrLanguage? ocrLanguage;
-  final Future<SvgTraceResult> Function(TraceMode mode) process;
+
+  /// 线稿风格（线条 / 素描）；null = 面板自己按设置读（回落路径）。
+  final SketchStyle? sketchStyle;
+  final Future<SvgTraceResult> Function(TraceMode mode, SketchStyle style)
+      process;
   final ValueChanged<SvgTraceResult> onPlace;
   final VoidCallback onClose;
 
@@ -31,6 +36,7 @@ class TraceSheet extends StatefulWidget {
     required this.onPlace,
     required this.onClose,
     this.ocrLanguage,
+    this.sketchStyle,
   });
 
   @override
@@ -41,6 +47,9 @@ class _TraceSheetState extends State<TraceSheet> {
   AppPalette get _p => AppPaletteScope.of(context);
 
   late TraceMode _mode;
+
+  /// 线稿风格：只在「线稿」档位下参与生成。
+  late SketchStyle _style;
 
   /// 誊写 OCR 语言：打开面板时定下来，说明文案不声称没开的语言。
   late final OcrLanguage _ocrLanguage;
@@ -54,6 +63,7 @@ class _TraceSheetState extends State<TraceSheet> {
   void initState() {
     super.initState();
     _mode = widget.initialMode;
+    _style = widget.sketchStyle ?? loadSketchStyle();
     _ocrLanguage = widget.ocrLanguage ?? loadOcrLanguage();
     _doRun();
   }
@@ -69,10 +79,21 @@ class _TraceSheetState extends State<TraceSheet> {
     _doRun();
   }
 
+  void _selectStyle(SketchStyle s) {
+    if (s == _style) return;
+    setState(() {
+      _style = s;
+      _busy = true;
+      _result = null;
+      _error = null;
+    });
+    _doRun();
+  }
+
   Future<void> _doRun() async {
     final token = ++_token;
     try {
-      final result = await widget.process(_mode);
+      final result = await widget.process(_mode, _style);
       if (!mounted || token != _token) return;
       setState(() {
         _result = result;
@@ -139,12 +160,20 @@ class _TraceSheetState extends State<TraceSheet> {
               const SizedBox(height: 12),
               _modeSwitch(),
               const SizedBox(height: 8),
+              if (_mode == TraceMode.sketch) ...[
+                _styleSwitch(),
+                const SizedBox(height: 8),
+              ],
               Text(
                 switch (_mode) {
                   TraceMode.transcribe =>
                     '誊写只识别${labelOfOcrLanguage(_ocrLanguage)}；其他语言请用临摹。',
-                  TraceMode.sketch =>
-                    '线稿：把照片或画作转成线条（边缘检测），再画到黑板上。',
+                  TraceMode.sketch => switch (_style) {
+                      SketchStyle.tone =>
+                        '素描：手绘感的粗线条加网点明暗，越暗的地方网点越密。',
+                      SketchStyle.line =>
+                        '线条：提取照片或画作的轮廓线，再画到黑板上。',
+                    },
                   TraceMode.lineArt => '临摹：照着原图的线条描，保留原来的笔迹形态。',
                 },
                 style: TextStyle(
@@ -233,9 +262,11 @@ class _TraceSheetState extends State<TraceSheet> {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-                _mode == TraceMode.sketch
-                    ? '正在生成线稿…'
-                    : '正在识别轮廓与文字…',
+                _mode != TraceMode.sketch
+                    ? '正在识别轮廓与文字…'
+                    : (_style == SketchStyle.tone
+                        ? '正在生成素描…'
+                        : '正在生成线稿…'),
                 style: TextStyle(color: _p.secondaryLabel, fontSize: 12)),
           ),
         ],
@@ -294,6 +325,50 @@ class _TraceSheetState extends State<TraceSheet> {
           Expanded(child: _modeButton('誊写', TraceMode.transcribe)),
           Expanded(child: _modeButton('线稿', TraceMode.sketch)),
         ],
+      ),
+    );
+  }
+
+  /// 线稿风格（只在「线稿」档位下出现）：线条 / 素描。
+  Widget _styleSwitch() {
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: _p.track,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          Expanded(child: _styleButton('线条', SketchStyle.line)),
+          Expanded(child: _styleButton('素描', SketchStyle.tone)),
+        ],
+      ),
+    );
+  }
+
+  Widget _styleButton(String label, SketchStyle s) {
+    final active = _style == s;
+    return Semantics(
+      button: true,
+      selected: active,
+      label: '$label，${s == SketchStyle.tone ? '手绘线条加网点明暗' : '只画轮廓线'}',
+      child: GestureDetector(
+        key: Key('trace-style-${s.name}'),
+        behavior: HitTestBehavior.opaque,
+        onTap: active ? null : () => _selectStyle(s),
+        child: Container(
+          height: 34,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: active ? _p.accent : const Color(0x00000000),
+            borderRadius: BorderRadius.circular(7),
+          ),
+          child: Text(label,
+              style: TextStyle(
+                  color: active ? _p.onAccent : _p.secondaryLabel,
+                  fontSize: 13.5,
+                  fontWeight: active ? FontWeight.w600 : FontWeight.w400)),
+        ),
       ),
     );
   }

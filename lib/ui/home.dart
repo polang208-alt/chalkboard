@@ -63,6 +63,7 @@ import '../trace/local_skeleton.dart';
 import '../trace/ocr_boxes.dart';
 import '../trace/trace_mode.dart';
 import '../trace/sketch_edges.dart';
+import '../trace/sketch_pipeline.dart';
 import '../trace/downsample.dart';
 import '../trace/remote_skeleton.dart';
 import '../ai/stroke_library.dart' show AiStrokeSpec;
@@ -1491,6 +1492,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           'image': bytes,
           'mode': loadTraceMode().name,
           'ocrLanguage': loadOcrLanguage().name,
+          'sketchStyle': loadSketchStyle().name,
         }),
         onRequest: (name, args) async {
           final a = args is Map ? args : const <String, Object?>{};
@@ -1499,9 +1501,12 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
               final mode = TraceMode.values.firstWhere(
                   (m) => m.name == a['mode'],
                   orElse: loadTraceMode);
+              final style = SketchStyle.values.firstWhere(
+                  (s) => s.name == a['style'],
+                  orElse: loadSketchStyle);
               try {
                 final r = await _traceForSheet(
-                    img.$1, img.$2, img.$3, bytes, mode);
+                    img.$1, img.$2, img.$3, bytes, mode, style);
                 final token = ++seq;
                 results[token] = r;
                 return {
@@ -1535,8 +1540,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           imageBytes: bytes,
           initialMode: loadTraceMode(),
           ocrLanguage: loadOcrLanguage(),
-          process: (mode) =>
-              _traceForSheet(img.$1, img.$2, img.$3, bytes, mode),
+          sketchStyle: loadSketchStyle(),
+          process: (mode, style) =>
+              _traceForSheet(img.$1, img.$2, img.$3, bytes, mode, style),
           onPlace: (result) {
             placed = true;
             Navigator.of(ctx).pop();
@@ -1694,12 +1700,14 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   /// 描摹面板的生成入口：失败时把档位、尺寸与异常栈打进日志
   /// （面板上只显示一句话，定位问题靠日志）。
   Future<SvgTraceResult> _traceForSheet(Uint8List rgba, int w, int h,
-      Uint8List originalBytes, TraceMode mode) async {
+      Uint8List originalBytes, TraceMode mode, SketchStyle style) async {
     try {
       return await _traceDispatch(rgba, w, h,
-          originalBytes: originalBytes, modeOverride: mode);
+          originalBytes: originalBytes,
+          modeOverride: mode,
+          styleOverride: style);
     } catch (e, st) {
-      debugPrint('[trace] 生成失败（$mode, ${w}x$h）：$e\n$st');
+      debugPrint('[trace] 生成失败（$mode/$style, ${w}x$h）：$e\n$st');
       rethrow;
     }
   }
@@ -1707,13 +1715,16 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   /// 分流：线稿档位下，照片 / 画作走边缘检测；其余情况线稿走骨架化（中心线
   /// 笔画），彩色图走 VTracer 色块描边。
   Future<SvgTraceResult> _traceDispatch(Uint8List rgba, int w, int h,
-      {Uint8List? originalBytes, TraceMode? modeOverride}) async {
+      {Uint8List? originalBytes,
+      TraceMode? modeOverride,
+      SketchStyle? styleOverride}) async {
     final mode = modeOverride ?? _urlTraceMode ?? loadTraceMode();
+    final style = styleOverride ?? loadSketchStyle();
     final isLineArt = skel.SkeletonTrace.looksLikeLineArt(rgba, w, h);
     // 线稿：原图本来就是线条（手写、线稿照片）照旧骨架化，笔画更干净；
     // 照片 / 画作走边缘检测。
     if (mode == TraceMode.sketch && !isLineArt) {
-      return _traceSketch(rgba, w, h);
+      return _traceSketch(rgba, w, h, style);
     }
     debugPrint('[trace] 分流: ${isLineArt ? "线稿骨架化" : "色块描边"}');
     if (isLineArt) {
@@ -1873,32 +1884,21 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     return SvgToStrokes.convert(svg, anchor: _traceAnchor(), modeLabel: '图片');
   }
 
-  /// 线稿：照片 / 画作 → 边缘检测（Canny）→ 骨架化 → 线条笔画。
+  /// 线稿：照片 / 画作 → 线条笔画（管线见 [sketchStrokes]）。
   /// 不认字、不描色块；纯 Dart，原生端与 web 都能用。
-  SvgTraceResult _traceSketch(Uint8List rgba, int w, int h) {
-    _setTrace('生成线稿…', holdSeconds: 20);
+  SvgTraceResult _traceSketch(
+      Uint8List rgba, int w, int h, SketchStyle style) {
+    final tone = style == SketchStyle.tone;
+    _setTrace(tone ? '生成素描…' : '生成线稿…', holdSeconds: 20);
     final box = _traceContentBox();
-    final (fRgba, fw, fh) = downsampleRgba(rgba, w, h, 768);
-    final mask = sketchEdgeMask(fRgba, fw, fh);
-    final raw = skel.SkeletonTrace.trace(fRgba, fw, fh,
+    final strokes = sketchStrokes(rgba, w, h,
+        style: style,
         anchor: _traceAnchor(),
         maxW: box.width,
-        maxH: box.height,
-        inkMask: mask,
-        // 线稿里的长直线是画面本身（地平线、边框、楼角），不是格线：不去。
-        removeRules: false,
-        // 按整幅图等比映射：保留照片里的构图，小物体不会被拉伸到铺满画布。
-        fitToFrame: true);
-    // 线稿统一用白粉笔：边缘像素是两种颜色的混合，取平均色没有意义。
-    final chalk = skel.SkeletonTrace.palette.first;
-    final strokes = [
-      for (final s in raw)
-        AiStrokeSpec(
-            color: chalk, size: s.size, points: s.points, pressures: s.pressures),
-    ];
-    debugPrint('[trace] 线稿: ${fw}x$fh → ${strokes.length} 笔');
+        maxH: box.height);
+    debugPrint('[trace] ${tone ? "素描" : "线稿"}: ${w}x$h → ${strokes.length} 笔');
     return SvgTraceResult(strokes, ui.Rect.zero, strokes.length,
-        modeLabel: '线稿');
+        modeLabel: tone ? '素描' : '线稿');
   }
 
   /// 紧凑工具坞占用高度（56pt）+ 上下留白 + 安全区。

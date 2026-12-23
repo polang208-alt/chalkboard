@@ -36,7 +36,8 @@ AI 黑板应用：灵感碰撞 / 草稿 / 演算。
   改颜色/改档位名字必跟着变；也可填「备注名」覆盖）+ 刷子 + 📷 图片导入（选图→自动描摹
   为粉笔笔迹：**临摹**（骨架化）、**誊写**（OCR→笔画重写；汉字用 Make Me a Hanzi 笔顺，
   英文/数字/ASCII 标点用内嵌 Hershey 单线字形，不依赖系统字体）或**线稿**
-  （照片 / 画作 → Canny 边缘检测 → 线条；纯 Dart，原生端与 web 都能用）；
+  （照片 / 画作 → 线条（Canny 边缘检测）或素描（XDoG 手绘线条 + 网点明暗）；
+  纯 Dart，原生端与 web 都能用）；
   iOS/Android 临摹默认应用内 ONNX 推理（离线，INT8 模型随包，
   flutter_onnxruntime 插件；端点可在设置自定义）；
   顶部菜单 = 项目 · 模式切换 · 撤销 ·
@@ -235,7 +236,8 @@ lib/trace/latin_extended.dart      重音/特殊拉丁字母（NFD 分解 + 手�
 lib/trace/japanese_*.dart          假名/常用汉字笔顺（Hershey + KanjiVG）
 lib/trace/hangul_*.dart            韩文音节笔顺（hangul-writer）
 lib/trace/ocr_language.dart        誊写 OCR 语言偏好
-lib/trace/sketch_edges.dart         照片 / 画作 → 线稿掩码（Canny：灰度→高斯→Sobel→非极大值抑制→滞后阈值）
+lib/trace/sketch_edges.dart         照片 / 画作 → 线稿掩码（Canny 线条 / XDoG 手绘线条）与网点明暗
+lib/trace/sketch_pipeline.dart      线稿管线：下采样 → 掩码 → 骨架化 → 粉笔笔画（线条 / 素描两档）
 lib/ui/pages/projects_page.dart    项目柜（双列缩略图 / 底部新建 / 回收站）
 lib/ui/pages/settings_page.dart    设置（描摹 / 笔宽 / AI）
 lib/ui/…                           壳：home / board_page / painter / bench
@@ -262,14 +264,27 @@ serve_web.py 把 `/testimg/` 前缀映射到 `test/web_images/`，不随构建�
 引擎：visioncortex/vtracer 1.0（MIT），自建包装 crate `vtracer-web`
 （RGBA + JSON 参数 → SVG），wasm-pack web target 编译。
 
-## 线稿：照片 / 画作 → 线条（纯 Dart）
+## 线稿：照片 / 画作 → 线条 / 素描（纯 Dart）
 
-描摹面板第三档「线稿」：原图先下采样到 768 以内，`sketchEdgeMask` 做 Canny 边缘检测
-（灰度 → 可分离高斯模糊 → Sobel 梯度 → 非极大值抑制 → Otsu + 下限的滞后阈值），
-掩码交给同一套 `SkeletonTrace.trace`（`inkMask`）骨架化、追踪成中心线笔画；统一白粉笔，
-按整幅图等比映射（保留构图），不删长直线（地平线、边框是画面本身）。
+描摹面板第三档「线稿」，下设两档风格（面板里切换，设置里改默认，记在 `trace.sketch_style`）。
+两档共用同一条管线 `sketchStrokes`（`lib/trace/sketch_pipeline.dart`）：原图先下采样到 768 以内
+→ 掩码 → `SkeletonTrace.trace`（`inkMask`）骨架化、追踪成中心线笔画；统一白粉笔，按整幅图
+等比映射（保留构图），不删长直线（地平线、边框是画面本身）。
+
+- **线条**：`sketchEdgeMask` 做 Canny 边缘检测（灰度 → 可分离高斯模糊 → Sobel 梯度 →
+  非极大值抑制 → Otsu + 下限的滞后阈值）。轮廓干净利落。
+- **素描**：`xdogLineMask`（XDoG，Winnemöller 等 2012：D = G(σ) − τ·G(kσ) + 软阈值；默认
+  τ = 1、ε 为负，只在边缘暗侧出线，粗而连贯的手绘线条）叠加 `screentoneDots` 网点明暗
+  （45° 旋转方格、间距 10，半径 r = period·√(t/π)，越暗网点越大；没有任何邻点的孤点不出）。
+
+![线稿两档对比：左原图，中线条，右素描](docs/sketch_styles.png)
+
+上图由 `test/sketch_compare_tool_test.dart` 生成（合成场景，无外部图片）：
+`SKETCH_COMPARE=1 flutter test test/sketch_compare_tool_test.dart`，可用 `SKETCH_COMPARE_IN` /
+`SKETCH_COMPARE_OUT` 换图。真实照片上的表现：线条档轮廓清楚；素描档偏「网点版画」，网点跟着
+暗部铺，笔画数明显更多（实测 451–512px 的照片约 1200–1900 笔，一个网点一笔）。参数
+（sigma / 阈值 / 网点间距与上限）暂不开放给用户。
 彩色照片与油画在原生端也能导入——此前这类图只能走 web 专属的 VTracer 色块描边。
-是「线条画」，不含明暗排线；参数（sigma / 阈值下限）暂不开放给用户。
 
 ## 已知边界（诚实清单）
 

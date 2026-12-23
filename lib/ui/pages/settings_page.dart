@@ -9,6 +9,7 @@ import '../../ai/jev_router.dart';
 import '../../app_version.dart';
 import '../../engine/stroke.dart' show BrushKind;
 import '../../trace/trace_mode.dart';
+import '../../trace/sketch_edges.dart' show SketchStyle;
 import '../../trace/ocr_language.dart';
 import 'stroke_preview.dart';
 import '../../ai/http_ai_transport.dart';
@@ -52,6 +53,7 @@ class _SettingsPageState extends State<SettingsPage> {
   AccentChoice _accent = accentChoice.value;
   AiConfig? _saved;
   TraceMode _traceMode = TraceMode.lineArt;
+  SketchStyle _sketchStyle = SketchStyle.line;
   OcrLanguage _ocrLanguage = OcrLanguage.general;
   double _strokeScale = 1.0;
   BrushKind _machineBrush = BrushKind.chalk;
@@ -68,6 +70,7 @@ class _SettingsPageState extends State<SettingsPage> {
     super.initState();
     _saved = AiConfig.load();
     _traceMode = loadTraceMode();
+    _sketchStyle = loadSketchStyle();
     _ocrLanguage = loadOcrLanguage();
     _strokeScale = loadStrokeScale();
     _machineBrush = loadMachineBrush();
@@ -337,10 +340,26 @@ class _SettingsPageState extends State<SettingsPage> {
                   },
                 ),
               ),
+              _tile(
+                title: '线稿风格',
+                trailing: ChromeSegmented<SketchStyle>(
+                  value: _sketchStyle,
+                  items: const {
+                    SketchStyle.line: '线条',
+                    SketchStyle.tone: '素描',
+                  },
+                  onChanged: (s) {
+                    HapticFeedback.selectionClick();
+                    setState(() => _sketchStyle = s);
+                    saveSketchStyle(s);
+                  },
+                ),
+              ),
             ],
             footer: Text(
               '临摹：照着原图的线条描。誊写：认出文字后用工整字体重写。'
-              '线稿：把照片或画作转成线条，再画到黑板上。',
+              '线稿：把照片或画作转成线条再画到黑板上；'
+              '「线条」只画轮廓，「素描」用更粗的手绘线条并加网点明暗。',
               style: _footerStyle,
             ),
           ),

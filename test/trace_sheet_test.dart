@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chalkboard_mvp/ai/stroke_library.dart';
+import 'package:chalkboard_mvp/trace/sketch_edges.dart' show SketchStyle;
 import 'package:chalkboard_mvp/trace/svg_to_strokes.dart';
 import 'package:chalkboard_mvp/trace/trace_mode.dart';
 import 'package:chalkboard_mvp/ui/pages/trace_sheet.dart';
@@ -46,7 +47,7 @@ void main() {
         TraceSheet(
           imageBytes: _png1x1,
           initialMode: TraceMode.lineArt,
-          process: (m) async {
+          process: (m, s) async {
             modes.add(m);
             return _result();
           },
@@ -71,7 +72,7 @@ void main() {
         TraceSheet(
           imageBytes: _png1x1,
           initialMode: TraceMode.transcribe,
-          process: (m) async {
+          process: (m, s) async {
             modes.add(m);
             return _result(label: m == TraceMode.transcribe ? '誊写' : '临摹');
           },
@@ -89,7 +90,7 @@ void main() {
         TraceSheet(
           imageBytes: _png1x1,
           initialMode: TraceMode.lineArt,
-          process: (m) async {
+          process: (m, s) async {
             modes.add(m);
             return _result(label: m == TraceMode.transcribe ? '誊写' : '临摹');
           },
@@ -111,7 +112,8 @@ void main() {
         TraceSheet(
           imageBytes: _png1x1,
           initialMode: TraceMode.lineArt,
-          process: (m) async {
+          sketchStyle: SketchStyle.line,
+          process: (m, s) async {
             modes.add(m);
             return _result(label: m == TraceMode.sketch ? '线稿' : '临摹');
           },
@@ -120,13 +122,47 @@ void main() {
         ));
 
     expect(find.textContaining('临摹：照着原图的线条描'), findsOneWidget);
+    // 风格切换只在「线稿」档位下出现。
+    expect(find.byKey(const Key('trace-style-line')), findsNothing);
 
     await tester.tap(find.text('线稿'));
     await tester.pumpAndSettle();
 
     expect(modes, [TraceMode.lineArt, TraceMode.sketch]);
     expect(find.text('线稿 · 2 笔'), findsOneWidget);
-    expect(find.textContaining('线稿：把照片或画作转成线条'), findsOneWidget);
+    expect(find.textContaining('线条：提取照片或画作的轮廓线'), findsOneWidget);
+    expect(find.byKey(const Key('trace-style-line')), findsOneWidget);
+    expect(find.byKey(const Key('trace-style-tone')), findsOneWidget);
+  });
+
+  testWidgets('线稿风格：切到素描按新风格重新生成，说明跟着换', (tester) async {
+    final calls = <(TraceMode, SketchStyle)>[];
+    await _pump(
+        tester,
+        TraceSheet(
+          imageBytes: _png1x1,
+          initialMode: TraceMode.sketch,
+          sketchStyle: SketchStyle.line,
+          process: (m, s) async {
+            calls.add((m, s));
+            return _result(label: s == SketchStyle.tone ? '素描' : '线稿');
+          },
+          onPlace: (_) {},
+          onClose: () {},
+        ));
+
+    expect(calls, [(TraceMode.sketch, SketchStyle.line)]);
+    expect(find.text('线稿 · 2 笔'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('trace-style-tone')));
+    await tester.pumpAndSettle();
+
+    expect(calls, [
+      (TraceMode.sketch, SketchStyle.line),
+      (TraceMode.sketch, SketchStyle.tone),
+    ]);
+    expect(find.text('素描 · 2 笔'), findsOneWidget);
+    expect(find.textContaining('素描：手绘感的粗线条加网点明暗'), findsOneWidget);
   });
 
   testWidgets('空结果：诚实提示，不提供放置', (tester) async {
@@ -135,7 +171,7 @@ void main() {
         TraceSheet(
           imageBytes: _png1x1,
           initialMode: TraceMode.lineArt,
-          process: (_) async => SvgTraceResult(const [], ui.Rect.zero, 0,
+          process: (_, __) async => SvgTraceResult(const [], ui.Rect.zero, 0,
               emptyHint: '这张彩色图暂时只能在 web 上描摹'),
           onPlace: (_) {},
           onClose: () {},
@@ -154,7 +190,7 @@ void main() {
         TraceSheet(
           imageBytes: _png1x1,
           initialMode: TraceMode.lineArt,
-          process: (_) async => _result(),
+          process: (_, __) async => _result(),
           onPlace: (_) => placed++,
           onClose: () => closed++,
         ));
