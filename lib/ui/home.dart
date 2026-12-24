@@ -1719,25 +1719,34 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         modeLabel: '誊写模式 · $lineCount 行');
   }
 
-  /// 自动档：按图片判定描摹方式（规则版，见 [guessTraceMode]）。
+  /// 自动档：按图片判定描摹方式（规则见 [autoSketchFirst] / [guessTraceMode]）。
   ///
   /// - 不像线稿（照片 / 画作 / 彩色）→ 线稿，不跑 OCR；
-  /// - 像线稿（纸上墨线、手写、深底板书照）→ 本地 OCR：可誊写的文字够 → 誊写，
+  /// - 只是被 `looksLikeLineArt` 宽松阈值扫到的灰度照片（报纸堆、木块字这类，
+  ///   既不是纸上墨线也不是深底板书）→ 也走线稿：线稿档会本地 OCR，认出文字
+  ///   就图文混排；此前这类图走临摹 / 誊写，自动档永远出不了图文混排；
+  /// - 真正的纸上墨线 / 深底板书照 → 本地 OCR：可誊写的文字够 → 誊写，
   ///   否则临摹；OCR 不可用 / 失败 → 临摹；
   /// - web 端没有本地 OCR（远程 OCR 不擅自发起）→ 临摹。
   ///
   /// 返回的 `ocr` 给紧接着的誊写生成复用，不重复 OCR。
   Future<({TraceMode mode, List<OcrLine>? ocr})> _guessTraceMode(
       Uint8List rgba, int w, int h) async {
-    bool lineArt;
+    bool lineArt, inkLines, darkBoard;
     try {
-      lineArt = skel.SkeletonTrace.looksLikeLineArt(rgba, w, h) ||
-          looksInkLines(rgba, w, h);
+      darkBoard = skel.SkeletonTrace.isDarkBoardPhoto(rgba, w, h);
+      lineArt = skel.SkeletonTrace.looksLikeLineArt(rgba, w, h);
+      inkLines = looksInkLines(rgba, w, h);
     } catch (e) {
       debugPrint('[trace] 自动判定失败: $e');
       return (mode: TraceMode.lineArt, ocr: null);
     }
-    if (!lineArt) return (mode: TraceMode.sketch, ocr: null);
+    if (autoSketchFirst(
+        looksLikeLineArt: lineArt,
+        looksInkLines: inkLines,
+        darkBoard: darkBoard)) {
+      return (mode: TraceMode.sketch, ocr: null);
+    }
     TraceMode fallback() => guessTraceMode(
         looksLineArt: true, ocrAvailable: false, transcribeAllowed: false);
     if (kIsWeb) return (mode: fallback(), ocr: null);
@@ -1749,7 +1758,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final lines = await LocalOcr.instance
         .recognize(workRgba, w, h, lang: loadOcrLanguage());
     if (lines == null) return (mode: fallback(), ocr: null);
-    final ocr = _mergeOcrLines(
+    final ocr = mergeOcrLines(
         lines.where((l) => l.text.trim().isNotEmpty).toList());
     debugPrint('[trace] 自动判定: OCR ${ocr.length} 行');
     final gate = TranscribeGate.count(ocr.map((l) => l.text));
@@ -1837,7 +1846,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
             ocrFailed = true;
             _setTrace('本地 OCR 不可用，已按临摹处理', holdSeconds: 6);
           } else {
-            ocr = _mergeOcrLines(
+            ocr = mergeOcrLines(
                 localLines.where((l) => l.text.trim().isNotEmpty).toList());
             debugPrint('[trace] OCR 本地: ${ocr.length} 行');
           }
@@ -1872,7 +1881,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           }
           if (res != null) {
             final sx = w / prepW, sy = h / prepH;
-            ocr = _mergeOcrLines(res
+            ocr = mergeOcrLines(res
                 .where((l) => l.text.trim().isNotEmpty)
                 .map((l) => OcrLine(
                     ui.Rect.fromLTRB(l.rect.left * sx, l.rect.top * sy,
@@ -1960,11 +1969,13 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   /// 线稿：照片 / 画作 → 线条笔画（管线见 [sketchStrokes]）。
   /// 纯 Dart，原生端与 web 都能用。
   ///
-  /// 图文页（杂志页、海报、带图笔记）：先让本地 OCR 找文字行。原图本来就是墨线
-  /// （手写、线稿照片、板书）时文字就是画面本身，不剔除、也不跑 OCR。否则：
-  /// - 文字够多、可誊写（[TranscribeGate]）→ **图文混排**：文字框原位重写成粉笔字
-  ///   （誊写字形），图片区走线条 / 素描（文字区不描线、不铺网点）；
-  /// - 文字不够 / 不可誊写 → 只把文字框从掩码和网点里剔掉、留白。
+  /// 图文页（杂志页、海报、带图笔记）：先让本地 OCR 找文字行。真正的纸上墨线 /
+  /// 深底板书照（`looksInkLines` / `isDarkBoardPhoto`）文字就是画面本身，不剔除、
+  /// 也不跑 OCR；注意不能用宽松的 `looksLikeLineArt`——报纸堆、灰度照片也会被它
+  /// 命中，那样这类图在自动档和线稿档都出不了图文混排。其余图片：
+  /// - OCR 认出文字行 → **图文混排**：文字框原位重写成粉笔字（誊写字形），图片区
+  ///   走线条 / 素描（文字区不描线、不铺网点）；
+  /// - 没认出文字 / 每行都写不出字 → 只把文字框从掩码和网点里剔掉、留白。
   /// [ocrOverride] 是自动档判定时已经跑过的同一张图的 OCR 结果（复用，不重复识别）。
   Future<SvgTraceResult> _traceSketch(
       Uint8List rgba, int w, int h, SketchStyle style,
@@ -1972,10 +1983,10 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final tone = style == SketchStyle.tone;
     final label = tone ? '素描' : '线稿';
     _setTrace(tone ? '生成素描…' : '生成线稿…', holdSeconds: 20);
-    // 文字剔除 / 重写只针对照片 / 画作类图文页：原图本来就是墨线（手写、线稿照片、
-    // 板书）时"文字"就是画面本身，不剔除、也不为它跑 OCR。
-    final inkArt = skel.SkeletonTrace.looksLikeLineArt(rgba, w, h) ||
-        looksInkLines(rgba, w, h);
+    // 文字剔除 / 重写只针对照片 / 画作类图文页：原图本来就是纸上墨线或深底板书
+    // 时"文字"就是画面本身，不剔除、也不为它跑 OCR。
+    final inkArt = looksInkLines(rgba, w, h) ||
+        skel.SkeletonTrace.isDarkBoardPhoto(rgba, w, h);
     var ocr = inkArt ? null : ocrOverride;
     if (!inkArt && ocr == null && !kIsWeb) {
       // 深底照片先反相再识别（与 _traceDispatch / _guessTraceMode 同口径）。
@@ -1985,39 +1996,48 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
       final lines = await LocalOcr.instance
           .recognize(work, w, h, lang: loadOcrLanguage());
       if (lines != null) {
-        ocr = _mergeOcrLines(
+        ocr = mergeOcrLines(
             lines.where((l) => l.text.trim().isNotEmpty).toList());
         debugPrint('[trace] 线稿：OCR ${ocr.length} 行');
       }
     }
     final lines = ocr ?? const <OcrLine>[];
     final boxes = [for (final l in lines) l.rect];
-    // 图文混排：认出的可誊写文字够多（与誊写档同一道门槛）→ 文字框走誊写（原位
-    // 重写），图片区走线条 / 素描；不够（零散标注、未支持文字）→ 只剔除留白。
-    final gate = TranscribeGate.count(lines.map((l) => l.text));
-    final mixed = gate.allows;
-    var hanziOk = false;
-    var japaneseOk = false;
-    if (mixed) {
-      hanziOk = await HanziStrokes.ensureLoaded();
-      final needJapanese =
-          lines.any((l) => l.text.runes.any(JapaneseStrokes.isKana));
-      japaneseOk = needJapanese && await JapaneseStrokes.ensureKanjiLoaded();
-    }
     final box = _traceContentBox();
-    final strokes = sketchStrokes(rgba, w, h,
+    final anchor = _traceAnchor();
+    // 图片区：文字框从掩码和网点里剔掉，其余走线条 / 素描。
+    final imgStrokes = sketchStrokes(rgba, w, h,
         style: style,
-        anchor: _traceAnchor(),
+        anchor: anchor,
         maxW: box.width,
         maxH: box.height,
-        textBoxes: boxes,
-        textLines:
-            mixed ? [for (final l in lines) (l.rect, l.text)] : const [],
-        hanziLoaded: hanziOk,
-        japaneseLoaded: japaneseOk);
+        textBoxes: boxes);
+    // 图文混排：认出的文字行原位重写（不再要求凑够 4 个可誊写字——原位重写不重排，
+    // 像 NEW 这样的短标题 / 单词也该写成粉笔字）。每行能不能写由 layoutInBoxes
+    // 逐行判定：整行画不出、过半字符未收录或与已写行重叠的留白。
+    TextLayoutResult? textLayout;
+    if (lines.isNotEmpty) {
+      final hanziOk = await HanziStrokes.ensureLoaded();
+      final needJapanese =
+          lines.any((l) => l.text.runes.any(JapaneseStrokes.isKana));
+      final japaneseOk =
+          needJapanese && await JapaneseStrokes.ensureKanjiLoaded();
+      textLayout = sketchTextStrokes(w, h,
+          [for (final l in lines) (l.rect, l.text)],
+          anchor: anchor,
+          maxW: box.width,
+          maxH: box.height,
+          hanziLoaded: hanziOk,
+          japaneseLoaded: japaneseOk);
+    }
+    final mixed = textLayout != null && textLayout.lineCount > 0;
+    final strokes = [
+      ...imgStrokes,
+      if (textLayout != null) ...textLayout.strokes,
+    ];
     debugPrint('[trace] ${mixed ? "图文混排·" : ""}$label: ${w}x$h → ${strokes.length} 笔'
         '（文字框 ${boxes.length} 个，'
-        '${mixed ? "原位重写 ${gate.textChars} 字" : "剔除留白"}）');
+        '${mixed ? "原位重写 ${textLayout.lineCount} 行 / ${textLayout.strokes.length} 笔" : "剔除留白"}）');
     return SvgTraceResult(strokes, ui.Rect.zero, strokes.length,
         modeLabel: mixed ? '图文混排 · ${tone ? "素描" : "线条"}' : label);
   }
@@ -2094,35 +2114,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final im = await rec.endRecording().toImage(nw, nh);
     final png = await im.toByteData(format: ui.ImageByteFormat.png);
     return (png!.buffer.asUint8List(), nw, nh);
-  }
-
-  /// OCR 结果中的中文字符数（双尺度择优的判据）。
-  /// 合并同一基线上被 OCR 拆开的相邻框（放大后常见「却写下」+「了你」）。
-  static List<OcrLine> _mergeOcrLines(List<OcrLine> src) {
-    if (src.length < 2) return src;
-    final ls = [...src]..sort((a, b) {
-        final c = a.rect.center.dy.compareTo(b.rect.center.dy);
-        return c != 0 ? c : a.rect.left.compareTo(b.rect.left);
-      });
-    final out = <OcrLine>[];
-    for (final l in ls) {
-      if (out.isEmpty) {
-        out.add(l);
-        continue;
-      }
-      final p = out.last;
-      final hh = math.max(p.rect.height, l.rect.height);
-      final sameRow = (l.rect.center.dy - p.rect.center.dy).abs() < 0.6 * hh;
-      final gap = l.rect.left - p.rect.right;
-      if (sameRow && gap < 1.2 * hh && gap > -0.5 * hh) {
-        final sep = RegExp(r'[A-Za-z0-9]$').hasMatch(p.text) ? ' ' : '';
-        out[out.length - 1] = OcrLine(p.rect.expandToInclude(l.rect),
-            p.text + sep + l.text, math.min(p.score, l.score));
-      } else {
-        out.add(l);
-      }
-    }
-    return out;
   }
 
   /// 描摹内容放置中心：顶栏与工具坞之间可见画布的中心。

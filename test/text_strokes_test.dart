@@ -175,5 +175,27 @@ void main() {
       expect(r.lineCount, 0);
       expect(r.fontSize, 0);
     });
+
+    test('短词 NEW（3 个字母）也原位写出——图文混排不再卡 4 字门槛', () {
+      const box = ui.Rect.fromLTWH(81, 287, 468, 123);
+      final r = boxes([(box, 'NEW')]);
+      expect(r.lineCount, 1);
+      expect(r.strokes, isNotEmpty);
+      for (final s in r.strokes) {
+        for (final p in s.points) {
+          expect(box.inflate(2).contains(p), isTrue);
+        }
+      }
+    });
+
+    test('重叠的两行只写第一行（不叠写两遍）', () {
+      // 旧 OCR 合并留下的重叠框：N EW 的大框 + 落在它里面的 E 框。
+      const big = ui.Rect.fromLTWH(81, 287, 468, 123);
+      const inner = ui.Rect.fromLTWH(209, 291, 170, 117);
+      final onlyBig = boxes([(big, 'N EW')]);
+      final r = boxes([(big, 'N EW'), (inner, 'E')]);
+      expect(r.lineCount, 1, reason: '重叠的第二行跳过');
+      expect(r.strokes.length, onlyBig.strokes.length);
+    });
   });
 }

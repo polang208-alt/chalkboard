@@ -66,16 +66,22 @@ void main() {
     }
 
     List<AiStrokeSpec> run(SketchStyle style,
-            {List<ui.Rect> tb = const [], bool mix = false}) =>
-        sketchStrokes(rgba, w, h,
-            style: style,
-            anchor: ui.Offset(w / 2, h / 2),
-            maxW: w.toDouble(),
-            maxH: h.toDouble(),
-            textBoxes: tb,
-            textLines: mix ? textLines : const [],
-            hanziLoaded: hanziOk,
-            japaneseLoaded: japaneseOk);
+        {List<ui.Rect> tb = const [], bool mix = false}) {
+      final base = sketchStrokes(rgba, w, h,
+          style: style,
+          anchor: ui.Offset(w / 2, h / 2),
+          maxW: w.toDouble(),
+          maxH: h.toDouble(),
+          textBoxes: tb);
+      if (!mix) return base;
+      final text = sketchTextStrokes(w, h, textLines,
+          anchor: ui.Offset(w / 2, h / 2),
+          maxW: w.toDouble(),
+          maxH: h.toDouble(),
+          hanziLoaded: hanziOk,
+          japaneseLoaded: japaneseOk);
+      return [...base, ...text.strokes];
+    }
     final line = run(SketchStyle.line);
     final tone = run(SketchStyle.tone);
 

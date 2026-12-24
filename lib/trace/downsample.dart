@@ -10,14 +10,15 @@ import 'dart:typed_data';
 /// 这类常见尺寸必崩（长边 1152–1920 时步长为 2，输出又超过原图一半）。
 ///
 /// 长边本来就不超过 [maxSide] 时原样返回（不拷贝）；宽高为 0 时也原样返回。
+///
+/// [downsampleSize] 与这里同口径（不实际分配像素）：文字坐标映射要用同一组
+/// 目标尺寸，才能和骨架 / 网点落在同一个世界坐标框里。
 (Uint8List, int, int) downsampleRgba(
     Uint8List rgba, int w, int h, int maxSide) {
   if (w <= 0 || h <= 0) return (rgba, w, h);
   final long = w > h ? w : h;
   if (long <= maxSide) return (rgba, w, h);
-  final s = maxSide / long;
-  final nw = (w * s).round().clamp(1, w);
-  final nh = (h * s).round().clamp(1, h);
+  final (nw, nh) = downsampleSize(w, h, maxSide);
   final out = Uint8List(nw * nh * 4);
   for (var y = 0; y < nh; y++) {
     final y0 = (y * h) ~/ nh;
@@ -48,4 +49,13 @@ import 'dart:typed_data';
     }
   }
   return (out, nw, nh);
+}
+
+/// 下采样后的目标尺寸（与 [downsampleRgba] 同口径，不实际分配像素）。
+(int, int) downsampleSize(int w, int h, int maxSide) {
+  if (w <= 0 || h <= 0) return (w, h);
+  final long = w > h ? w : h;
+  if (long <= maxSide) return (w, h);
+  final s = maxSide / long;
+  return ((w * s).round().clamp(1, w), (h * s).round().clamp(1, h));
 }

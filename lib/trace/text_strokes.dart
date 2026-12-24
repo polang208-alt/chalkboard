@@ -290,6 +290,7 @@ class TextStrokes {
     final strokes = <AiStrokeSpec>[];
     final skipped = <String>{};
     final cells = <double>[];
+    final placed = <ui.Rect>[];
     var lineCount = 0;
     for (final (rect, raw) in boxes) {
       final text = raw.trim();
@@ -297,6 +298,12 @@ class TextStrokes {
           !rect.isFinite ||
           rect.width <= 0 ||
           rect.height <= 0) {
+        continue;
+      }
+      // 与已写出的行重叠（同一行被 OCR 拆出的重复 / 重叠框）：跳过，
+      // 避免同一位置叠写两遍字。
+      if (placed.any(
+          (p) => p.contains(rect.center) || rect.contains(p.center))) {
         continue;
       }
       final hasKana = JapaneseStrokes.hasKana(text);
@@ -336,6 +343,7 @@ class TextStrokes {
       if (drawable == 0 || lineSkipped.length > drawable) continue;
       strokes.addAll(lineStrokes);
       skipped.addAll(lineSkipped);
+      placed.add(rect);
       cells.add(cell);
       lineCount++;
     }

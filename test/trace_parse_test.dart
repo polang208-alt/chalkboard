@@ -50,4 +50,53 @@ void main() {
       expect(lines.single.text, '123');
     });
   });
+
+  group('mergeOcrLines（同行相邻框合并）', () {
+    test('重叠的同排框按左边界合并成一个词：N + E + EW → NEW', () {
+      // 报纸+NEW 木块样张：三个框中心 y 略有高低、水平方向互相重叠。
+      final merged = mergeOcrLines([
+        OcrLine(const Rect.fromLTRB(81, 287, 227, 404), 'N', 1.0),
+        OcrLine(const Rect.fromLTRB(209, 291, 379, 408), 'E', 0.993),
+        OcrLine(const Rect.fromLTRB(329, 288, 549, 410), 'EW', 0.94),
+      ]);
+      expect(merged.length, 1, reason: '同一行应合成一行，不能留下重叠的第二行');
+      expect(merged.single.text, 'NEW', reason: '重叠/紧挨的框是同一个词，不补空格');
+      expect(merged.single.rect, const Rect.fromLTRB(81, 287, 549, 410));
+      expect(merged.single.score, 0.94);
+    });
+
+    test('隔开一段距离的英文框补空格，中文框不补', () {
+      final en = mergeOcrLines([
+        OcrLine(const Rect.fromLTRB(0, 0, 100, 40), 'Hello', 0.9),
+        OcrLine(const Rect.fromLTRB(140, 2, 260, 42), 'world', 0.8),
+      ]);
+      expect(en.length, 1);
+      expect(en.single.text, 'Hello world');
+      expect(en.single.score, 0.8);
+
+      final zh = mergeOcrLines([
+        OcrLine(const Rect.fromLTRB(0, 0, 100, 40), '却写下', 0.9),
+        OcrLine(const Rect.fromLTRB(140, 0, 220, 40), '了你', 0.9),
+      ]);
+      expect(zh.length, 1);
+      expect(zh.single.text, '却写下了你');
+    });
+
+    test('紧挨着的字母框不补空格', () {
+      final merged = mergeOcrLines([
+        OcrLine(const Rect.fromLTRB(0, 0, 50, 40), 'N', 1.0),
+        OcrLine(const Rect.fromLTRB(52, 0, 100, 40), 'EW', 0.9),
+      ]);
+      expect(merged.single.text, 'NEW');
+    });
+
+    test('不同行 / 间距过大不合并', () {
+      final rows = mergeOcrLines([
+        OcrLine(const Rect.fromLTRB(0, 0, 100, 40), '第一行', 0.9),
+        OcrLine(const Rect.fromLTRB(0, 80, 100, 120), '第二行', 0.9),
+        OcrLine(const Rect.fromLTRB(400, 2, 500, 40), '远处', 0.9),
+      ]);
+      expect(rows.map((l) => l.text).toList(), ['第一行', '远处', '第二行']);
+    });
+  });
 }

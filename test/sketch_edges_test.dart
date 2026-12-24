@@ -725,14 +725,24 @@ void main() {
       }
 
       List<AiStrokeSpec> run(SketchStyle style,
-              {bool boxes = true, bool text = false}) =>
-          sketchStrokes(rgba, w, h,
-              style: style,
-              anchor: const Offset(120, 80),
-              maxW: 240,
-              maxH: 160,
-              textBoxes: boxes ? const [textBox] : const [],
-              textLines: text ? const [(textBox, textLine)] : const []);
+          {bool boxes = true, bool text = false}) {
+        final base = sketchStrokes(rgba, w, h,
+            style: style,
+            anchor: const Offset(120, 80),
+            maxW: 240,
+            maxH: 160,
+            textBoxes: boxes ? const [textBox] : const []);
+        if (!text) return base;
+        return [
+          ...base,
+          ...sketchTextStrokes(w, h, const [(textBox, textLine)],
+                  anchor: const Offset(120, 80),
+                  maxW: 240,
+                  maxH: 160,
+                  hanziLoaded: false)
+              .strokes,
+        ];
+      }
 
       int boxPoints(List<AiStrokeSpec> ss) {
         var n = 0;

@@ -105,5 +105,26 @@ void main() {
           fitToFrame: true);
       expect(strokes, isNotEmpty);
     });
+
+    test('downsampleSize 与 downsampleRgba 的输出尺寸一致（文字映射同口径）', () {
+      const cases = <(int, int, int)>[
+        (549, 441, 768),
+        (1328, 1992, 768),
+        (1920, 1080, 768),
+        (1600, 1600, 768),
+        (769, 100, 768),
+        (900, 900, 512),
+        (0, 10, 768),
+      ];
+      for (final (w, h, maxSide) in cases) {
+        final (sw, sh) = downsampleSize(w, h, maxSide);
+        if (w <= 0 || h <= 0) {
+          expect((sw, sh), (w, h), reason: '$w x $h');
+          continue;
+        }
+        final (_, rw, rh) = downsampleRgba(Uint8List(w * h * 4), w, h, maxSide);
+        expect((sw, sh), (rw, rh), reason: '$w x $h → $maxSide');
+      }
+    });
   });
 }

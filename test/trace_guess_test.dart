@@ -40,6 +40,35 @@ void main() {
     });
   });
 
+  group('自动档第一层分流 autoSketchFirst', () {
+    test('不像线稿（照片 / 画作 / 彩色）→ 线稿', () {
+      expect(
+          autoSketchFirst(
+              looksLikeLineArt: false, looksInkLines: false, darkBoard: false),
+          isTrue);
+    });
+
+    test('只是被 looksLikeLineArt 命中的灰度照片（报纸堆+木块字）→ 仍走线稿', () {
+      // 样张实测：looksLikeLineArt=true（前景 0.314、平均饱和 0.212），
+      // 但既不是纸上墨线（thinness 0.69）也不是深底板书。
+      expect(
+          autoSketchFirst(
+              looksLikeLineArt: true, looksInkLines: false, darkBoard: false),
+          isTrue);
+    });
+
+    test('纸上墨线 / 深底板书照 → 不走线稿（交给 guessTraceMode 选誊写 / 临摹）', () {
+      expect(
+          autoSketchFirst(
+              looksLikeLineArt: true, looksInkLines: true, darkBoard: false),
+          isFalse);
+      expect(
+          autoSketchFirst(
+              looksLikeLineArt: true, looksInkLines: false, darkBoard: true),
+          isFalse);
+    });
+  });
+
   group('描摹方式偏好（自动 / 显式）', () {
     tearDown(() => saveTraceMode(TraceMode.lineArt));
 
