@@ -1691,6 +1691,18 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     debugPrint('[trace] 誊写: 笔画 ${all.length} 笔 · $lineCount 行'
         '${skipped.isEmpty ? "" : " · 未收录跳过: ${skipped.join()}"}');
 
+    // 重排后的文字块包围盒（世界坐标）：涂鸦不叠进这块区域，否则重排的大字
+    // 会压在原图纹理 / 线条上（例如报纸堆上的 NEW 被报纸线穿过）。
+    ui.Rect? textBounds;
+    for (final s in rewritten.strokes) {
+      for (final p in s.points) {
+        final r = ui.Rect.fromPoints(p, p);
+        textBounds = textBounds == null ? r : textBounds.expandToInclude(r);
+      }
+    }
+    final textZone = textBounds?.inflate(10);
+    bool inTextZone(ui.Offset p) => textZone != null && textZone.contains(p);
+
     // 非文字区域（涂鸦/图形）：原图骨架化临摹，文本框内笔画剔除
     if (remoteStrokes != null) {
       const pad = 6.0;
@@ -1702,7 +1714,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         final oy = (mid.dy - anchor.dy) / gScale + h / 2;
         final inside =
             lines.any((l) => l.rect.inflate(pad).contains(ui.Offset(ox, oy)));
-        if (!inside) all.add(s);
+        if (!inside && !inTextZone(mid)) all.add(s);
       }
     } else {
       // 涂鸦兜底骨架化：降分辨率跑（纯 Dart 形态学耗时随像素数平方增长，
@@ -1713,7 +1725,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           maxW: contentW,
           maxH: contentH,
           textBoxes: [for (final l in lines) l.rect.inflate(6)]);
-      all.addAll(doodle);
+      all.addAll(doodle.where(
+          (s) => !inTextZone(s.points[s.points.length ~/ 2])));
     }
     return SvgTraceResult(all, ui.Rect.zero, all.length,
         modeLabel: '誊写模式 · $lineCount 行');
@@ -1761,10 +1774,13 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     final ocr = mergeOcrLines(
         lines.where((l) => l.text.trim().isNotEmpty).toList());
     debugPrint('[trace] 自动判定: OCR ${ocr.length} 行');
-    final gate = TranscribeGate.count(ocr.map((l) => l.text));
+    // 誊写资格：≥4 个可誊写字，或醒目的短文字（NEW 这类大标题 / 招牌字）。
+    final transcribeAllowed = TranscribeGate.allowsOcr(ocr, imageH: h);
     return (
       mode: guessTraceMode(
-          looksLineArt: true, ocrAvailable: true, transcribeAllowed: gate.allows),
+          looksLineArt: true,
+          ocrAvailable: true,
+          transcribeAllowed: transcribeAllowed),
       ocr: ocr,
     );
   }
@@ -1923,9 +1939,11 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           : null;
       // 图上的尺寸标注/孤立字母也会被 OCR 命中，但把工程图改写成几行字
       // 属于「完全不相干」；没有足够的可誊写文字就当无文字，改走临摹。
-      // 可誊写 = 汉字 + ASCII 字母；标点/数字不单独触发誊写。
+      // 可誊写 = 汉字 + ASCII 字母（标点/数字不单独触发）；另外放行「醒目的
+      // 短文字」——行高占图高 ≥8%、置信度 ≥0.8 的大字（木块上的 NEW 这种）。
       final gate = TranscribeGate.count(ocr.map((l) => l.text));
-      final transcribeOk = wantTranscribe && gate.allows;
+      final transcribeOk = wantTranscribe &&
+          (gate.allows || TranscribeGate.allowsOcr(ocr, imageH: h));
       debugPrint('[trace] OCR ${ocr.length} 行/可誊写 ${gate.textChars} 字'
           '/未支持 ${gate.unsupported} | '
           '${local != null ? "本地推理 ${local.length} 笔" : kIsWeb ? (remote == null ? "web 远程不可用" : "web 远程 ${remote.strokes.length} 笔") : "本地推理失败，落 Otsu 兜底"}');

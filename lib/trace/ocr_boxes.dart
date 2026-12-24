@@ -59,10 +59,19 @@ List<OcrLine> mergeOcrLines(List<OcrLine> src) {
         var text = l.text;
         final overlap = -gap;
         if (overlap > 0.15 * l.rect.width) {
-          // 明显重叠：后框与已合并文字重复识别了同一块字。
+          // 明显重叠：后框可能重复识别了已合并文字的一部分（NE + EW → NEW）。
           final rest = _stripOverlapPrefix(cur.text, l.text);
-          if (rest == null || rest.isEmpty) continue; // 重复框，跳过
-          text = rest;
+          if (rest != null) {
+            if (rest.isEmpty) continue; // 完全重复，跳过
+            text = rest;
+          } else if (l.rect.center.dx <= cur.rect.right) {
+            // 没有重复的字、且后框中心还在已合并框里：同一块字的另一种读法，跳过。
+            continue;
+          } else {
+            // 后框中心伸出了已合并框：是相邻的另一个字，只是框边压了一点
+            // （N + E + W 三个框互相搭边 → NEW）。
+            text = l.text;
+          }
         } else {
           final sep = gap > 0.15 * hh &&
                   RegExp(r'[A-Za-z0-9]$').hasMatch(cur.text) &&

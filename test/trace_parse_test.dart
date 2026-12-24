@@ -65,6 +65,26 @@ void main() {
       expect(merged.single.score, 0.94);
     });
 
+    test('三个字母框互相搭边（N / E / W，W 框与已合并框没有重复字）→ NEW', () {
+      final merged = mergeOcrLines([
+        OcrLine(const Rect.fromLTRB(81, 287, 227, 404), 'N', 1.0),
+        OcrLine(const Rect.fromLTRB(209, 291, 379, 408), 'E', 0.99),
+        OcrLine(const Rect.fromLTRB(329, 288, 549, 410), 'W', 0.95),
+      ]);
+      expect(merged.length, 1);
+      expect(merged.single.text, 'NEW', reason: 'W 框中心伸出了已合并框，是相邻的另一个字');
+      expect(merged.single.rect, const Rect.fromLTRB(81, 287, 549, 410));
+    });
+
+    test('中心落在已合并框内的无重复字框当重复跳过', () {
+      final merged = mergeOcrLines([
+        OcrLine(const Rect.fromLTRB(0, 0, 300, 200), 'HELLO', 0.9),
+        OcrLine(const Rect.fromLTRB(205, 5, 330, 195), 'HELIO', 0.7),
+      ]);
+      expect(merged.length, 1);
+      expect(merged.single.text, 'HELLO');
+    });
+
     test('隔开一段距离的英文框补空格，中文框不补', () {
       final en = mergeOcrLines([
         OcrLine(const Rect.fromLTRB(0, 0, 100, 40), 'Hello', 0.9),

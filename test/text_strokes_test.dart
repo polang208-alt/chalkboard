@@ -140,9 +140,10 @@ void main() {
       final r = boxes([(tall, 'HELLO'), (short, 'HELLO')]);
       expect(r.strokes.map((s) => s.size).toSet().length, 2,
           reason: '两行字号不同 → 笔宽不同');
-      // 顶行的笔宽 2.4（80×0.055 封顶），底行 16×0.055 = 0.88。
+      // 顶行封顶 2.4；底行最终字格约 20 → 笔宽约 1.1。
       expect(r.strokes.where((s) => s.size == 2.4), isNotEmpty);
-      expect(r.strokes.where((s) => (s.size - 0.88).abs() < 1e-9), isNotEmpty);
+      final shortSizes = r.strokes.map((s) => s.size).where((s) => s < 2.4);
+      expect(shortSizes.every((s) => s > 0.9 && s < 1.3), isTrue);
     });
 
     test('空行、纯未收录行整行留白；半句可画时未收录字符进 skipped', () {
@@ -186,6 +187,26 @@ void main() {
           expect(box.inflate(2).contains(p), isTrue);
         }
       }
+    });
+
+    test('文字铺满自己的框：宽木块上的 NEW 不再缩在左边', () {
+      const box = ui.Rect.fromLTWH(81, 287, 468, 123);
+      final r = boxes([(box, 'NEW')]);
+      var minX = double.infinity, maxX = -double.infinity;
+      var minY = double.infinity, maxY = -double.infinity;
+      for (final s in r.strokes) {
+        for (final p in s.points) {
+          if (p.dx < minX) minX = p.dx;
+          if (p.dx > maxX) maxX = p.dx;
+          if (p.dy < minY) minY = p.dy;
+          if (p.dy > maxY) maxY = p.dy;
+        }
+      }
+      // 横向：从框左边铺到框右边（字间距铺满）；纵向：墨迹占框高 88%，上下各留 6%。
+      expect(minX, closeTo(box.left, 0.01));
+      expect(maxX, closeTo(box.right, 0.01));
+      expect(minY, closeTo(box.top + box.height * 0.06, 0.01));
+      expect(maxY, closeTo(box.bottom - box.height * 0.06, 0.01));
     });
 
     test('重叠的两行只写第一行（不叠写两遍）', () {

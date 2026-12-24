@@ -1,4 +1,7 @@
+import 'dart:ui' show Rect;
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:chalkboard_mvp/trace/ocr_boxes.dart';
 import 'package:chalkboard_mvp/trace/transcribe_gate.dart';
 
 void main() {
@@ -37,6 +40,38 @@ void main() {
       expect(TranscribeGate.count(['Hello café notes']).allows, isTrue);
       expect(TranscribeGate.count(['Hello café über naïve']).allows, isTrue);
       expect(TranscribeGate.count(['Hello Привет мир']).allows, isFalse);
+    });
+  });
+
+  group('醒目的短文字（allowsOcr）', () {
+    OcrLine line(String text, double h, double score) =>
+        OcrLine(Rect.fromLTWH(0, 0, 200, h), text, score);
+
+    test('长文字照旧放行', () {
+      expect(TranscribeGate.allowsOcr([line('Hello world', 20, 0.9)], imageH: 800),
+          isTrue);
+    });
+
+    test('木块上的 NEW / NE：行高 28% 图高、置信 0.94 → 放行', () {
+      expect(TranscribeGate.allowsOcr([line('NEW', 123, 0.94)], imageH: 441),
+          isTrue);
+      expect(TranscribeGate.allowsOcr([line('NE', 121, 0.93)], imageH: 441),
+          isTrue);
+    });
+
+    test('工程图上的小标注 R10 / PCB：字号小 → 不放行', () {
+      expect(TranscribeGate.allowsOcr([line('R10', 20, 0.99)], imageH: 800),
+          isFalse);
+      expect(TranscribeGate.allowsOcr([line('PCB', 24, 0.99)], imageH: 800),
+          isFalse);
+    });
+
+    test('大字但置信度低 / 未支持文字 → 不放行', () {
+      expect(TranscribeGate.allowsOcr([line('NEW', 123, 0.5)], imageH: 441),
+          isFalse);
+      expect(
+          TranscribeGate.allowsOcr([line('Привет', 123, 0.95)], imageH: 441),
+          isFalse);
     });
   });
 }

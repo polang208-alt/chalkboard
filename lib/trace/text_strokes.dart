@@ -274,13 +274,19 @@ class TextStrokes {
 
   /// 图文混排：把每行文字原位写进各自的框（世界坐标，由 OCR 行框等比映射而来）。
   ///
-  /// 与 [layout] 的区别：不重排、不设全局最小字号——每行单独定字号，取
-  /// 「框高」与「框宽 ÷ 该行自然宽度」的较小值，字格顶贴框顶、左对齐框左边，
-  /// 文字不会越出自己的框、盖住旁边的线条。只画有可描字符的行：整行都画不出来
-  /// （空行 / 纯未收录字符）或一半以上画不出来时整行留白，不冒险写半句话；
+  /// 与 [layout] 的区别：不重排、不设全局最小字号——每行单独排版：
+  /// 1. 按框高在原点排一遍，量出这行墨迹的包围盒；
+  /// 2. 整体**等比**缩放，让墨迹高度约占框高的 88%（上下各留 6% 防止与邻行
+  ///    粘连），同时不超过框宽——字形不变形，正文行与旧实现一样按宽度定字号；
+  /// 3. 宽框里高度受限时（如木块上的 NEW）把剩下的宽度平均加到字间距上，
+  ///    让整行从框左边铺到框右边，位置与大小才和原图对得上。
+  /// 旧实现左对齐、不补字距，Hershey 字形又窄，宽框里的「NEW」会缩在左边一小块。
+  ///
+  /// 只画有可描字符的行：整行都画不出来（空行 / 纯未收录字符）或一半以上画不出来
+  /// 时整行留白，不冒险写半句话；与已写行重叠的框跳过（避免同一位置叠写两遍）；
   /// 个别未收录字符跳过并记入 [TextLayoutResult.skipped]（与誊写共用 [charSpecs]）。
   ///
-  /// [TextLayoutResult.fontSize] 是各行字格（em）的中位数，仅作参考。
+  /// [TextLayoutResult.fontSize] 是各行参考字格（框高）的中位数，仅作参考。
   static TextLayoutResult layoutInBoxes({
     required List<(ui.Rect, String)> boxes,
     required ui.Color color,
@@ -307,33 +313,38 @@ class TextStrokes {
         continue;
       }
       final hasKana = JapaneseStrokes.hasKana(text);
-      var naturalEm = 0.0;
-      for (final cp in text.runes) {
-        naturalEm += advanceEm(cp);
-      }
-      if (naturalEm <= 0) continue;
-      // 字号：高不超过框高，宽不超过框宽（同一页里标题与正文各自按自己的框定）。
-      final cell = math.min(rect.height, rect.width / naturalEm);
-      if (cell <= 0 || !cell.isFinite) continue;
-      // 笔宽跟字号走：大字粗、小字细，避免小字被粗笔糊成一团。
-      final stroke = (cell * 0.055).clamp(0.5, 2.4).toDouble();
-      final lineStrokes = <AiStrokeSpec>[];
+      final cell = rect.height;
+      // 第一遍：在原点按框高排出相对坐标，量墨迹包围盒、记下每个字的笔画区间。
+      final rawStrokes = <AiStrokeSpec>[];
+      final charSpans = <(int, int)>[];
       final lineSkipped = <String>{};
       var drawable = 0;
-      var cursor = rect.left;
+      var cursor = 0.0;
+      var minX = double.infinity, minY = double.infinity;
+      var maxX = -double.infinity, maxY = -double.infinity;
       for (final cp in text.runes) {
         final (specs, em, skippedChar) = charSpecs(
           cp,
-          cellOrigin: ui.Offset(cursor, rect.top),
+          cellOrigin: ui.Offset(cursor, 0),
           cell: cell,
           color: color,
-          size: stroke,
+          size: 1.0,
           hanziLoaded: hanziLoaded,
           japaneseLoaded: japaneseLoaded,
           hasKana: hasKana,
         );
         if (specs.isNotEmpty) {
-          lineStrokes.addAll(specs);
+          final from = rawStrokes.length;
+          for (final sp in specs) {
+            for (final p in sp.points) {
+              if (p.dx < minX) minX = p.dx;
+              if (p.dx > maxX) maxX = p.dx;
+              if (p.dy < minY) minY = p.dy;
+              if (p.dy > maxY) maxY = p.dy;
+            }
+          }
+          rawStrokes.addAll(specs);
+          charSpans.add((from, rawStrokes.length));
           drawable++;
         } else if (skippedChar != null && skippedChar.trim().isNotEmpty) {
           lineSkipped.add(skippedChar);
@@ -341,7 +352,40 @@ class TextStrokes {
         cursor += em * cell;
       }
       if (drawable == 0 || lineSkipped.length > drawable) continue;
-      strokes.addAll(lineStrokes);
+      final inkW = maxX - minX, inkH = maxY - minY;
+      if (!inkW.isFinite || !inkH.isFinite) continue;
+      // 第二遍：等比缩放 + 字间距铺满框宽。
+      final kH = inkH > 1e-6 ? rect.height * 0.88 / inkH : double.infinity;
+      final kW = inkW > 1e-6 ? rect.width / inkW : double.infinity;
+      var k = math.min(kH, kW);
+      if (!k.isFinite || k <= 0) k = 1.0;
+      final inkWk = inkW * k, inkHk = inkH * k;
+      final gaps = math.max(0, charSpans.length - 1);
+      final leftover = rect.width - inkWk;
+      final gap = (gaps > 0 && leftover > 0) ? leftover / gaps : 0.0;
+      final baseX = gaps > 0
+          ? rect.left - minX * k
+          : rect.left + (rect.width - inkWk) / 2 - minX * k;
+      final baseY = rect.top + (rect.height - inkHk) / 2 - minY * k;
+      // 笔宽跟最终字格走：大字粗、小字细，避免小字被粗笔糊成一团。
+      final finalCell = cell * k;
+      final stroke = (finalCell * 0.055).clamp(0.5, 2.4).toDouble();
+      for (var ci = 0; ci < charSpans.length; ci++) {
+        final (from, to) = charSpans[ci];
+        final shift = ci * gap;
+        for (var si = from; si < to; si++) {
+          final sp = rawStrokes[si];
+          strokes.add(AiStrokeSpec(
+            color: sp.color,
+            size: stroke,
+            points: [
+              for (final p in sp.points)
+                ui.Offset(baseX + p.dx * k + shift, baseY + p.dy * k),
+            ],
+            pressures: sp.pressures,
+          ));
+        }
+      }
       skipped.addAll(lineSkipped);
       placed.add(rect);
       cells.add(cell);
