@@ -10,6 +10,7 @@ import '../../trace/svg_to_strokes.dart';
 import '../../trace/trace_mode.dart';
 import '../app_palette.dart';
 import '../chrome/chrome.dart';
+import '../pressable.dart';
 
 /// 照片描摹任务 sheet：先看原图，再选临摹/誊写，看到笔画预览后
 /// 才决定「放到当前板」。生成过程不写文档——取消不留痕迹。
@@ -415,24 +416,25 @@ class _TraceSheetState extends State<TraceSheet> {
       button: true,
       selected: active,
       label: '$label，${s == SketchStyle.tone ? '手绘线条加网点明暗' : '只画轮廓线'}',
-      child: GestureDetector(
+      child: Pressable(
         key: Key('trace-style-${s.name}'),
-        behavior: HitTestBehavior.opaque,
         onTap: active ? null : () => _selectStyle(s),
         child: Container(
-          constraints: const BoxConstraints(minHeight: 34),
+          constraints: const BoxConstraints(minHeight: 44),
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: active ? _p.accentFill : const Color(0x00000000),
             borderRadius: BorderRadius.circular(7),
           ),
-          child: Text(label,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                  color: active ? _p.onAccent : _p.secondaryLabel,
-                  fontSize: 13.5,
-                  fontWeight: active ? FontWeight.w600 : FontWeight.w400)),
+          child: ExcludeSemantics(
+            child: Text(label,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                    color: active ? _p.onAccent : _p.secondaryLabel,
+                    fontSize: 13.5,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w400)),
+          ),
         ),
       ),
     );
@@ -473,9 +475,8 @@ class _TraceSheetState extends State<TraceSheet> {
       button: true,
       selected: active,
       label: semanticsLabel,
-      child: GestureDetector(
+      child: Pressable(
         key: key,
-        behavior: HitTestBehavior.opaque,
         onTap: active ? null : onTap,
         child: Container(
           constraints: const BoxConstraints(minHeight: 44),
@@ -493,12 +494,14 @@ class _TraceSheetState extends State<TraceSheet> {
                   ]
                 : null,
           ),
-          child: Text(label,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                  color: active ? _p.onAccent : _p.secondaryLabel,
-                  fontSize: 15,
-                  fontWeight: active ? FontWeight.w600 : FontWeight.w400)),
+          child: ExcludeSemantics(
+            child: Text(label,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                    color: active ? _p.onAccent : _p.secondaryLabel,
+                    fontSize: 15,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w400)),
+          ),
         ),
       ),
     );
@@ -508,8 +511,8 @@ class _TraceSheetState extends State<TraceSheet> {
     return Semantics(
       button: true,
       enabled: _canPlace,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      label: '放到当前板',
+      child: Pressable(
         onTap: _canPlace
             ? () {
                 final r = _result;
@@ -545,8 +548,7 @@ class _TraceSheetState extends State<TraceSheet> {
     return Semantics(
       button: true,
       label: '关闭',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: Pressable(
         onTap: widget.onClose,
         child: SizedBox(
           width: 44,
@@ -571,8 +573,7 @@ class _TraceSheetState extends State<TraceSheet> {
     return Semantics(
       button: true,
       label: label,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: Pressable(
         onTap: onTap,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 44),

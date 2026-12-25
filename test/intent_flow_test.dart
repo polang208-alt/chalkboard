@@ -303,6 +303,17 @@ void main() {
     }
     expect(find.byKey(const Key('ai-error-notice')), findsOneWidget);
     expect(doc.revision, original);
+    // 关闭钮命中区 44pt + 读屏标签；点边缘也能关掉错误卡。
+    final close = find.byKey(const Key('ai-notice-close'));
+    expect(tester.getSize(close).width, greaterThanOrEqualTo(44));
+    expect(tester.getSize(close).height, greaterThanOrEqualTo(44));
+    final semantics = tester.ensureSemantics();
+    expect(find.bySemanticsLabel('关闭提示'), findsOneWidget);
+    semantics.dispose();
+    final closeRect = tester.getRect(close);
+    await tester.tapAt(closeRect.topLeft + const Offset(2, 2));
+    await tester.pump();
+    expect(find.byKey(const Key('ai-error-notice')), findsNothing);
     await tester.pump(const Duration(seconds: 31));
   });
 

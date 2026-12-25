@@ -9,6 +9,7 @@
 >
 > **修复状态（2026-12-25，本文件之后）**：第 0 批的 P0-1（隐私清单）、P1-1（加密声明）、A3（本地化声明）已修复；S1（状态栏样式）仍待真机确认。其余条目按报告排期。
 > **第 1 批已落地（2026-12-25）**：V1（色板对比度与 accent/accentFill token）、A1（最小字号 + Dynamic Type 基础适配；关键面板 2.0× 回归）、V2（首次空板上手提示）；真机最大辅助字号走查待做。
+> **第 2 批已落地（2026-12-25）**：V3（主设置收敛为四组、AI 配置与技术说明进子页、使用说明任务导向 + 技术说明折叠、画布「更多」直达）、T1（5 处命中区 ≥44pt）、V4（Pressable 按压反馈与触感）、T2（读屏语义补齐）、A2（680pt 阅读宽度 + 重命名弹窗滚动）、A4（横屏 / 大字号回归）；真机 VoiceOver 与 iPad 走查待做。可选的减弱动效（R1）、发布文案与启动屏（P2-1）未做。
 > **Mac 待确认**：隐私清单合并 / Privacy Report、出口合规上传、en 系统语言回落、S1 状态栏真机项，逐项记录在 [MAC_VERIFY_CHECKLIST.md](MAC_VERIFY_CHECKLIST.md)。
 
 ## 0. 结论（先看这段）
@@ -35,10 +36,10 @@
 |---|---|---|
 | 视觉层次：重要内容靠前、突出 | 画布为主角；顶栏只留「我的黑板 / 标题+板信息 / 更多」；工具坞 5 件封顶 520pt；板号、模式、缩放收进可点的标题胶囊 sheet；粉笔盒按需展开 | 达标 |
 | 视觉层次：分组、对齐 | `CupertinoListSection.insetGrouped` + 自定义色板统一；卡片、分隔线一致 | 达标 |
-| 视觉层次：渐进披露 | 画布侧做得好；设置页 8 个分组全部直接铺开；使用说明是技术长文 | 不达标（V3） |
+| 视觉层次：渐进披露 | 主设置收敛为 4 组；AI 配置 / 技术信息进子页；使用说明任务导向 + 技术说明折叠；画布「更多」直达使用说明 | 达标（V3，已修复） |
 | 视觉层次：区分控件与内容 | 原生导航栏 + Liquid Glass 浮起控件，黑板内容全幅在下；控件/内容区分清楚 | 达标 |
 | 适配性：动态字体 | 已清零 <12pt 字号；固定高度行改最小高度 + 换行；分段控件按 `textScaler` 量宽；关键面板 2.0× 回归通过 | 基础适配已修（A1）；真机最大辅助字号待走查 |
-| 适配性：尺寸类 / 大屏 | 工具坞 520pt 上限、板列表 3 列自适应；设置 / 说明 / 项目列表没有阅读宽度约束 | 部分（A2） |
+| 适配性：尺寸类 / 大屏 | 工具坞 520pt 上限、板列表 3 列自适应；设置 / 说明 / 我的黑板 / AI 面板加 680pt 阅读宽度；重命名弹窗可滚动 | 已修（A2/A4）；iPad 真机待走查 |
 | 适配性：语言与区域 | `supportedLocales` 曾声明 `zh_CN` + `en_US`，但全部文案硬编码中文 | 已收口为简体中文（A3，已修复） |
 | 指南和安全区 | 画布、工具坞、粉笔盒、专注把手、面板、AI 键盘 inset 都消费了安全区；**状态栏样式未随深色画布切换** | 基本达标（S1 待真机确认） |
 | 平台考量 | 原生 iOS 26 chrome 优先、Cupertino 兜底；实验与调试入口在 release 隐藏；图标齐全无 alpha；iPad 四方向且未锁全屏 | 达标（iPad 布局见 A2） |
@@ -108,7 +109,7 @@
 
 **已落地（2026-12-25）**：`home.dart` 新增 `_onboardingCard`（`Key('onboarding-hint')`）与持久化键 `kOnboardingHintSeenKey`（本机 `kv`）。仅在空板、非专注模式且未读时悬于画布顶部，不遮底部落笔区；点「知道了」或第一次在画布落笔即收起并记住。`test/onboarding_hint_test.dart` 覆盖首次显示、点掉、落笔收起、已读不再出现与 2.0× 字号。
 
-### V3 · 设置页与使用说明的信息过载、偏开发者文档 [P1]
+### V3 · 设置页与使用说明的信息过载、偏开发者文档 [P1，已修复]
 
 **证据**
 
@@ -125,7 +126,9 @@
 - 使用说明改成任务导向：短句 + 编号步骤（「想描摹照片」「想让 AI 画东西」「换外观/强调色」），把 CORS、JEV、reasoning 参数收进末尾折叠的「技术说明」，或直接只留在 README。
 - 与 V2 联动：把使用说明做成可从画布直接进入的普通子页（有清晰返回），而不是只在设置里。
 
-### V4 · 自绘控件缺按下反馈，触感不一致 [P2]
+**已落地（2026-12-25）**：主设置收敛为「外观 / 描摹与笔触 / 高级 / 关于」四组；AI 端点、模型、API Key、思考、输出上限、测试连接与 JEV 路由移入 `AiSettingsPage`（`lib/ui/pages/ai_settings_page.dart`，主设置只露一行入口 + 已配置/未配置状态）；「开源许可与技术说明」进 `AboutTechPage`（Arphic 许可、Flutter / perfect-freehand、源码、数据与隐私）；`GuidePage` 重写为 5 个任务分组 + 编号步骤，技术参数默认折叠在末尾；画布「更多」新增「使用说明」直达。回归见 `test/settings_page_test.dart`、`test/guide_page_test.dart`、`test/studio_shell_test.dart`。
+
+### V4 · 自绘控件缺按下反馈，触感不一致 [P2，已修复]
 
 **证据**
 
@@ -134,6 +137,8 @@
 - 原生导航栏按钮、玻璃 sheet 有系统按压反馈；**同一个 app 内两种手感**。
 
 **建议**：给自绘可点元素统一封装一个最小的 `Pressable`（按下 opacity/scale 或底色变化 + `HapticFeedback.selectionClick()`），至少覆盖 trace / intent / chalk_edit 的选项与 AI 提示卡按钮；并与设置页强调色选择器（已有 `selectionClick`）对齐。
+
+**已落地（2026-12-25）**：新增 `Pressable`（`lib/ui/pressable.dart`：按下 0.97 缩放 + 0.72 透明度，触发时 `selectionClick`、长按 `mediumImpact`）；已覆盖描摹、AI 对话、涂鸦、粉笔编辑、板与模式、粉笔盒、工具坞、AI 工作 / 结果 / 异常卡、操作详情、设置强调色与项目模式选项（工具坞 / 粉笔盒保留调用方触感避免双震）。`test/pressable_test.dart` 锁定按下反馈、恢复与触感。
 
 ---
 
@@ -158,7 +163,7 @@
 
 **已落地（2026-12-25）**：`lib/ui` 内 <12pt 字号清零（137 处 `fontSize`：12pt 26、12.5pt 4，其余 ≥13，12–12.5pt 多为说明/小标签；首页顶栏、说明页正文 13–14pt）；首页专注把手 / AI 工作、结果、提示卡与顶栏提示，描摹、AI 对话、涂鸦、板与模式、项目模式与重命名弹窗、设置页等固定高度行改为最小高度 + 内边距/可换行；设置页 4 个带分段控件的行改用 `_segmentedRow`（空间不够时折行）；`_segmentedWidth` 改用 `MediaQuery.textScalerOf` 量宽。2.0× 字号回归见 `test/settings_page_test.dart`、`trace_sheet_test.dart`、`sheet_app_test.dart`、`onboarding_hint_test.dart`；**真机「最大辅助字号」与其余面板（粉笔盒、粉笔编辑、项目弹窗）仍待走查**。
 
-### A2 · iPad / 大屏：列表页没有阅读宽度约束；iPad 在目标设备里 [P1 / 可降级]
+### A2 · iPad / 大屏：列表页没有阅读宽度约束；iPad 在目标设备里 [P1 / 可降级，已修复]
 
 **证据**
 
@@ -174,6 +179,8 @@
 - 给 `_RenameDialog` 套 `SingleChildScrollView`，并测横屏 + 键盘。
 - **快速上线策略**：如果近期不做 iPad 真机走查，将 `TARGETED_DEVICE_FAMILY` 暂设为 `1`（仅 iPhone）；App Store 只要求 iPhone 截图，可少一整轮 iPad 布局验收。等 v1.1 再恢复 iPad。
 
+**已落地（2026-12-25）**：新增 `ReadableWidth`（`lib/ui/readable_width.dart`，最大 680pt 居中）：`SettingsPage`、`GuidePage`、`ProjectsPage`（含最近删除）、`AiSettingsPage`、`AboutTechPage` 的列表与 `IntentSheet` 面板内容全部限宽；`_RenameDialog` 内容包 `SingleChildScrollView`（`Key('rename-dialog-scroll')`）。`test/responsive_layout_test.dart` 覆盖 1024×768 下设置 / 说明 / 我的黑板 / AI 面板的居中与限宽；`test/projects_page_test.dart` 覆盖 2.0× 横屏重命名错误态。保留 iPad 目标设备；真机 iPad 分屏 / Slide Over 走查仍待做。
+
 ### A3 · 本地化声明与文案不一致 [P1，已修复]
 
 **证据**
@@ -188,7 +195,7 @@
 - 或者在发布前补齐英文文案与 `en` 本地化；不要只加 locale 不加文案。
 - **已落地（2026-12-25）**：`lib/main.dart` 与 `lib/ui/sheets/sheet_app.dart` 的 `supportedLocales` 只留 `zh_CN`；`Info.plist` 显式写 `CFBundleDevelopmentRegion = zh-Hans`、`CFBundleLocalizations = [zh-Hans]`；Xcode 工程 `developmentRegion` / `knownRegions` 改为 `zh-Hans`。回归测试：`test/app_localization_test.dart`（en_US 系统语言回落 zh_CN）、`test/sheet_app_test.dart`（面板引擎回落）、`test/app_store_config_test.dart`（配置锁定）。
 
-### A4 · 横屏与键盘 [P2]
+### A4 · 横屏与键盘 [P2，已修复]
 
 **证据**
 
@@ -197,6 +204,8 @@
 - 缺口：`_RenameDialog` 未包滚动（见 A2）；另需在最小支持的 iPhone 上实测横屏 + 键盘下的新建/重命名弹窗、设置页 AI 表单。
 
 **建议**：修 `_RenameDialog` 滚动；真机在横屏与分屏宽度下过一遍输入流程；弹窗输入时不要被键盘盖住确认按钮。
+
+**已落地（2026-12-25）**：`_RenameDialog` 已可滚动；`test/projects_page_test.dart` 验证 844×420 横屏 + 2.0× 字号下弹窗内容可滚动、空名称错误态无溢出。真机横屏 + 键盘逐项走查仍待做。
 
 ---
 
@@ -225,7 +234,7 @@
 
 ## 五、触控目标、读屏与动效
 
-### T1 · 触控目标小于 44pt [P1]
+### T1 · 触控目标小于 44pt [P1，已修复]
 
 | 位置 | 当前命中区 | 证据 |
 |---|---|---|
@@ -239,7 +248,9 @@
 
 **建议**：保留视觉尺寸（28–36pt），外层命中区统一包到 `SizedBox(44×44)` 或 `ConstrainedBox(minWidth: 44, minHeight: 44)`；相邻项间距不足时放大命中区而不是缩按钮。给上面 5 处补 `Key` 级回归测试（点击边缘仍可触发）。
 
-### T2 · 读屏语义覆盖不均 [P2]
+**已落地（2026-12-25）**：5 处命中区全部 ≥44pt——描摹「线条 / 素描」高度 44、AI 类型分段高度 44、AI 发送钮外框 44×44（视觉圆钮仍 40）、AI 异常卡关闭 44×44、粉笔编辑色板外框 44×44（圆点仍 40，视觉间距保持 6）；同时把 AI 对话建议 chips、涂鸦 chips 提到 44pt。`test/touch_targets_test.dart`、`test/chalk_presets_ui_test.dart`、`test/intent_flow_test.dart` 覆盖边缘点击与关闭。
+
+### T2 · 读屏语义覆盖不均 [P2，已修复]
 
 **证据**
 
@@ -248,6 +259,8 @@
 - `trace_sheet.dart:561-576` 文字按钮没有 `Semantics`，`intent_sheet` 类型分段没有把结果状态写进 label（只是按钮 + 选中）。
 
 **建议**：统一给自绘可点元素加 `Semantics(button: true, selected: ...)` 和明确 label；图标按钮加 `semanticLabel`；Cupertino 兜底 `_action` 用 `Icon(..., semanticLabel: a.label)`；用 VoiceOver 真机过一遍「画布 → 更多 → 设置 → 使用说明 → 我的黑板 → AI 面板 → 描摹面板」。
+
+**已落地（2026-12-25）**：AI 异常卡关闭钮与动作按钮补 `Semantics(button, label)`；AI 类型分段把「已选中 / 自动识别为某类型」写入读屏 label，并排除子文本重复朗读；AI 工作态中止、操作详情复制 / 关闭、各面板自绘按钮语义补齐；Cupertino 兜底导航动作加 `Icon(semanticLabel: a.label)`。`test/touch_targets_test.dart`、`test/intent_flow_test.dart`、`test/studio_shell_test.dart` 已加对应断言；VoiceOver 真机全流程走查仍待做。
 
 ### R1 · 未响应「减弱动态效果」 [P2]
 
@@ -301,7 +314,7 @@
 |---|---|---|---|
 | **第 0 批（提审前必做）** | **P0-1、P1-1、A3 已完成（2026-12-25）**；S1 状态栏真机确认并修复待做 | 0.5–1 天 | Xcode Privacy Report 无未申报项；浅/深色首页状态栏清晰；Archive 通过 |
 | **第 1 批（首屏观感）** | **已完成（2026-12-25）**：V1 色板（`accent` / `accentFill` / `onAccent`、三级灰/危险色达标）；A1 最小字号 + Dynamic Type 基础适配（关键面板 2.0× 回归）；V2 首次空板上手提示 | 1–2 天 | 对比度实算全部 ≥4.5；2.0× 面板无溢出；首次进入能看到上手指引；**真机最大辅助字号走查待做** |
-| **第 2 批（信息架构与触控）** | V3 设置拆「高级 · AI 配置」子页 + 重写使用说明；T1 44pt 命中区；V4 按压态/触感；T2 读屏语义；A2 大屏阅读宽度（或先限 iPhone）；A4 重命名弹窗滚动 | 2–3 天 | 设置首屏只见 3 个分组；5 处 <44pt 全部修复；VoiceOver 主流程可走通；iPad / 横屏走查通过 |
+| **第 2 批（信息架构与触控）** | **已完成（2026-12-25）**：V3 设置拆「高级 · AI 配置」与「开源许可与技术说明」子页 + 使用说明改写；T1 5 处 44pt 命中区；V4 `Pressable` 按压反馈 / 触感；T2 读屏语义；A2 680pt 阅读宽度（设置 / 说明 / 我的黑板 / AI 面板）；A4 重命名弹窗滚动 | 2–3 天 | 主设置四组；5 处 <44pt 全部修复；2.0× / 1024 宽布局与语义回归通过；**真机 VoiceOver / iPad 走查待做** |
 | **第 3 批（打磨）** | R1 减弱动效；P2-1 配置与文案；启动屏品牌元素 | 0.5–1 天 | — |
 
 ## 八、提审前真机验收清单

@@ -103,7 +103,9 @@ import 'pages/chalk_edit_sheet.dart';
 import 'pages/doodle_sheet.dart';
 import 'pages/intent_sheet.dart';
 import 'pages/projects_page.dart';
+import 'pages/guide_page.dart';
 import 'pages/settings_page.dart';
+import 'pressable.dart';
 import 'pages/trace_sheet.dart';
 import 'pages/visual_explanation_page.dart';
 import 'sheets/sheet_app.dart';
@@ -572,6 +574,13 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         .push(CupertinoPageRoute(builder: (_) => const SettingsPage()));
   }
 
+  void _openGuide() {
+    _dismissFloating();
+    Navigator.of(context).push(
+      CupertinoPageRoute(builder: (_) => const GuidePage(backLabel: '画布')),
+    );
+  }
+
   /// 顶栏标题：项目名。叫法约定：项目 = 一块「黑板」（我的黑板），
   /// 项目里的页 = 「板」——界面文案里不要把页也叫成「黑板」。
   String get _projectTitle => _session?.meta?.name ?? '我的黑板';
@@ -660,6 +669,11 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
             icon: CupertinoIcons.play_circle,
             onSelected: () => _afterMenu(_openOfflineLesson),
           ),
+        ChromeMenuItem(
+          title: '使用说明',
+          icon: CupertinoIcons.question_circle,
+          onSelected: () => _afterMenu(() async => _openGuide()),
+        ),
         ChromeMenuItem(
           title: '设置',
           icon: CupertinoIcons.gear,
@@ -2876,19 +2890,22 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   }
 
   Widget _lessonAction(String label, String key, VoidCallback onTap) =>
-      GestureDetector(
-        key: Key(key),
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: SizedBox(
-          width: 56,
-          height: 44,
-          child: Center(
-            child: Text(label,
-                style: const TextStyle(
-                    color: Color(0xFF9FD8E8),
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600)),
+      Semantics(
+        button: true,
+        label: label,
+        child: Pressable(
+          key: Key(key),
+          onTap: onTap,
+          child: SizedBox(
+            width: 56,
+            height: 44,
+            child: Center(
+              child: Text(label,
+                  style: const TextStyle(
+                      color: Color(0xFF9FD8E8),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600)),
+            ),
           ),
         ),
       );
@@ -4441,9 +4458,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                 Semantics(
                   button: true,
                   label: '知道了，关闭上手提示',
-                  child: GestureDetector(
+                  child: Pressable(
                     key: const Key('onboarding-dismiss'),
-                    behavior: HitTestBehavior.opaque,
                     onTap: _dismissOnboarding,
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(
@@ -4507,22 +4523,25 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
               ),
             ),
             if (action != null)
-              GestureDetector(
-                key: const Key('intent-cancel'),
-                behavior: HitTestBehavior.opaque,
-                onTap: _cancelIntent,
-                child: ConstrainedBox(
-                  constraints:
-                      const BoxConstraints(minWidth: 44, minHeight: 44),
-                  child: Center(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      child: Text(
-                        action,
-                        style: const TextStyle(
-                            color: Color(0xFF9FD8E8),
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600),
+              Semantics(
+                button: true,
+                label: action,
+                child: Pressable(
+                  key: const Key('intent-cancel'),
+                  onTap: _cancelIntent,
+                  child: ConstrainedBox(
+                    constraints:
+                        const BoxConstraints(minWidth: 44, minHeight: 44),
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: Text(
+                          action,
+                          style: const TextStyle(
+                              color: Color(0xFF9FD8E8),
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600),
+                        ),
                       ),
                     ),
                   ),
@@ -4582,9 +4601,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
               Semantics(
                 button: true,
                 label: '查看详情',
-                child: GestureDetector(
+                child: Pressable(
                   key: const Key('ai-notice-details'),
-                  behavior: HitTestBehavior.opaque,
                   onTap: () =>
                       _onAiNoticeAction(notice, AiNoticeAction.details),
                   child: ConstrainedBox(
@@ -4662,16 +4680,19 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                     ),
                   ),
                 ),
-                GestureDetector(
-                  key: const Key('ai-notice-close'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _dismissAiNotice,
-                  child: const SizedBox(
-                    width: 40,
-                    height: 40,
-                    child: Center(
-                      child: Icon(CupertinoIcons.xmark,
-                          size: 15, color: Color(0x99FFFFFF)),
+                Semantics(
+                  button: true,
+                  label: '关闭提示',
+                  child: Pressable(
+                    key: const Key('ai-notice-close'),
+                    onTap: _dismissAiNotice,
+                    child: const SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: Center(
+                        child: Icon(CupertinoIcons.xmark,
+                            size: 15, color: Color(0x99FFFFFF)),
+                      ),
                     ),
                   ),
                 ),
@@ -4696,25 +4717,28 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                   runSpacing: 0,
                   children: [
                     for (final action in notice.actions)
-                      GestureDetector(
-                        key: ValueKey('ai-notice-action-${action.name}'),
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => _onAiNoticeAction(notice, action),
-                        child: ConstrainedBox(
-                          constraints:
-                              const BoxConstraints(minWidth: 44, minHeight: 44),
-                          child: Center(
-                            child: Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 8),
-                              child: Text(
-                                actionLabel(action),
-                                style: TextStyle(
-                                    color: action == AiNoticeAction.details
-                                        ? const Color(0xFF9FD8E8)
-                                        : Colors.white,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600),
+                      Semantics(
+                        button: true,
+                        label: actionLabel(action),
+                        child: Pressable(
+                          key: ValueKey('ai-notice-action-${action.name}'),
+                          onTap: () => _onAiNoticeAction(notice, action),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                                minWidth: 44, minHeight: 44),
+                            child: Center(
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 8),
+                                child: Text(
+                                  actionLabel(action),
+                                  style: TextStyle(
+                                      color: action == AiNoticeAction.details
+                                          ? const Color(0xFF9FD8E8)
+                                          : Colors.white,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600),
+                                ),
                               ),
                             ),
                           ),

@@ -7,6 +7,7 @@ import 'app_palette.dart';
 import 'chalk_presets.dart';
 import 'chalk_theme.dart';
 import 'chrome/chrome_types.dart';
+import 'pressable.dart';
 
 /// 单支粉笔的绘制件：粉笔盒、紧凑工具坞共用同一套外形。
 class ChalkStick extends StatelessWidget {
@@ -167,9 +168,9 @@ class ChalkTray extends StatelessWidget {
       button: true,
       selected: selected,
       label: '${preset.name}，${chalkSizeText(preset)}，${selected ? '已选中' : '未选中'}，长按编辑',
-      child: GestureDetector(
+      child: Pressable(
         key: ValueKey('chalk-$i'),
-        behavior: HitTestBehavior.opaque,
+        haptic: false,
         onTap: () => onPickChalk(i),
         onLongPress: () => onEditChalk(i),
         child: SizedBox(
@@ -239,9 +240,9 @@ class ChalkTray extends StatelessWidget {
     return Semantics(
       button: true,
       label: '添加一支粉笔',
-      child: GestureDetector(
+      child: Pressable(
         key: const Key('chalk-add'),
-        behavior: HitTestBehavior.opaque,
+        haptic: false,
         onTap: onAddChalk,
         child: SizedBox(
           width: 44,

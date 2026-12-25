@@ -3,13 +3,14 @@ import 'dart:math' as math;
 import 'dart:typed_data' show Uint8List;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
-import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../../storage/project_record.dart';
 import '../app_palette.dart';
 import '../chalk_theme.dart';
 import '../chrome/chrome.dart';
+import '../pressable.dart';
+import '../readable_width.dart';
 
 /// 我的黑板：导航栏 + 分组列表（黑板 / 新建 / 最近删除），全页 Cupertino 标准组件。
 /// 列表配色：跟统一色板（随外观 / 强调色变），只有板面缩略图与线稿保持黑板色。
@@ -231,17 +232,25 @@ class _ProjectsPageState extends State<ProjectsPage> {
                   // padding 留空：ListView 自己消费导航栏与底部安全区，
                   // 内容滚动时从半透明导航栏下方穿过（iOS 标准行为）。
                   children: [
-                    _subtitle(),
-                    if (empty)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(24, 10, 24, 8),
-                        child: _emptyState(),
-                      )
-                    else
-                      _projectSection(),
-                    _actionSection(empty: empty),
-                    _footerCaption(),
-                    const SizedBox(height: 32),
+                    ReadableWidth(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _subtitle(),
+                          if (empty)
+                            Padding(
+                              padding:
+                                  const EdgeInsets.fromLTRB(24, 10, 24, 8),
+                              child: _emptyState(),
+                            )
+                          else
+                            _projectSection(),
+                          _actionSection(empty: empty),
+                          _footerCaption(),
+                          const SizedBox(height: 32),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
           if (_notice != null)
@@ -564,8 +573,7 @@ class _ModeOption extends StatelessWidget {
       button: true,
       selected: selected,
       label: '$title，$subtitle',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: Pressable(
         onTap: onTap,
         child: Container(
           constraints: const BoxConstraints(minHeight: 52),
@@ -752,6 +760,7 @@ class _RenameDialogState extends State<_RenameDialog> {
     return CupertinoAlertDialog(
       title: const Text('重命名黑板'),
       content: SingleChildScrollView(
+        key: const Key('rename-dialog-scroll'),
         child: Padding(
           padding: const EdgeInsets.only(top: 8),
           child: Column(
@@ -1062,20 +1071,27 @@ class _TrashPageState extends State<TrashPage> {
               : ListView(
                   // padding 留空：自动消费导航栏与底部安全区。
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
-                      child: Text('30 天后自动移除 · 可在此恢复',
-                          style: TextStyle(
-                              color: p.tertiaryLabel, fontSize: 12)),
+                    ReadableWidth(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+                            child: Text('30 天后自动移除 · 可在此恢复',
+                                style: TextStyle(
+                                    color: p.tertiaryLabel, fontSize: 12)),
+                          ),
+                          CupertinoListSection.insetGrouped(
+                            backgroundColor: p.page,
+                            decoration: _cardDeco(p),
+                            separatorColor: p.separator,
+                            hasLeading: false,
+                            children: [for (final t in _items) _tile(t, p)],
+                          ),
+                          const SizedBox(height: 32),
+                        ],
+                      ),
                     ),
-                    CupertinoListSection.insetGrouped(
-                      backgroundColor: p.page,
-                      decoration: _cardDeco(p),
-                      separatorColor: p.separator,
-                      hasLeading: false,
-                      children: [for (final t in _items) _tile(t, p)],
-                    ),
-                    const SizedBox(height: 32),
                   ],
                 ),
     );

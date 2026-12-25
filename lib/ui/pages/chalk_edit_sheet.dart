@@ -10,6 +10,7 @@ import '../chalk_presets.dart';
 import '../chalk_slider.dart';
 import '../chalk_tray.dart' show ChalkStick;
 import '../chrome/chrome.dart';
+import '../pressable.dart';
 
 /// 粉笔预设编辑 sheet：调色（精选粉笔色 + HSL 微调）/ 粗细档位 / 备注名 / 删除。
 ///
@@ -441,46 +442,52 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
   Widget _swatches() {
     final selected = nearestSwatchIndex(_color);
     return Wrap(
-      spacing: 6,
-      runSpacing: 6,
+      // 命中区 44pt（圆点视觉仍 40pt）：相邻间距 2 + 外框内边距 2 = 视觉仍留 6pt。
+      spacing: 2,
+      runSpacing: 2,
       children: [
         for (var i = 0; i < kChalkSwatches.length; i++)
           Semantics(
             button: true,
             selected: i == selected,
             label: '粉笔色 ${chalkColorWord(kChalkSwatches[i])}',
-            child: GestureDetector(
+            child: Pressable(
               key: ValueKey('chalk-swatch-$i'),
-              behavior: HitTestBehavior.opaque,
               onTap: () => _setColor(kChalkSwatches[i]),
-              child: Container(
-                width: 40,
-                height: 40,
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: i == selected
-                      ? _p.label.withValues(alpha: 0.10)
-                      : const Color(0x00000000),
-                  border: i == selected
-                      ? Border.all(color: _p.label, width: 1.5)
-                      : null,
-                ),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: kChalkSwatches[i],
-                    shape: BoxShape.circle,
-                    border: Border.all(color: _p.separator, width: 0.5),
+              child: SizedBox(
+                width: 44,
+                height: 44,
+                child: Center(
+                  child: Container(
+                    width: 40,
+                    height: 40,
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: i == selected
+                          ? _p.label.withValues(alpha: 0.10)
+                          : const Color(0x00000000),
+                      border: i == selected
+                          ? Border.all(color: _p.label, width: 1.5)
+                          : null,
+                    ),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: kChalkSwatches[i],
+                        shape: BoxShape.circle,
+                        border: Border.all(color: _p.separator, width: 0.5),
+                      ),
+                      child: i == selected
+                          ? Icon(
+                              CupertinoIcons.check_mark,
+                              size: 15,
+                              color: kChalkSwatches[i].computeLuminance() > 0.55
+                                  ? const Color(0xFF1C1C1E)
+                                  : const Color(0xFFFFFFFF),
+                            )
+                          : null,
+                    ),
                   ),
-                  child: i == selected
-                      ? Icon(
-                          CupertinoIcons.check_mark,
-                          size: 15,
-                          color: kChalkSwatches[i].computeLuminance() > 0.55
-                              ? const Color(0xFF1C1C1E)
-                              : const Color(0xFFFFFFFF),
-                        )
-                      : null,
                 ),
               ),
             ),
@@ -633,9 +640,8 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
     return Semantics(
       button: true,
       label: label,
-      child: GestureDetector(
+      child: Pressable(
         key: key,
-        behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: SizedBox(
           height: 44,
@@ -669,9 +675,8 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
     return Semantics(
       button: true,
       label: '关闭',
-      child: GestureDetector(
+      child: Pressable(
         key: const Key('chalk-close'),
-        behavior: HitTestBehavior.opaque,
         onTap: _close,
         child: SizedBox(
           width: 44,

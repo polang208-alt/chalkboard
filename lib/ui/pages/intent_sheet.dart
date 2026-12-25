@@ -6,6 +6,8 @@ import '../../ai/ai_board_mode.dart';
 import '../../ai/visual_lesson_transport.dart' show visualLessonExample;
 import '../app_palette.dart';
 import '../chrome/chrome.dart';
+import '../pressable.dart';
+import '../readable_width.dart';
 
 /// AI 对话面板（聊天式）：问候 + 快捷建议 + 类型分段 + 一行发送范围 + 输入框。
 ///
@@ -209,29 +211,31 @@ class _IntentSheetState extends State<IntentSheet> {
         child: ChromeSheetSurface(
           color: _p.sheet,
           padding: EdgeInsets.fromLTRB(20, 10, 20, 14 + bottom),
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const ChromeSheetGrabber(),
-                const SizedBox(height: 8),
-                _header(),
-                const SizedBox(height: 14),
-                _greeting(),
-                const SizedBox(height: 14),
-                if (widget.modelReady) ...[
-                  _suggestions(),
-                  const SizedBox(height: 14),
-                  _modeBar(),
+          child: ReadableWidth(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const ChromeSheetGrabber(),
                   const SizedBox(height: 8),
-                  _scopeLine(mode),
+                  _header(),
                   const SizedBox(height: 14),
-                  _composer(),
-                ] else
-                  _textButton('去设置', widget.onOpenSettings,
-                      key: 'intent-secondary-去设置'),
-              ],
+                  _greeting(),
+                  const SizedBox(height: 14),
+                  if (widget.modelReady) ...[
+                    _suggestions(),
+                    const SizedBox(height: 14),
+                    _modeBar(),
+                    const SizedBox(height: 8),
+                    _scopeLine(mode),
+                    const SizedBox(height: 14),
+                    _composer(),
+                  ] else
+                    _textButton('去设置', widget.onOpenSettings,
+                        key: 'intent-secondary-去设置'),
+                ],
+              ),
             ),
           ),
         ),
@@ -256,9 +260,8 @@ class _IntentSheetState extends State<IntentSheet> {
           Semantics(
             button: true,
             label: '关闭',
-            child: GestureDetector(
+            child: Pressable(
               key: const Key('intent-close'),
-              behavior: HitTestBehavior.opaque,
               onTap: widget.onClose,
               child: SizedBox(
                 width: 44,
@@ -360,12 +363,12 @@ class _IntentSheetState extends State<IntentSheet> {
   ) {
     return Semantics(
       button: true,
-      child: GestureDetector(
+      label: label,
+      child: Pressable(
         key: Key(key),
-        behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 40),
+          constraints: const BoxConstraints(minHeight: 44),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           decoration: BoxDecoration(
             color: _p.card,
@@ -378,8 +381,10 @@ class _IntentSheetState extends State<IntentSheet> {
               Icon(icon, size: 14, color: _p.ai),
               const SizedBox(width: 4),
               Flexible(
-                child: Text(label,
-                    style: TextStyle(color: _p.label, fontSize: 13.5)),
+                child: ExcludeSemantics(
+                  child: Text(label,
+                      style: TextStyle(color: _p.label, fontSize: 13.5)),
+                ),
               ),
             ],
           ),
@@ -405,12 +410,13 @@ class _IntentSheetState extends State<IntentSheet> {
                 child: Semantics(
                   button: true,
                   selected: m == _selected,
-                  child: GestureDetector(
+                  label: '${m.label}${m == _selected ? '，已选中' : ''}'
+                      '${m == AiBoardMode.auto && m == _selected && _mode != null && _mode != AiBoardMode.auto ? '，当前识别为${_mode!.label}' : ''}',
+                  child: Pressable(
                     key: ValueKey('intent-mode-${m.name}'),
-                    behavior: HitTestBehavior.opaque,
                     onTap: () => _selectMode(m),
                     child: Container(
-                      constraints: const BoxConstraints(minHeight: 36),
+                      constraints: const BoxConstraints(minHeight: 44),
                       padding: const EdgeInsets.symmetric(
                           horizontal: 4, vertical: 7),
                       alignment: Alignment.center,
@@ -419,15 +425,19 @@ class _IntentSheetState extends State<IntentSheet> {
                             m == _selected ? _p.thumb : const Color(0x00000000),
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: Text(
-                        m.label,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: m == _selected ? _p.label : _p.secondaryLabel,
-                          fontSize: 13.5,
-                          fontWeight: m == _selected
-                              ? FontWeight.w600
-                              : FontWeight.w400,
+                      child: ExcludeSemantics(
+                        child: Text(
+                          m.label,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: m == _selected
+                                ? _p.label
+                                : _p.secondaryLabel,
+                            fontSize: 13.5,
+                            fontWeight: m == _selected
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                          ),
                         ),
                       ),
                     ),
@@ -501,18 +511,26 @@ class _IntentSheetState extends State<IntentSheet> {
             button: true,
             enabled: enabled,
             label: '发送',
-            child: GestureDetector(
+            child: Pressable(
               key: const Key('intent-send'),
-              behavior: HitTestBehavior.opaque,
               onTap: enabled ? _submit : null,
-              child: Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: enabled ? _p.accentFill : _p.accentFill.withValues(alpha: 0.35),
+              child: SizedBox(
+                width: 44,
+                height: 44,
+                child: Center(
+                  child: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: enabled
+                          ? _p.accentFill
+                          : _p.accentFill.withValues(alpha: 0.35),
+                    ),
+                    child: Icon(CupertinoIcons.arrow_up,
+                        size: 18, color: _p.onAccent),
+                  ),
                 ),
-                child: Icon(CupertinoIcons.arrow_up, size: 18, color: _p.onAccent),
               ),
             ),
           ),
@@ -525,9 +543,8 @@ class _IntentSheetState extends State<IntentSheet> {
     return Semantics(
       button: true,
       enabled: onTap != null,
-      child: GestureDetector(
+      child: Pressable(
         key: key == null ? null : Key(key),
-        behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 44),

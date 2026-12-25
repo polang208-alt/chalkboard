@@ -9,6 +9,7 @@ import 'chalk_presets.dart';
 import 'chalk_theme.dart';
 import 'chalk_tray.dart';
 import 'chrome/chrome_types.dart';
+import 'pressable.dart';
 
 /// 紧凑工具坞：默认只占 56pt，容器由父级 ChromeGlass 提供。
 ///
@@ -131,9 +132,9 @@ class CompactDock extends StatelessWidget {
     return Semantics(
       button: true,
       label: eraser ? '当前板擦，打开粉笔盒选笔' : '当前$_label，打开粉笔盒',
-      child: GestureDetector(
+      child: Pressable(
         key: const Key('dock-chalk'),
-        behavior: HitTestBehavior.opaque,
+        haptic: false,
         onTap: onOpenTray,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
@@ -223,9 +224,9 @@ class CompactDock extends StatelessWidget {
     return Semantics(
       button: true,
       label: label,
-      child: GestureDetector(
+      child: Pressable(
         key: key,
-        behavior: HitTestBehavior.opaque,
+        haptic: false,
         onTap: onTap,
         child: SizedBox(
           width: 44,
@@ -250,9 +251,9 @@ class CompactDock extends StatelessWidget {
       button: true,
       label: label,
       enabled: enabled,
-      child: GestureDetector(
+      child: Pressable(
         key: key,
-        behavior: HitTestBehavior.opaque,
+        haptic: false,
         onTap: enabled ? onTap : null,
         child: SizedBox(
           width: 44,
@@ -268,9 +269,9 @@ class CompactDock extends StatelessWidget {
     return Semantics(
       button: true,
       label: 'AI 对话：单击打开，长按智能完善当前板',
-      child: GestureDetector(
+      child: Pressable(
         key: const Key('ai-fab'),
-        behavior: HitTestBehavior.opaque,
+        haptic: false,
         onTap: aiBusy ? null : onAi,
         onLongPress: (aiBusy || onAiLongPress == null) ? null : onAiLongPress,
         child: Container(

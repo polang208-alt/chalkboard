@@ -6,6 +6,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import '../app_palette.dart';
 import '../chrome/chrome.dart';
 import '../../draw/doodle_router.dart' show DoodleRouter;
+import '../pressable.dart';
 
 /// 「画一张」输入 sheet：一句中文 → 本地类别路由 → 逐笔写到当前板。
 /// 全程离线，不发任何请求；重复画是追加，不清空用户已有笔迹。
@@ -164,10 +165,10 @@ class _DoodleSheetState extends State<DoodleSheet> {
     return Semantics(
       button: true,
       label: text,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: Pressable(
         onTap: () => setState(() => _ctrl.text = text),
         child: Container(
+          constraints: const BoxConstraints(minHeight: 44),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
           decoration: BoxDecoration(
             color: _p.chip,
@@ -187,9 +188,8 @@ class _DoodleSheetState extends State<DoodleSheet> {
     return Semantics(
       button: true,
       label: label,
-      child: GestureDetector(
+      child: Pressable(
         key: const Key('doodle-draw'),
-        behavior: HitTestBehavior.opaque,
         onTap: _busy ? null : (done ? widget.onClose : () => _draw(close: true)),
         child: Container(
           constraints: const BoxConstraints(minHeight: 52),
@@ -214,9 +214,8 @@ class _DoodleSheetState extends State<DoodleSheet> {
     return Semantics(
       button: true,
       label: '换一张',
-      child: GestureDetector(
+      child: Pressable(
         key: const Key('doodle-reroll'),
-        behavior: HitTestBehavior.opaque,
         onTap: _busy
             ? null
             : () {
@@ -244,9 +243,8 @@ class _DoodleSheetState extends State<DoodleSheet> {
     return Semantics(
       button: true,
       label: '让 AI 排场景',
-      child: GestureDetector(
+      child: Pressable(
         key: const Key('doodle-ask-ai'),
-        behavior: HitTestBehavior.opaque,
         onTap: _busy ? null : widget.onAskAi,
         child: SizedBox(
           height: 44,
@@ -264,8 +262,7 @@ class _DoodleSheetState extends State<DoodleSheet> {
     return Semantics(
       button: true,
       label: '关闭',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: Pressable(
         onTap: widget.onClose,
         child: SizedBox(
           width: 44,

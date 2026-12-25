@@ -135,10 +135,13 @@ void main() {
     expect(find.textContaining('整图骨架化描摹'), findsNothing,
         reason: '描述性文字不再堆在设置页');
 
+    // 主设置页不再堆描述性文字；使用说明改为任务导向并收进「关于」。
+    await _scrollTo(tester, find.byKey(const Key('settings-guide')));
     await tester.tap(find.byKey(const Key('settings-guide')));
     await tester.pumpAndSettle();
     expect(find.text('使用说明'), findsOneWidget);
-    expect(find.textContaining('整图骨架化描摹'), findsOneWidget);
+    expect(find.textContaining('按想做的事找步骤即可'), findsOneWidget);
+    expect(find.textContaining('整图骨架化描摹'), findsNothing);
 
     await tester.tap(find.byKey(const Key('guide-back')));
     await tester.pumpAndSettle();
@@ -177,12 +180,12 @@ void main() {
     expect(loadMachineBrush(), BrushKind.chalkDry);
     expect(kv.read(kMachineBrushKey), 'chalk_dry');
 
-    // 导航栏按钮在 veneer 上由原生层绘制，没有 key：按图标找。
-    await tester.tap(find.descendant(
-        of: find.byType(SettingsPage),
-        matching: find.byIcon(CupertinoIcons.question_circle)));
+    // 使用说明在「关于」分组：滚到该行再点。
+    final guide = find.byKey(const Key('settings-guide'));
+    await _scrollTo(tester, guide);
+    await tester.tap(guide);
     await tester.pumpAndSettle();
-    expect(find.textContaining('整图骨架化描摹'), findsOneWidget);
+    expect(find.textContaining('按想做的事找步骤即可'), findsOneWidget);
 
     await tester.tap(find.descendant(
         of: find.byType(GuidePage),
@@ -196,6 +199,10 @@ void main() {
     AiConfig.save(
         const AiConfig(endpoint: 'https://x/v1', apiKey: '', model: 'm'));
     await _openSettingsVeneer(tester);
+    final entry = find.byKey(const Key('settings-ai'));
+    await _scrollTo(tester, entry);
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
 
     final title = find.text('输出上限');
     final lastOption = find.text('32K');
@@ -229,6 +236,10 @@ void main() {
     addTearDown(() => JevConfig.save(
         const JevConfig(endpoint: '', token: '', model: '')));
     await _openSettings(tester);
+    await _scrollTo(tester, find.byKey(const Key('settings-ai')));
+    await tester.tap(find.byKey(const Key('settings-ai')));
+    await tester.pumpAndSettle();
+    expect(find.text('高级 · AI 配置'), findsOneWidget);
 
     final header = find.text('意图路由 · JEV（可选）');
     await _scrollTo(tester, header);
@@ -295,6 +306,14 @@ void main() {
         endpoint: 'https://example.test/v1', apiKey: 'k', model: 'm'));
     await _openSettings(tester);
 
+    // 主设置只露一行入口与当前状态；点进子页才是 AI 表单。
+    final entry = find.byKey(const Key('settings-ai'));
+    await _scrollTo(tester, entry);
+    expect(find.textContaining('已配置'), findsOneWidget);
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
+    expect(find.text('高级 · AI 配置'), findsOneWidget);
+
     // 「显示密钥」不再独占一行；输入框右侧是眼睛按钮。
     expect(find.text('显示密钥'), findsNothing);
     final eye = find.byKey(const Key('ai-key-eye'));
@@ -303,6 +322,80 @@ void main() {
 
     // 页脚不再复述端点与模型（它们就在上方输入框里）。
     expect(find.textContaining('已保存：'), findsNothing);
+  });
+
+  testWidgets('设置页：主设置收敛为日常四组，AI 与技术信息不在主列表', (tester) async {
+    final prevAi = AiConfig.load();
+    addTearDown(() => prevAi == null
+        ? AiConfig.save(const AiConfig(endpoint: '', apiKey: '', model: ''))
+        : AiConfig.save(prevAi));
+    AiConfig.save(const AiConfig(endpoint: '', apiKey: '', model: ''));
+    await _openSettings(tester);
+
+    expect(find.text('外观'), findsOneWidget);
+    expect(find.text('描摹与笔触'), findsOneWidget);
+    expect(find.text('高级'), findsOneWidget);
+    expect(find.text('关于'), findsOneWidget);
+    expect(find.text('图片描摹模式'), findsNothing);
+    expect(find.text('AI 配置 · 真实模型'), findsNothing);
+    expect(find.text('意图路由 · JEV（可选）'), findsNothing);
+    expect(find.text('端点'), findsNothing);
+    expect(find.text('API Key'), findsNothing);
+    expect(find.textContaining('perfect-freehand'), findsNothing);
+    expect(find.textContaining('github.com'), findsNothing);
+
+    await _scrollTo(tester, find.byKey(const Key('settings-ai')));
+    expect(find.text('未配置'), findsOneWidget);
+  });
+
+  testWidgets('设置页：AI 入口显示状态进入高级子页；技术信息进入开源许可子页',
+      (tester) async {
+    final prevAi = AiConfig.load();
+    final prevJev = JevConfig.load();
+    addTearDown(() {
+      if (prevAi == null) {
+        AiConfig.save(const AiConfig(endpoint: '', apiKey: '', model: ''));
+      } else {
+        AiConfig.save(prevAi);
+      }
+      if (prevJev == null) {
+        JevConfig.save(
+            const JevConfig(endpoint: '', token: '', model: ''));
+      } else {
+        JevConfig.save(prevJev);
+      }
+    });
+    AiConfig.save(const AiConfig(
+        endpoint: 'https://api.example.com/v1', apiKey: '', model: 'm'));
+    await _openSettings(tester);
+
+    final aiEntry = find.byKey(const Key('settings-ai'));
+    await _scrollTo(tester, aiEntry);
+    expect(find.textContaining('已配置'), findsOneWidget);
+    await tester.tap(aiEntry);
+    await tester.pumpAndSettle();
+    expect(find.text('高级 · AI 配置'), findsOneWidget);
+    expect(find.text('AI 模型'), findsOneWidget);
+    await _scrollTo(tester, find.text('输出上限'));
+    expect(find.text('输出上限'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('ai-settings-back')));
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsPage), findsOneWidget);
+
+    final techEntry = find.byKey(const Key('settings-tech'));
+    await tester.ensureVisible(techEntry);
+    await tester.pumpAndSettle();
+    await tester.tap(techEntry);
+    await tester.pumpAndSettle();
+    expect(find.text('开源许可与技术说明'), findsOneWidget);
+    expect(find.textContaining('Make Me a Hanzi'), findsOneWidget);
+    expect(find.textContaining('perfect-freehand'), findsOneWidget);
+    expect(find.textContaining('github.com/polang208-alt/chalkboard'),
+        findsOneWidget);
+    expect(find.byKey(const Key('about-tech-source')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('about-tech-back')));
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsPage), findsOneWidget);
   });
 
   testWidgets('大号字体（2.0×）：设置页整页滚动无溢出', (tester) async {
@@ -326,5 +419,62 @@ void main() {
       }
     }
     expect(find.text('关于'), findsOneWidget);
+  });
+
+  testWidgets('大号字体（2.0×）：高级 AI 配置子页整页滚动无溢出', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _openSettings(tester);
+    final entry = find.byKey(const Key('settings-ai'));
+    await _scrollTo(tester, entry);
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
+    expect(find.text('高级 · AI 配置'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    final position =
+        tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+    for (var i = 0; i < 30; i++) {
+      if (position.pixels >= position.maxScrollExtent) break;
+      position.jumpTo((position.pixels + 320)
+          .clamp(position.minScrollExtent, position.maxScrollExtent)
+          .toDouble());
+      await tester.pump();
+      final error = tester.takeException();
+      if (error != null) {
+        fail('滚动到 ${position.pixels} 溢出：\n'
+            '${error is FlutterError ? error.toStringDeep() : error}');
+      }
+    }
+    expect(find.text('意图路由 · JEV（可选）'), findsOneWidget);
+  });
+
+  testWidgets('大号字体（2.0×）：开源许可与技术说明子页滚动无溢出', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _openSettings(tester);
+    final tech = find.byKey(const Key('settings-tech'));
+    await tester.ensureVisible(tech);
+    await tester.pumpAndSettle();
+    await tester.tap(tech);
+    await tester.pumpAndSettle();
+    expect(find.text('开源许可与技术说明'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    final position =
+        tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+    for (var i = 0; i < 10; i++) {
+      if (position.pixels >= position.maxScrollExtent) break;
+      position.jumpTo((position.pixels + 260)
+          .clamp(position.minScrollExtent, position.maxScrollExtent)
+          .toDouble());
+      await tester.pump();
+      final error = tester.takeException();
+      if (error != null) {
+        fail('滚动到 ${position.pixels} 溢出：\n'
+            '${error is FlutterError ? error.toStringDeep() : error}');
+      }
+    }
+    expect(find.text('数据与隐私'), findsOneWidget);
   });
 }

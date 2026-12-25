@@ -25,8 +25,9 @@ TrashedProject _trashed(String id, String name, {int daysAgo = 2}) =>
         DateTime.now().subtract(Duration(days: daysAgo)));
 
 /// 把页面推到根路由之上（页面内部 pop 回根，避免测试里 pop 唯一路由）。
-Future<void> _pumpPage(WidgetTester tester, ProjectsPage page) async {
-  tester.view.physicalSize = const Size(390, 844);
+Future<void> _pumpPage(WidgetTester tester, ProjectsPage page,
+    {Size size = const Size(390, 844)}) async {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(CupertinoApp(
@@ -207,6 +208,46 @@ void main() {
     expect(find.byKey(const Key('project-notice')), findsOneWidget);
     expect(find.text('已重命名为「新名字」'), findsOneWidget);
     await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('横屏 + 大字号：重命名弹窗内容可滚动、空名称错误态不溢出', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _pumpPage(
+      tester,
+      ProjectsPage(
+        multiProject: true,
+        currentId: 'a',
+        loadList: () async => [_meta('a', '项目 A')],
+        loadTrash: () async => const [],
+        readThumb: (_) async => null,
+        onOpen: (_) async => true,
+        onCreate: (_, __) async => null,
+        onRename: (_, __) async => null,
+        onDuplicate: (_) async => null,
+        onTrash: (_) async => false,
+        onRestore: (_) async => false,
+        onDestroy: (_) async => false,
+      ),
+      size: const Size(844, 420),
+    );
+
+    await tester.longPress(find.text('项目 A'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('重命名'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(find.text('重命名黑板'), findsOneWidget);
+    expect(find.byKey(const Key('rename-dialog-scroll')), findsOneWidget);
+
+    final field = find.descendant(
+        of: find.byType(CupertinoAlertDialog),
+        matching: find.byType(CupertinoTextField));
+    await tester.enterText(field, '');
+    await tester.tap(find.text('存储'));
+    await tester.pumpAndSettle();
+    expect(find.text('名称不能为空'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('卡片菜单：移入最近删除 → onTrash', (tester) async {

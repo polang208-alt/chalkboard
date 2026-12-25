@@ -151,7 +151,8 @@ class ChromePage extends StatelessWidget {
         onPressed: a.menu != null
             ? () => showChromeMenu(context, title: a.menuTitle, items: a.menu!)
             : a.onPressed,
-        child: Icon(a.icon, size: 22, color: a.tint ?? p.label),
+        child: Icon(a.icon,
+            size: 22, color: a.tint ?? p.label, semanticLabel: a.label),
       );
 }
 

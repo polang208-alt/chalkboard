@@ -2,10 +2,23 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../app_palette.dart';
 import '../chrome/chrome.dart';
+import '../pressable.dart';
+import '../readable_width.dart';
 
-/// 使用说明：设置页里各功能的解释文字都搬到这里，设置页只留控件。
-class GuidePage extends StatelessWidget {
-  const GuidePage({super.key});
+/// 使用说明：任务导向的短步骤，技术细节折叠在末尾。
+///
+/// 可从设置页的「关于」或画布「更多」直接进入；返回按钮回到调用方。
+class GuidePage extends StatefulWidget {
+  const GuidePage({super.key, this.backLabel = '设置'});
+
+  final String backLabel;
+
+  @override
+  State<GuidePage> createState() => _GuidePageState();
+}
+
+class _GuidePageState extends State<GuidePage> {
+  bool _showTech = false;
 
   @override
   Widget build(BuildContext context) {
@@ -16,88 +29,190 @@ class GuidePage extends StatelessWidget {
         TextStyle(color: p.secondaryLabel, fontSize: 14, height: 1.6);
     return ChromePage(
       title: '使用说明',
-      backLabel: '设置',
+      backLabel: widget.backLabel,
       backKey: const Key('guide-back'),
       onBack: () => Navigator.of(context).maybePop(),
       child: ListView(
         // padding 留空：自动消费导航栏与底部安全区。
         children: [
-          for (final (title, body) in _sections)
-            CupertinoListSection.insetGrouped(
-              backgroundColor: p.page,
-              decoration: BoxDecoration(
-                color: p.card,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              hasLeading: false,
-              header: Text(title, style: headerStyle),
+          ReadableWidth(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Text(body, style: bodyStyle),
+                  padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+                  child: Text('按想做的事找步骤即可，不用从头读。',
+                      style: TextStyle(color: p.tertiaryLabel, fontSize: 13)),
                 ),
+                for (final section in _guideSections)
+                  _section(
+                    p,
+                    section.title,
+                    headerStyle: headerStyle,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (var i = 0; i < section.steps.length; i++) ...[
+                              if (i > 0) const SizedBox(height: 10),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  SizedBox(
+                                    width: 24,
+                                    child: Text('${i + 1}',
+                                        style: TextStyle(
+                                            color: p.accent,
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w600,
+                                            height: 1.6)),
+                                  ),
+                                  Expanded(
+                                    child: Text(section.steps[i],
+                                        style: bodyStyle),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                _section(
+                  p,
+                  '技术说明（一般不用看）',
+                  headerStyle: headerStyle,
+                  children: [
+                    Semantics(
+                      button: true,
+                      label: '技术说明（一般不用看）',
+                      value: _showTech ? '已展开' : '已收起',
+                      child: Pressable(
+                        key: const Key('guide-tech-toggle'),
+                        onTap: () => setState(() => _showTech = !_showTech),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 14),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text('展开技术细节',
+                                    style: TextStyle(
+                                        color: p.label,
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w500)),
+                              ),
+                              Icon(
+                                _showTech
+                                    ? CupertinoIcons.chevron_up
+                                    : CupertinoIcons.chevron_down,
+                                size: 16,
+                                color: p.secondaryLabel,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (_showTech)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (final line in _techNotes)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Text('· $line',
+                                    style: TextStyle(
+                                        color: p.secondaryLabel,
+                                        fontSize: 13,
+                                        height: 1.55)),
+                              ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 32),
               ],
             ),
-          const SizedBox(height: 32),
+          ),
         ],
       ),
     );
   }
+
+  Widget _section(
+    AppPalette p,
+    String title, {
+    required TextStyle headerStyle,
+    required List<Widget> children,
+  }) {
+    return CupertinoListSection.insetGrouped(
+      backgroundColor: p.page,
+      decoration: BoxDecoration(
+        color: p.card,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      separatorColor: p.separator,
+      hasLeading: false,
+      header: Text(title, style: headerStyle),
+      children: children,
+    );
+  }
 }
 
-/// （标题, 正文）：标题与设置页的分组一致（粉笔盒在设置页没有独立分组）。
-const List<(String, String)> _sections = <(String, String)>[
-  (
-    '图片描摹模式',
-    '临摹：整图骨架化描摹，保留你的字迹形态（适合涂鸦、图形、签名，'
-        '受照片质量影响）。iOS 端默认应用内推理（离线，随包内置模型）。\n'
-        '誊写重写：自动识别文字行，汉字按标准板书笔顺重写为工整粉笔字'
-        '（标点与数字用自绘笔画；未检出文字行时自动按临摹处理）。\n'
-        '描摹不依赖任何字体；iOS 端除 OCR 外完全离线。',
-  ),
-  (
-    '誊写 OCR 语言',
-    '默认模型覆盖中文、英文与日文；韩文需切换到随包韩文模型。'
-        '切换只影响照片誊写，手写临摹不受影响。',
-  ),
-  (
-    '笔触粗细',
-    '临摹与誊写共用的粉笔笔画粗细。默认 1.0× 匹配原图检测到的'
-        '笔画粗细（临摹用距离变换、誊写复用同一来源）；若字迹细、笔画'
-        '粘连，往「细」调。预览用真实渲染管线画出当前设置下的笔触，'
-        '切换「AI 与描摹的笔刷」时预览会跟着变。',
-  ),
-  (
-    'AI 与描摹的笔刷',
-    'AI 落笔、照片描摹、涂鸦导入的笔画用哪种笔刷渲染：'
-        '「细腻」是原有观感，「粗糙」边缘毛糙、带石板孔隙、轻重有浓淡。'
-        '只影响新写的笔画；手写粉笔在黑板的粉笔盒里长按某支粉笔单独设置。',
-  ),
-  (
-    'AI 配置 · 真实模型',
-    '单击 AI 钮打开对话，输入需求后可确认或更改类型。画图和图解只发送文字，逐步画在当前板；'
-        '只有选择「当前板」提交时才会发送板面截图和相关上下文，需要支持图片的模型。'
-        '长按 AI 钮是「智能完善当前板」的快捷方式，面板里也有同一个动作。\n'
-        '「思考」对应推理型模型（nemotron / o 系列 / Qwen3-thinking / GLM 等）：'
-        '它们常把 token 花在推理上，正文为空——此时会提示「只返回了推理」；'
-        '选「关闭」会发 reasoning.enabled=false 与 '
-        'chat_template_kwargs.enable_thinking=false，'
-        '端点忽略这两项时仍然无效，那就换个非推理模型。\n'
-        '「输出上限」选自动时由模型端点决定；只有选了具体档位，应用才发送 token 上限。\n'
-        'web 端浏览器直连要求端点支持 CORS：OpenRouter ✓ / '
-        'SiliconFlow ✓ / OpenAI 官方端点 ✗；iOS 无此限制。'
-        '端点由你自己填，配置只保存在本设备。',
-  ),
-  (
-    '意图路由 · JEV（可选）',
-    '可选的意图识别与 agent 角色路由端点（System One / JEV），只做判断，不画图、不读板面。\n'
-        '没配 Token 时不发任何请求，全部走本地规则。\n'
-        '配了之后：输入停顿时预判任务类型与发送范围，提交时决定 agent 角色；'
-        '失败或拿不准自动回本地规则。',
-  ),
-  (
-    '粉笔盒',
-    '黑板底部的粉笔盒长按某支粉笔可以改颜色、粗细档位、备注名和笔刷；'
-        '最多 12 支。设置里不再单独放一份。',
-  ),
+class _GuideSection {
+  const _GuideSection(this.title, this.steps);
+
+  final String title;
+  final List<String> steps;
+}
+
+const List<_GuideSection> _guideSections = <_GuideSection>[
+  _GuideSection('打开就能写画', [
+    '手指或 Apple Pencil 直接在黑板上写、画。',
+    '底部工具坞可换粉笔、板擦与撤销 / 重做；点粉笔打开粉笔盒。',
+    '点左上角「我的黑板」新建或切换黑板；点顶部标题切换板与模式。',
+    '「更多」里可以分享、照片描摹、清空当前板或进入设置。',
+  ]),
+  _GuideSection('想画一张图 / 做黑板报', [
+    '点底部 AI 按钮，输入想画的内容，比如「画一只橘猫」「做一张关于春天的黑板报」。',
+    '确认类型（画图 / 图解 / 当前板）后发送。画图与图解只发送文字，内容逐步落在当前板。',
+    '长按 AI 按钮，或在对话里选「当前板」，可以让 AI 整理并完善当前画面；「当前板」会发送板面截图。',
+    'AI 正在画时可以停止；结果不满意可用工具坞的撤销。',
+  ]),
+  _GuideSection('想描摹照片或画作', [
+    '点「更多 → 照片描摹」，从相册选择图片。',
+    '默认「自动」会按图片内容选临摹、誊写或线稿，也可以在面板顶部手动改：'
+        '临摹照着原图轮廓画；誊写识别文字并用工整粉笔字重写；线稿把照片或画作转成线条（可选线条或带明暗的素描）。',
+    '预览满意后点「放到当前板」。识别文字需要几秒钟，全部在本机完成。',
+  ]),
+  _GuideSection('换外观、笔触和粉笔', [
+    '设置 → 外观：切换跟随系统 / 浅色 / 深色，以及粉笔黄、蓝、绿、橙四种强调色。',
+    '设置 → 描摹与笔触：调整描摹方式、线稿风格、识别语言、笔触粗细和 AI / 描摹笔刷，改动即时生效。',
+    '长按底部粉笔盒里的某支粉笔，可改颜色、粗细、备注名和笔刷。',
+  ]),
+  _GuideSection('连不上 AI 或结果不理想', [
+    '先到 设置 → 高级 · AI 配置，确认端点、模型（以及需要时的 API Key）已填写，再点「测试连接」。',
+    '若提示「只返回了推理」，把「思考」选为「关闭」，或换一个非推理模型。',
+    '画图 / 图解只需要文字能力；使用「当前板」需要支持图片输入的模型。',
+    '照片描摹和 OCR 在本机运行，不需要联网。',
+  ]),
+];
+
+const List<String> _techNotes = <String>[
+  '设置与密钥只保存在本设备；使用 AI 时，请求会直接发送到你填写的端点。',
+  '输出上限选「自动」时由模型端点决定；选具体档位后才会发送 token 上限。',
+  '「思考 → 关闭」会发送 reasoning.enabled=false 与 '
+      'chat_template_kwargs.enable_thinking=false；端点忽略这两项时，仍可能把 token 花在推理上。',
+  '网页版从浏览器直连端点需要端点支持 CORS（如 OpenRouter、SiliconFlow）；iOS 无此限制。',
+  '意图路由 · JEV 是可选的 System One 端点：只预判任务类型、发送范围与 agent 角色，'
+      '不读板面也不画图；未填 Token 或请求失败时自动回到本地规则。',
+  '誊写笔画中线数据取自 Make Me a Hanzi，字形源自 Arphic 字体，'
+      '按 Arphic Public License 1999 分发。',
 ];

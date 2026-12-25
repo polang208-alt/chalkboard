@@ -6,6 +6,7 @@ import 'package:chalkboard_mvp/infinite/infinite_view.dart';
 import 'package:chalkboard_mvp/ui/board_page.dart';
 import 'package:chalkboard_mvp/ui/compact_dock.dart';
 import 'package:chalkboard_mvp/ui/home.dart';
+import 'package:chalkboard_mvp/ui/pressable.dart';
 import 'package:chalkboard_mvp/ui/studio_mode.dart';
 
 Future<void> _pumpHome(WidgetTester tester) {
@@ -62,7 +63,7 @@ void main() {
       await _pumpHome(tester);
 
       bool enabled(String key) =>
-          tester.widget<GestureDetector>(find.byKey(Key(key))).onTap != null;
+          tester.widget<Pressable>(find.byKey(Key(key))).onTap != null;
       final doc =
           tester.widget<BoardPage>(find.byType(BoardPage).first).engine.doc;
       expect(enabled('undo'), isFalse);
@@ -416,7 +417,31 @@ void main() {
       await tester.tap(find.byKey(const Key('top-more')));
       await tester.pumpAndSettle();
       expect(find.text('板书讲解实验'), findsNothing);
+      expect(find.text('使用说明'), findsOneWidget);
       expect(find.text('设置'), findsOneWidget);
+    });
+
+    testWidgets('使用说明可从画布「更多」直达并返回画布', (tester) async {
+      await _pumpHome(tester);
+      await tester.tap(find.byKey(const Key('top-more')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('使用说明'));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+
+      expect(find.text('使用说明'), findsOneWidget);
+      expect(find.textContaining('按想做的事找步骤即可'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('guide-back')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('top-more')), findsOneWidget);
+    });
+
+    testWidgets('Cupertino 兜底：画布导航图标动作带读屏标签', (tester) async {
+      await _pumpHome(tester);
+      final semantics = tester.ensureSemantics();
+      expect(find.bySemanticsLabel('打开我的黑板'), findsOneWidget);
+      expect(find.bySemanticsLabel('更多黑板操作'), findsOneWidget);
+      semantics.dispose();
     });
 
     testWidgets('文档动作收进更多；清空先弹确认', (tester) async {

@@ -70,8 +70,12 @@ void main() {
       expect(find.byIcon(CupertinoIcons.check_mark), findsOneWidget,
           reason: '选中色块应有对勾，白色也能看出来');
 
-      // 第 6 个色板是橙色 0xFFF2B880
-      await tester.tap(find.byKey(const ValueKey('chalk-swatch-5')));
+      // 第 6 个色板是橙色 0xFFF2B880；命中区 44pt，点圆点边缘也命中。
+      final swatch = find.byKey(const ValueKey('chalk-swatch-5'));
+      expect(tester.getSize(swatch).width, greaterThanOrEqualTo(44));
+      expect(tester.getSize(swatch).height, greaterThanOrEqualTo(44));
+      final swatchRect = tester.getRect(swatch);
+      await tester.tapAt(swatchRect.bottomRight - const Offset(2, 2));
       await tester.pump();
       expect(find.text('浅橙 · 50 档'), findsOneWidget);
       await tester.tap(find.byKey(const Key('chalk-close')));

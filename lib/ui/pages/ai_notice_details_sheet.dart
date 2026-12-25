@@ -4,6 +4,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import '../app_palette.dart';
 import '../chrome/chrome.dart';
 import '../controllers/ai_notice.dart';
+import '../pressable.dart';
 
 /// AI 操作详情：默认提示只给一句回执，读板内容、清单、告警和诊断信息放这里。
 class AiNoticeDetailsSheet extends StatefulWidget {
@@ -141,23 +142,26 @@ class _AiNoticeDetailsSheetState extends State<AiNoticeDetailsSheet> {
                         const SizedBox(height: 8),
                         Align(
                           alignment: Alignment.centerLeft,
-                          child: GestureDetector(
-                            key: const Key('ai-details-copy'),
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () async {
-                              await Clipboard.setData(
-                                  ClipboardData(text: n.diagnosticText));
-                              if (mounted) setState(() => _copied = true);
-                            },
-                            child: SizedBox(
-                              height: 44,
-                              child: Center(
-                                child: Text(
-                                  _copied ? '已复制' : '复制诊断信息',
-                                  style: TextStyle(
-                                      color: _p.accent,
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600),
+                          child: Semantics(
+                            button: true,
+                            label: _copied ? '已复制' : '复制诊断信息',
+                            child: Pressable(
+                              key: const Key('ai-details-copy'),
+                              onTap: () async {
+                                await Clipboard.setData(
+                                    ClipboardData(text: n.diagnosticText));
+                                if (mounted) setState(() => _copied = true);
+                              },
+                              child: SizedBox(
+                                height: 44,
+                                child: Center(
+                                  child: Text(
+                                    _copied ? '已复制' : '复制诊断信息',
+                                    style: TextStyle(
+                                        color: _p.accent,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600),
+                                  ),
                                 ),
                               ),
                             ),
@@ -215,9 +219,8 @@ class _AiNoticeDetailsSheetState extends State<AiNoticeDetailsSheet> {
     return Semantics(
       button: true,
       label: '关闭',
-      child: GestureDetector(
+      child: Pressable(
         key: const Key('ai-details-close'),
-        behavior: HitTestBehavior.opaque,
         onTap: () => Navigator.of(context).pop(),
         child: SizedBox(
           width: 44,

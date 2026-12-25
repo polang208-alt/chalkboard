@@ -8,6 +8,7 @@ import '../../engine/stroke_renderer.dart';
 import '../app_palette.dart';
 import '../chalk_theme.dart';
 import '../chrome/chrome.dart';
+import '../pressable.dart';
 import '../studio_mode.dart';
 
 /// 「板组与模式」任务 sheet：模式切换、板导航、新增板、适合画面。
@@ -121,8 +122,7 @@ class BoardSheet extends StatelessWidget {
     return Semantics(
       button: true,
       label: '关闭',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: Pressable(
         onTap: onClose,
         child: SizedBox(
           width: 44,
@@ -165,8 +165,7 @@ class BoardSheet extends StatelessWidget {
       button: true,
       selected: active,
       label: label,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: Pressable(
         onTap: active ? null : () => onMode(m),
         child: Container(
           constraints: const BoxConstraints(minHeight: 44),
@@ -258,8 +257,7 @@ class BoardSheet extends StatelessWidget {
           Semantics(
             button: true,
             label: '适合画面',
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
+            child: Pressable(
               onTap: onZoomFit,
               child: Container(
                 constraints: const BoxConstraints(minHeight: 44),
@@ -299,8 +297,7 @@ class _BoardCell extends StatelessWidget {
       button: true,
       selected: active,
       label: '第${index + 1}块${active ? '，当前' : ''}',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: Pressable(
         onTap: onTap,
         child: Container(
           decoration: BoxDecoration(
@@ -357,8 +354,7 @@ class _AddBoardCell extends StatelessWidget {
     return Semantics(
       button: true,
       label: '新增一块板',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: Pressable(
         onTap: onTap,
         child: Container(
           decoration: BoxDecoration(

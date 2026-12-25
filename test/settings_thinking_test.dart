@@ -19,6 +19,13 @@ void main() {
     ));
     await tester.tap(find.text('go'));
     await tester.pumpAndSettle();
+    // AI 配置收进「高级 · AI 配置」子页。
+    final entry = find.byKey(const Key('settings-ai'));
+    await tester.scrollUntilVisible(entry, 300,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
   }
 
   testWidgets('思考开关：三档可选，改动后自动保存', (tester) async {
@@ -60,7 +67,7 @@ void main() {
     expect(AiConfig.load()?.maxOutputTokens, 32768);
   });
 
-  testWidgets('离开设置页时补写还没到防抖时间的改动', (tester) async {
+  testWidgets('离开高级 AI 配置时补写还没到防抖时间的改动', (tester) async {
     AiConfig.save(
         const AiConfig(endpoint: 'https://y/v1', apiKey: '', model: 'm'));
     await open(tester);
@@ -70,10 +77,10 @@ void main() {
 
     await tester.tap(find.text('开启'));
     await tester.pump(); // 还没到防抖时间就返回
-    await tester.tap(find.byKey(const Key('settings-back')));
+    await tester.tap(find.byKey(const Key('ai-settings-back')));
     await tester.pumpAndSettle();
 
-    expect(find.text('go'), findsOneWidget);
+    expect(find.byKey(const Key('settings-ai')), findsOneWidget);
     expect(AiConfig.load()?.thinking, ThinkingMode.on);
   });
 
