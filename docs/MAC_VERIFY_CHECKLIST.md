@@ -1,0 +1,36 @@
+# Mac / 真机待确认清单（第 0 批提审配置）
+
+> 记录：2026-12-25 · 对应提交 `316287d`（隐私清单、加密声明、本地化收口）
+> 状态：待 Mac 上确认。Windows 主机无法执行 Xcode Archive / Generate Privacy Report，以下逐项打勾并回填结果。
+> 相关审查：[HIG_LAYOUT_REVIEW.md](HIG_LAYOUT_REVIEW.md)
+
+## 1. 隐私清单合并（Xcode Archive）
+
+- [ ] 在 Mac 打开 `ios/Runner.xcworkspace`，选真机或 Any iOS Device，`Product → Archive`。
+- [ ] Organizer 选中本次 Archive，右键 `Generate Privacy Report`。
+- [ ] 报告包含 Runner 的 `PrivacyInfo.xcprivacy`：`NSPrivacyTracking = false`、`NSPrivacyCollectedDataTypes` 空、`NSPrivacyAccessedAPITypes` 含 `NSPrivacyAccessedAPICategoryUserDefaults → CA92.1`。
+- [ ] 核对插件自带清单的合并结果：`shared_preferences_foundation`（自带 `UserDefaults → 1C8F.1`）、`path_provider_foundation`、`image_picker_ios` 等，报告中无未申报 Required Reason API 的警告。
+- [ ] 检查 `Runner.app` 包根目录存在 `PrivacyInfo.xcprivacy`（Copy Bundle Resources 生效）。
+- [ ] 若 Privacy Report 报出其他 category（如文件时间戳等），在 app 级 `ios/Runner/PrivacyInfo.xcprivacy` 补对应 `NSPrivacyAccessedAPITypes` 后再 Archive。
+
+## 2. 出口合规与上传
+
+- [ ] 确认全 App 只使用系统标准 TLS/HTTPS 与系统加密（无自研或非标准加密算法）；如属实，`ITSAppUsesNonExemptEncryption = false` 正确。
+- [ ] 上传 TestFlight / App Store Connect 后不再出现加密合规问卷或警告。
+- [ ] App Privacy 问卷与实际一致：无统计 SDK；「当前板」仅在用户主动提交时把板面截图/文字发往用户自己配置的 AI 端点；若默认端点或后续统计指向己方，需重新申报。
+
+## 3. 本地化声明
+
+- [ ] `ios/Runner/Info.plist`：`CFBundleDevelopmentRegion = zh-Hans`、`CFBundleLocalizations = [zh-Hans]`；`project.pbxproj`：`developmentRegion` / `knownRegions` 为 `zh-Hans`。
+- [ ] 真机系统语言切到 English：主 app 与原生面板引擎都保持简体中文，系统控件 / 复制粘贴菜单为中文，无中英混排；切回中文正常。
+- [ ] App Store Connect 主语言选「简体中文」；以后如果补英文文案，再恢复 `Locale('en', 'US')` 与对应本地化声明。
+
+## 4. 第 0 批遗留的真机项
+
+- [ ] **S1 状态栏**：浅色主题进入画布 / 专注模式，状态栏图标在深色黑板上可读；切设置、我的黑板、深色主题同样正常。当前代码未做状态栏样式切换，确认后按 `HIG_LAYOUT_REVIEW.md` 的 S1 修复。
+- [ ] iOS 26 与较低支持版本真机启动正常（加入隐私清单后无启动 / 权限异常）。
+
+## 5. 结果回填
+
+- 通过项：在方框前注明「Mac 实测 ✅ 日期」。
+- 失败项：记录 Xcode 报错 / 报告截图 / 真机型号与系统版本，并回到 `HIG_LAYOUT_REVIEW.md` 对应条目修复。
