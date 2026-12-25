@@ -23,6 +23,7 @@ import 'package:flutter/material.dart';
 import '../ai/agent_roles.dart';
 import '../ai/ai_board_mode.dart';
 import '../ai/ai_config.dart';
+import '../ai/ai_storage.dart' as kv;
 import '../ai/ai_task.dart' show TransformPlan;
 import '../ai/board_capture.dart';
 import '../ai/board_annotations.dart';
@@ -108,6 +109,9 @@ import 'pages/visual_explanation_page.dart';
 import 'sheets/sheet_app.dart';
 import 'studio_mode.dart';
 
+/// 首次进入空画板的上手提示是否已读（本机）。
+const String kOnboardingHintSeenKey = 'onboarding.canvas_hint.v1';
+
 /// 壳层：安静的顶栏 + 常驻粉笔槽 + 两种画布 surface。
 ///
 /// 模式1（板组）与模式2（无限画布）各自的指针状态机在各自 surface 内，
@@ -174,6 +178,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   final VisualLessonController _lesson = VisualLessonController();
 
   // ---- AI 助理 ----
+
+  /// 首次进入空画板的上手提示（读完或第一次落笔后不再出现）。
+  bool _showOnboarding = false;
 
   /// 按需粉笔盒是否展开。默认收起，选完自动关。
   bool _trayOpen = false;
@@ -256,6 +263,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     }
     _mode = loadStudioMode();
     _bootMode = _mode;
+    _showOnboarding = kv.read(kOnboardingHintSeenKey) != '1';
     _pages.addListener(() {
       if (!_pages.hasClients) return;
       final p = _pages.page;
@@ -2836,7 +2844,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                      color: Color(0xB8FFFFFF), fontSize: 12.5, height: 1.35),
+                      color: Color(0xB8FFFFFF), fontSize: 13, height: 1.35),
                 ),
               )
             else if (current == 0 && waited >= 8)
@@ -2847,7 +2855,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                      color: Color(0xB8FFFFFF), fontSize: 12.5, height: 1.35),
+                      color: Color(0xB8FFFFFF), fontSize: 13, height: 1.35),
                 ),
               ),
             Row(
@@ -4136,7 +4144,11 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
               // （书写 / 导航 / 手掌），见 [_onFocusPressStart]。
               Listener(
                 behavior: HitTestBehavior.translucent,
-                onPointerDown: (e) => _canvasPointers.add(e.pointer),
+                onPointerDown: (e) {
+                  _canvasPointers.add(e.pointer);
+                  // 第一次在画布上落笔即收起上手提示并记住（不打断书写）。
+                  if (_showOnboarding) _dismissOnboarding();
+                },
                 onPointerUp: (e) => _canvasPointers.remove(e.pointer),
                 onPointerCancel: (e) => _canvasPointers.remove(e.pointer),
                 child: surface,
@@ -4308,12 +4320,13 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
             key: const Key('focus-exit'),
             behavior: HitTestBehavior.opaque,
             onTap: _onFocusHandleTap,
-            child: SizedBox(
-              height: 44,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
               child: Center(
                 child: Container(
-                  height: 30,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  constraints: const BoxConstraints(minHeight: 30),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   decoration: BoxDecoration(
                     color: const Color(0xB3161F1A),
                     borderRadius: BorderRadius.circular(15),
@@ -4334,7 +4347,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                       Text('退出专注',
                           style: TextStyle(
                               color: ChalkColors.muted,
-                              fontSize: 11,
+                              fontSize: 12,
                               fontWeight: FontWeight.w500,
                               letterSpacing: 0.3)),
                     ],
@@ -4359,10 +4372,99 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     }
     // 描摹/导出等非 AI 状态：保留原有顶部状态条。
     final ts = _traceStatus;
-    if (ts == null) return const SizedBox.shrink();
+    if (ts == null) {
+      if (!_focusMode && _showOnboarding && _activeDoc.isEmpty) {
+        return Center(child: _onboardingCard());
+      }
+      return const SizedBox.shrink();
+    }
     return IgnorePointer(
       child: Center(
         child: _chipBody(ts),
+      ),
+    );
+  }
+
+  void _dismissOnboarding() {
+    if (!_showOnboarding) return;
+    kv.write(kOnboardingHintSeenKey, '1');
+    if (!mounted) return;
+    setState(() => _showOnboarding = false);
+  }
+
+  /// 空板首次进入横幅：三件事一句说清；只占顶部，不挡底部落笔区；
+  /// 点「知道了」或第一次在画布上落笔即收起，本机记住不再出现。
+  Widget _onboardingCard() {
+    final maxWidth = math.min(MediaQuery.sizeOf(context).width - 32, 380.0);
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth),
+      child: Container(
+        key: const Key('onboarding-hint'),
+        padding: const EdgeInsets.fromLTRB(14, 12, 4, 10),
+        decoration: BoxDecoration(
+          color: const Color(0xE6161F1A),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0x33F6F1E4)),
+          boxShadow: const [
+            BoxShadow(color: Color(0x40000000), blurRadius: 14),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              '直接写画，也可以让 AI 来',
+              style: TextStyle(
+                  color: ChalkColors.cream,
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
+                  height: 1.35),
+            ),
+            const SizedBox(height: 2),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                const Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      '点 AI 说出想画的内容；「更多」里可导入照片描摹。',
+                      style: TextStyle(
+                          color: ChalkColors.secondary,
+                          fontSize: 12.5,
+                          height: 1.45),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Semantics(
+                  button: true,
+                  label: '知道了，关闭上手提示',
+                  child: GestureDetector(
+                    key: const Key('onboarding-dismiss'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _dismissOnboarding,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                          minWidth: 44, minHeight: 44),
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Text('知道了',
+                              style: TextStyle(
+                                  color: ChalkColors.cyan,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600)),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -4396,7 +4498,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
             Flexible(
               child: Text(
                 workingTitle(phase),
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                     color: Colors.white,
@@ -4409,16 +4511,19 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                 key: const Key('intent-cancel'),
                 behavior: HitTestBehavior.opaque,
                 onTap: _cancelIntent,
-                child: SizedBox(
-                  width: 44,
-                  height: 44,
+                child: ConstrainedBox(
+                  constraints:
+                      const BoxConstraints(minWidth: 44, minHeight: 44),
                   child: Center(
-                    child: Text(
-                      action,
-                      style: const TextStyle(
-                          color: Color(0xFF9FD8E8),
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      child: Text(
+                        action,
+                        style: const TextStyle(
+                            color: Color(0xFF9FD8E8),
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600),
+                      ),
                     ),
                   ),
                 ),
@@ -4467,8 +4572,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
             Expanded(
               child: Text(
                 notice.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                     color: Colors.white,
                     fontSize: 14,
@@ -4476,20 +4579,28 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
               ),
             ),
             if (hasDetails)
-              GestureDetector(
-                key: const Key('ai-notice-details'),
-                behavior: HitTestBehavior.opaque,
-                onTap: () => _onAiNoticeAction(notice, AiNoticeAction.details),
-                child: SizedBox(
-                  width: 44,
-                  height: 44,
-                  child: Center(
-                    child: Text(
-                      actionLabel(AiNoticeAction.details),
-                      style: const TextStyle(
-                          color: Color(0xFF9FD8E8),
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600),
+              Semantics(
+                button: true,
+                label: '查看详情',
+                child: GestureDetector(
+                  key: const Key('ai-notice-details'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () =>
+                      _onAiNoticeAction(notice, AiNoticeAction.details),
+                  child: ConstrainedBox(
+                    constraints:
+                        const BoxConstraints(minWidth: 44, minHeight: 44),
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: Text(
+                          actionLabel(AiNoticeAction.details),
+                          style: const TextStyle(
+                              color: Color(0xFF9FD8E8),
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -4541,7 +4652,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                     padding: const EdgeInsets.only(top: 3),
                     child: Text(
                       notice.title,
-                      maxLines: 2,
+                      maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                           color: Colors.white,
@@ -4571,10 +4682,10 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                 padding: const EdgeInsets.only(left: 26, right: 10, top: 2),
                 child: Text(
                   notice.body!,
-                  maxLines: 3,
+                  maxLines: 4,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                      color: Color(0xB8FFFFFF), fontSize: 12.5, height: 1.35),
+                      color: Color(0xB8FFFFFF), fontSize: 13, height: 1.35),
                 ),
               ),
             if (notice.actions.isNotEmpty)
@@ -4650,7 +4761,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                   child: Text(action,
                       style: const TextStyle(
                           color: Color(0xFF9FD8E8),
-                          fontSize: 12,
+                          fontSize: 13,
                           fontWeight: FontWeight.w600)),
                 ),
               ],
@@ -4692,7 +4803,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
                     style: const TextStyle(color: Colors.white70, fontSize: 12),
                   ),
                   const Text('CanvasKit/web 参考值，真机 Impeller 更快',
-                      style: TextStyle(color: Colors.white38, fontSize: 10)),
+                      style: TextStyle(color: Colors.white54, fontSize: 12)),
                 ],
               ),
       ),

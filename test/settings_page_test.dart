@@ -304,4 +304,27 @@ void main() {
     // 页脚不再复述端点与模型（它们就在上方输入框里）。
     expect(find.textContaining('已保存：'), findsNothing);
   });
+
+  testWidgets('大号字体（2.0×）：设置页整页滚动无溢出', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _openSettings(tester);
+    expect(tester.takeException(), isNull);
+
+    final position =
+        tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+    for (var i = 0; i < 30; i++) {
+      if (position.pixels >= position.maxScrollExtent) break;
+      position.jumpTo((position.pixels + 360)
+          .clamp(position.minScrollExtent, position.maxScrollExtent)
+          .toDouble());
+      await tester.pump();
+      final error = tester.takeException();
+      if (error != null) {
+        fail('滚动到 ${position.pixels} 溢出：\n'
+            '${error is FlutterError ? error.toStringDeep() : error}');
+      }
+    }
+    expect(find.text('关于'), findsOneWidget);
+  });
 }

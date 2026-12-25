@@ -32,9 +32,9 @@ class _SettingsPageState extends State<SettingsPage> {
   // ---- 统一色板下的列表配色（随外观 / 强调色变）----
   AppPalette get _p => AppPaletteScope.of(context);
   TextStyle get _headerStyle => TextStyle(
-      color: _p.tertiaryLabel, fontSize: 12, fontWeight: FontWeight.w600);
+      color: _p.tertiaryLabel, fontSize: 13, fontWeight: FontWeight.w600);
   TextStyle get _footerStyle =>
-      TextStyle(color: _p.tertiaryLabel, fontSize: 12, height: 1.5);
+      TextStyle(color: _p.tertiaryLabel, fontSize: 13, height: 1.5);
   TextStyle get _titleStyle => TextStyle(color: _p.label, fontSize: 16);
   TextStyle get _subStyle => TextStyle(color: _p.secondaryLabel, fontSize: 13);
   TextStyle get _inputStyle => TextStyle(color: _p.label, fontSize: 15);
@@ -300,12 +300,12 @@ class _SettingsPageState extends State<SettingsPage> {
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
             child: Text('描摹、笔触与 AI 偏好 · 本机保存',
-                style: TextStyle(color: _p.tertiaryLabel, fontSize: 12)),
+                style: TextStyle(color: _p.tertiaryLabel, fontSize: 13)),
           ),
           _section('外观', [
-            _tile(
-              title: '主题',
-              trailing: ChromeSegmented<AppearanceMode>(
+            _segmentedRow(
+              '主题',
+              ChromeSegmented<AppearanceMode>(
                 value: _appearance,
                 items: const {
                   AppearanceMode.system: '跟随系统',
@@ -348,9 +348,9 @@ class _SettingsPageState extends State<SettingsPage> {
                   },
                 ),
               ),
-              _tile(
-                title: '线稿风格',
-                trailing: ChromeSegmented<SketchStyle>(
+              _segmentedRow(
+                '线稿风格',
+                ChromeSegmented<SketchStyle>(
                   value: _sketchStyle,
                   items: const {
                     SketchStyle.line: '线条',
@@ -374,9 +374,9 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
           _section('誊写 OCR 语言', [
-            _tile(
-              title: '识别语言',
-              trailing: ChromeSegmented<OcrLanguage>(
+            _segmentedRow(
+              '识别语言',
+              ChromeSegmented<OcrLanguage>(
                 value: _ocrLanguage,
                 items: const {
                   OcrLanguage.general: '中 / 英 / 日',
@@ -415,9 +415,9 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ]),
           _section('AI 与描摹的笔刷', [
-            _tile(
-              title: '笔刷',
-              trailing: ChromeSegmented<BrushKind>(
+            _segmentedRow(
+              '笔刷',
+              ChromeSegmented<BrushKind>(
                 value: _machineBrush,
                 items: {for (final b in BrushKind.values) b: b.label},
                 itemKeys: {
@@ -666,7 +666,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     width: 28,
                     height: 28,
                     decoration: BoxDecoration(
-                      color: AppPalette.of(_p.brightness, a).accent,
+                      color: AppPalette.of(_p.brightness, a).accentFill,
                       shape: BoxShape.circle,
                       border: a == _accent
                           ? Border.all(color: _p.label, width: 2)

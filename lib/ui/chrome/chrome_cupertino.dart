@@ -375,7 +375,7 @@ class ChromeSwitch extends StatelessWidget {
   Widget build(BuildContext context) => CupertinoSwitch(
         value: value,
         onChanged: onChanged,
-        activeTrackColor: activeColor ?? AppPaletteScope.of(context).accent,
+        activeTrackColor: activeColor ?? AppPaletteScope.of(context).accentFill,
       );
 }
 
@@ -406,7 +406,7 @@ class ChromeSlider extends StatelessWidget {
         max: max,
         divisions: divisions,
         onChanged: onChanged,
-        activeColor: activeColor ?? AppPaletteScope.of(context).accent,
+        activeColor: activeColor ?? AppPaletteScope.of(context).accentFill,
       );
 }
 

@@ -16,35 +16,45 @@ extension AccentChoiceLabel on AccentChoice {
       };
 }
 
-/// 浅色 / 深色下各强调色的取值，以及压在强调色填充上的文字色。
-({Color light, Color dark, Color onLight, Color onDark}) accentColors(
-        AccentChoice choice) =>
-    switch (choice) {
-      AccentChoice.yellow => (
-          light: const Color(0xFFB07A00),
-          dark: const Color(0xFFEBD65A),
-          onLight: const Color(0xFF1C1C1E),
-          onDark: const Color(0xFF1C1C1E),
-        ),
-      AccentChoice.blue => (
-          light: const Color(0xFF007AFF),
-          dark: const Color(0xFF0A84FF),
-          onLight: const Color(0xFFFFFFFF),
-          onDark: const Color(0xFFFFFFFF),
-        ),
-      AccentChoice.green => (
-          light: const Color(0xFF1F8A3B),
-          dark: const Color(0xFF30D158),
-          onLight: const Color(0xFFFFFFFF),
-          onDark: const Color(0xFF1C1C1E),
-        ),
-      AccentChoice.orange => (
-          light: const Color(0xFFC25900),
-          dark: const Color(0xFFFF9F0A),
-          onLight: const Color(0xFFFFFFFF),
-          onDark: const Color(0xFF1C1C1E),
-        ),
-    };
+/// 浅色 / 深色下各强调色的取值：
+/// - [light]/[dark]：作文字、图标、光标、导航栏 tint（在页面/卡片底上 ≥4.5:1）
+/// - [fillLight]/[fillDark]：作填充底（与 [onLight]/[onDark] 的对比 ≥4.5:1）
+/// - [onLight]/[onDark]：压在填充底上的文字 / 图标
+({Color light, Color dark, Color fillLight, Color fillDark, Color onLight, Color onDark})
+    accentColors(AccentChoice choice) => switch (choice) {
+          AccentChoice.yellow => (
+              light: const Color(0xFF8A5A00),
+              dark: const Color(0xFFEBD65A),
+              fillLight: const Color(0xFFB07A00),
+              fillDark: const Color(0xFFEBD65A),
+              onLight: const Color(0xFF1C1C1E),
+              onDark: const Color(0xFF1C1C1E),
+            ),
+          AccentChoice.blue => (
+              light: const Color(0xFF0062CC),
+              dark: const Color(0xFF0A84FF),
+              fillLight: const Color(0xFF0062CC),
+              fillDark: const Color(0xFF0071E3),
+              onLight: const Color(0xFFFFFFFF),
+              onDark: const Color(0xFFFFFFFF),
+            ),
+          AccentChoice.green => (
+              light: const Color(0xFF167331),
+              dark: const Color(0xFF30D158),
+              fillLight: const Color(0xFF167331),
+              fillDark: const Color(0xFF30D158),
+              onLight: const Color(0xFFFFFFFF),
+              onDark: const Color(0xFF1C1C1E),
+            ),
+          AccentChoice.orange => (
+              light: const Color(0xFFA64B00),
+              dark: const Color(0xFFFF9F0A),
+              fillLight: const Color(0xFFA64B00),
+              fillDark: const Color(0xFFFF9F0A),
+              onLight: const Color(0xFFFFFFFF),
+              onDark: const Color(0xFF1C1C1E),
+            ),
+        };
 
 /// 页面与面板统一使用的语义色板。
 ///
@@ -63,6 +73,7 @@ class AppPalette {
     required this.secondaryLabel,
     required this.tertiaryLabel,
     required this.accent,
+    required this.accentFill,
     required this.onAccent,
     required this.danger,
     required this.ai,
@@ -98,10 +109,13 @@ class AppPalette {
   /// 三级文字（分组小标题、脚注）。
   final Color tertiaryLabel;
 
-  /// 强调色：按钮、开关、滑条、选中态。
+  /// 强调色文字 / 图标 / 光标 / tint（在页面与卡片上 ≥4.5:1）。
   final Color accent;
 
-  /// 压在强调色填充上的文字。
+  /// 强调色填充（带字的按钮、选中块、开关与滑条）。
+  final Color accentFill;
+
+  /// 压在 [accentFill] 上的文字 / 图标（≥4.5:1）。
   final Color onAccent;
   final Color danger;
 
@@ -131,7 +145,7 @@ class AppPalette {
   Color get sheet => page.withValues(alpha: 0.74);
 
   /// 强调色的淡底（选中项的底色）。
-  Color get accentWash => accent.withValues(alpha: 0.12);
+  Color get accentWash => accentFill.withValues(alpha: 0.12);
 
   static AppPalette of(Brightness brightness, AccentChoice accent) =>
       brightness == Brightness.light ? _light(accent) : _dark(accent);
@@ -146,10 +160,11 @@ class AppPalette {
       separator: const Color(0xFFC6C6C8),
       label: const Color(0xFF1C1C1E),
       secondaryLabel: const Color(0xFF6C6C70),
-      tertiaryLabel: const Color(0xFF8E8E93),
+      tertiaryLabel: const Color(0xFF6E6E73),
       accent: a.light,
+      accentFill: a.fillLight,
       onAccent: a.onLight,
-      danger: const Color(0xFFE0352B),
+      danger: const Color(0xFFC42B1B),
       ai: const Color(0xFF0E7490),
       field: const Color(0xFFF2F2F7),
       fieldBorder: const Color(0xFFD1D1D6),
@@ -175,6 +190,7 @@ class AppPalette {
       secondaryLabel: const Color(0xFFAEAEB2),
       tertiaryLabel: const Color(0xFF8E8E93),
       accent: a.dark,
+      accentFill: a.fillDark,
       onAccent: a.onDark,
       danger: const Color(0xFFFF453A),
       ai: const Color(0xFF9FD8E8),

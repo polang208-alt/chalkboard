@@ -11,9 +11,9 @@ class GuidePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = AppPaletteScope.of(context);
     final headerStyle = TextStyle(
-        color: p.tertiaryLabel, fontSize: 12, fontWeight: FontWeight.w600);
+        color: p.tertiaryLabel, fontSize: 13, fontWeight: FontWeight.w600);
     final bodyStyle =
-        TextStyle(color: p.secondaryLabel, fontSize: 13, height: 1.6);
+        TextStyle(color: p.secondaryLabel, fontSize: 14, height: 1.6);
     return ChromePage(
       title: '使用说明',
       backLabel: '设置',

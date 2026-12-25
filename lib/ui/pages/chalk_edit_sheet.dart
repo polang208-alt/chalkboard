@@ -371,7 +371,7 @@ class _ChalkEditSheetState extends State<ChalkEditSheet> {
         ),
         child: Text(
           text,
-          style: TextStyle(color: _p.secondaryLabel, fontSize: 11.5),
+          style: TextStyle(color: _p.secondaryLabel, fontSize: 12),
         ),
       );
 

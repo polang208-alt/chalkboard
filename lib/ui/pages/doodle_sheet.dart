@@ -113,7 +113,7 @@ class _DoodleSheetState extends State<DoodleSheet> {
               '本地手绘库：从 345 类里挑一张，按原始笔顺写成粉笔笔画，'
               '全程离线、不调用模型。只画在当前板上，不会清掉已有笔迹。',
               style: TextStyle(
-                  color: _p.secondaryLabel, fontSize: 12, height: 1.7),
+                  color: _p.secondaryLabel, fontSize: 13, height: 1.7),
             ),
             const SizedBox(height: 12),
             CupertinoTextField(
@@ -152,7 +152,7 @@ class _DoodleSheetState extends State<DoodleSheet> {
             Text(
               '「换一张」替换刚画的那张；每次打开都会换一批样本，不会老是同一张。',
               textAlign: TextAlign.center,
-              style: TextStyle(color: _p.tertiaryLabel, fontSize: 11.5),
+              style: TextStyle(color: _p.tertiaryLabel, fontSize: 12),
             ),
           ],
         ),
@@ -192,13 +192,15 @@ class _DoodleSheetState extends State<DoodleSheet> {
         behavior: HitTestBehavior.opaque,
         onTap: _busy ? null : (done ? widget.onClose : () => _draw(close: true)),
         child: Container(
-          height: 52,
+          constraints: const BoxConstraints(minHeight: 52),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
           decoration: BoxDecoration(
-            color: _busy ? _p.accent.withValues(alpha: 0.4) : _p.accent,
+            color: _busy ? _p.accentFill.withValues(alpha: 0.4) : _p.accentFill,
             borderRadius: BorderRadius.circular(12),
           ),
           alignment: Alignment.center,
           child: Text(label,
+              textAlign: TextAlign.center,
               style: TextStyle(
                   color: _p.onAccent,
                   fontSize: 17,
@@ -221,12 +223,17 @@ class _DoodleSheetState extends State<DoodleSheet> {
                 _roll++;
                 unawaited(_reroll());
               },
-        child: SizedBox(
-          height: 44,
-          child: Center(
-            child: Text('换一张',
-                style: TextStyle(
-                    color: _busy ? _p.tertiaryLabel : _p.accent, fontSize: 15)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Center(
+              child: Text('换一张',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                      color: _busy ? _p.tertiaryLabel : _p.accent,
+                      fontSize: 15)),
+            ),
           ),
         ),
       ),

@@ -134,7 +134,7 @@ class _AiNoticeDetailsSheetState extends State<AiNoticeDetailsSheet> {
                             n.diagnosticText,
                             style: TextStyle(
                                 color: _p.secondaryLabel,
-                                fontSize: 12.5,
+                                fontSize: 13,
                                 height: 1.45),
                           ),
                         ),
@@ -178,7 +178,7 @@ class _AiNoticeDetailsSheetState extends State<AiNoticeDetailsSheet> {
   Widget _sectionTitle(String text) => Text(text,
       style: TextStyle(
           color: _p.secondaryLabel,
-          fontSize: 12.5,
+          fontSize: 13,
           fontWeight: FontWeight.w600,
           letterSpacing: 0.2));
 

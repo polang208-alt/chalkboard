@@ -406,6 +406,30 @@ void main() {
       final context = tester.element(find.byType(IntentSheet));
       expect(Localizations.localeOf(context), const Locale('zh', 'CN'));
     });
+
+    testWidgets('大号字体（2.0×）AI 面板不溢出', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final shown = ValueNotifier(false);
+      addTearDown(shown.dispose);
+      await pumpSheetApp(tester, shown: shown, payload: () async => {
+            'sheet': 'intent',
+            'modelReady': true,
+            'modelHost': 'example.com',
+            'initialText': '',
+          });
+      shown.value = true;
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(IntentSheet), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.enterText(
+          find.byKey(const Key('intent-input')), '画一只猫');
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('intent-send')), findsOneWidget);
+    });
   });
 
   test('板面缩略数据：笔画数与每笔点数有上限，首尾点保留', () {

@@ -468,7 +468,7 @@ class ChromeSwitch extends StatelessWidget {
     return NativeSwitch(
       value: value,
       onChanged: onChanged,
-      activeColor: activeColor ?? AppPaletteScope.of(context).accent,
+      activeColor: activeColor ?? AppPaletteScope.of(context).accentFill,
     );
   }
 }
@@ -510,7 +510,7 @@ class ChromeSlider extends StatelessWidget {
       min: min,
       max: max,
       onChanged: onChanged,
-      activeColor: activeColor ?? AppPaletteScope.of(context).accent,
+      activeColor: activeColor ?? AppPaletteScope.of(context).accentFill,
     );
   }
 }
@@ -543,8 +543,9 @@ class ChromeSegmented<T extends Object> extends StatelessWidget {
     final index = keys.indexOf(value);
     final labels = items.values.toList();
     final p = AppPaletteScope.of(context);
+    final textScaler = MediaQuery.textScalerOf(context);
     return SizedBox(
-      width: _segmentedWidth(labels),
+      width: _segmentedWidth(labels, textScaler),
       child: NativeSegmentedControl(
         labels: labels,
         selectedIndex: index < 0 ? 0 : index,
@@ -560,8 +561,11 @@ class ChromeSegmented<T extends Object> extends StatelessWidget {
 /// 原生分段控件按给定的宽度铺满。平台视图在宽度无界的槽位里（列表行尾、Row 里的
 /// 非弹性子组件）会被拉成无限宽，iOS 上直接崩，所以这里按标签量出一个有限宽度：
 /// 每段用 13pt 系统字体量文字，再留出 UIKit 自己的左右内边距。
-double _segmentedWidth(List<String> labels) {
-  final painter = TextPainter(textDirection: TextDirection.ltr);
+double _segmentedWidth(List<String> labels, TextScaler textScaler) {
+  final painter = TextPainter(
+    textDirection: TextDirection.ltr,
+    textScaler: textScaler,
+  );
   var width = 0.0;
   for (final label in labels) {
     painter.text = TextSpan(text: label, style: const TextStyle(fontSize: 13));

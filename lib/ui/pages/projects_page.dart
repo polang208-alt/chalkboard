@@ -17,7 +17,7 @@ TextStyle _titleStyle(AppPalette p) => TextStyle(color: p.label, fontSize: 16);
 TextStyle _subStyle(AppPalette p) =>
     TextStyle(color: p.secondaryLabel, fontSize: 13);
 TextStyle _footerStyle(AppPalette p) =>
-    TextStyle(color: p.tertiaryLabel, fontSize: 12, height: 1.5);
+    TextStyle(color: p.tertiaryLabel, fontSize: 13, height: 1.5);
 BoxDecoration _cardDeco(AppPalette p) =>
     BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(12));
 
@@ -294,7 +294,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
       child: Text(
         '${_projects.length} 块黑板 · 此设备',
         style: TextStyle(
-            color: p.tertiaryLabel, fontSize: 12, letterSpacing: 0.3),
+            color: p.tertiaryLabel, fontSize: 13, letterSpacing: 0.3),
       ),
     );
   }
@@ -568,8 +568,8 @@ class _ModeOption extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Container(
-          height: 52,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          constraints: const BoxConstraints(minHeight: 52),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             color: selected ? p.accentWash : p.chip,
             borderRadius: BorderRadius.circular(9),
@@ -588,21 +588,25 @@ class _ModeOption extends StatelessWidget {
                 color: selected ? p.accent : p.tertiaryLabel,
               ),
               const SizedBox(width: 10),
-              Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title,
-                      style: TextStyle(
-                          color: p.label,
-                          fontSize: 14,
-                          fontWeight:
-                              selected ? FontWeight.w600 : FontWeight.w400)),
-                  const SizedBox(height: 2),
-                  Text(subtitle,
-                      style:
-                          TextStyle(color: p.secondaryLabel, fontSize: 11.5)),
-                ],
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title,
+                        style: TextStyle(
+                            color: p.label,
+                            fontSize: 14,
+                            fontWeight: selected
+                                ? FontWeight.w600
+                                : FontWeight.w400)),
+                    const SizedBox(height: 2),
+                    Text(subtitle,
+                        style: TextStyle(
+                            color: p.secondaryLabel, fontSize: 12)),
+                  ],
+                ),
               ),
             ],
           ),
@@ -669,7 +673,7 @@ class _NewProjectDialogState extends State<_NewProjectDialog> {
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Text(_error!,
-                      style: TextStyle(color: p.danger, fontSize: 12)),
+                      style: TextStyle(color: p.danger, fontSize: 13)),
                 ),
               ),
             const SizedBox(height: 12),
@@ -692,7 +696,7 @@ class _NewProjectDialogState extends State<_NewProjectDialog> {
               child: Text(
                 '模式只属于这块黑板。',
                 style: TextStyle(
-                    color: p.secondaryLabel, fontSize: 11.5, height: 1.5),
+                    color: p.secondaryLabel, fontSize: 12, height: 1.5),
               ),
             ),
           ],
@@ -747,28 +751,30 @@ class _RenameDialogState extends State<_RenameDialog> {
     final p = AppPaletteScope.of(context);
     return CupertinoAlertDialog(
       title: const Text('重命名黑板'),
-      content: Padding(
-        padding: const EdgeInsets.only(top: 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _NameField(
-              controller: _ctrl,
-              onChanged: (_) {
-                if (_error != null) setState(() => _error = null);
-              },
-              onSubmitted: (_) => _submit(),
-            ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(_error!,
-                      style: TextStyle(color: p.danger, fontSize: 12)),
-                ),
+      content: SingleChildScrollView(
+        child: Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _NameField(
+                controller: _ctrl,
+                onChanged: (_) {
+                  if (_error != null) setState(() => _error = null);
+                },
+                onSubmitted: (_) => _submit(),
               ),
-          ],
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(_error!,
+                        style: TextStyle(color: p.danger, fontSize: 13)),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
       actions: [

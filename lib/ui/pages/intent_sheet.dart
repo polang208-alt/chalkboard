@@ -240,8 +240,8 @@ class _IntentSheetState extends State<IntentSheet> {
   }
 
   Widget _header() {
-    return SizedBox(
-      height: 44,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 44),
       child: Row(
         children: [
           Icon(CupertinoIcons.sparkles, size: 20, color: _p.ai),
@@ -377,8 +377,10 @@ class _IntentSheetState extends State<IntentSheet> {
             children: [
               Icon(icon, size: 14, color: _p.ai),
               const SizedBox(width: 4),
-              Text(label,
-                  style: TextStyle(color: _p.label, fontSize: 13.5)),
+              Flexible(
+                child: Text(label,
+                    style: TextStyle(color: _p.label, fontSize: 13.5)),
+              ),
             ],
           ),
         ),
@@ -394,40 +396,46 @@ class _IntentSheetState extends State<IntentSheet> {
         color: _p.track,
         borderRadius: BorderRadius.circular(11),
       ),
-      child: Row(
-        children: [
-          for (final m in AiBoardMode.values)
-            Expanded(
-              child: Semantics(
-                button: true,
-                selected: m == _selected,
-                child: GestureDetector(
-                  key: ValueKey('intent-mode-${m.name}'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => _selectMode(m),
-                  child: Container(
-                    height: 36,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: m == _selected ? _p.thumb : const Color(0x00000000),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      m.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: m == _selected ? _p.label : _p.secondaryLabel,
-                        fontSize: 13.5,
-                        fontWeight:
-                            m == _selected ? FontWeight.w600 : FontWeight.w400,
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final m in AiBoardMode.values)
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  selected: m == _selected,
+                  child: GestureDetector(
+                    key: ValueKey('intent-mode-${m.name}'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => _selectMode(m),
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 36),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 4, vertical: 7),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color:
+                            m == _selected ? _p.thumb : const Color(0x00000000),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        m.label,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: m == _selected ? _p.label : _p.secondaryLabel,
+                          fontSize: 13.5,
+                          fontWeight: m == _selected
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -449,7 +457,7 @@ class _IntentSheetState extends State<IntentSheet> {
     return Text(
       text,
       key: const Key('intent-scope'),
-      style: TextStyle(color: _p.secondaryLabel, fontSize: 12, height: 1.5),
+      style: TextStyle(color: _p.secondaryLabel, fontSize: 13, height: 1.5),
     );
   }
 
@@ -502,7 +510,7 @@ class _IntentSheetState extends State<IntentSheet> {
                 height: 40,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: enabled ? _p.accent : _p.accent.withValues(alpha: 0.35),
+                  color: enabled ? _p.accentFill : _p.accentFill.withValues(alpha: 0.35),
                 ),
                 child: Icon(CupertinoIcons.arrow_up, size: 18, color: _p.onAccent),
               ),
@@ -521,13 +529,17 @@ class _IntentSheetState extends State<IntentSheet> {
         key: key == null ? null : Key(key),
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: SizedBox(
-          height: 44,
-          child: Center(
-            child: Text(label,
-                style: TextStyle(
-                    color: onTap == null ? _p.tertiaryLabel : _p.accent,
-                    fontSize: 15)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+            child: Center(
+              child: Text(label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                      color: onTap == null ? _p.tertiaryLabel : _p.accent,
+                      fontSize: 15)),
+            ),
           ),
         ),
       ),

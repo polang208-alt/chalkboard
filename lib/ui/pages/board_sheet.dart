@@ -58,16 +58,17 @@ class BoardSheet extends StatelessWidget {
             children: [
               const ChromeSheetGrabber(),
               const SizedBox(height: 6),
-              SizedBox(
-                height: 44,
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
                 child: Row(
                   children: [
-                    Text('板与模式',
-                        style: TextStyle(
-                            color: p.label,
-                            fontSize: 17,
-                            fontWeight: FontWeight.w600)),
-                    const Spacer(),
+                    Expanded(
+                      child: Text('板与模式',
+                          style: TextStyle(
+                              color: p.label,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w600)),
+                    ),
                     _closeButton(p),
                   ],
                 ),
@@ -76,7 +77,7 @@ class BoardSheet extends StatelessWidget {
               Text(
                 '多块板左右翻页；无限画布是一块延伸的板。',
                 style: TextStyle(
-                    color: p.secondaryLabel, fontSize: 12, height: 1.7),
+                    color: p.secondaryLabel, fontSize: 13, height: 1.7),
               ),
               const SizedBox(height: 14),
               _modeSwitch(p),
@@ -86,7 +87,7 @@ class BoardSheet extends StatelessWidget {
                     ? '板组：一屏一块，双指左右拖动翻板；新增的板接在最后一页。'
                     : '无限画布：双指拖动平移，捏合缩放。',
                 style: TextStyle(
-                    color: p.secondaryLabel, fontSize: 12, height: 1.7),
+                    color: p.secondaryLabel, fontSize: 13, height: 1.7),
               ),
               const SizedBox(height: 16),
               Divider(height: 1, color: p.separator),
@@ -95,7 +96,7 @@ class BoardSheet extends StatelessWidget {
                 Text('全部板',
                     style: TextStyle(
                         color: p.secondaryLabel,
-                        fontSize: 12,
+                        fontSize: 13,
                         fontWeight: FontWeight.w600,
                         letterSpacing: 0.4)),
                 const SizedBox(height: 10),
@@ -107,7 +108,7 @@ class BoardSheet extends StatelessWidget {
                 '切换模式不会转换笔迹，两种模式各自保存自己的画面：'
                 '首次切过去空白是正常的，切回来原来的内容仍在。',
                 style: TextStyle(
-                    color: p.tertiaryLabel, fontSize: 12, height: 1.7),
+                    color: p.tertiaryLabel, fontSize: 13, height: 1.7),
               ),
             ],
           ),
@@ -146,11 +147,14 @@ class BoardSheet extends StatelessWidget {
         color: p.track,
         borderRadius: BorderRadius.circular(12),
       ),
-      child: Row(
-        children: [
-          Expanded(child: _modeButton('板组', StudioMode.paged, p)),
-          Expanded(child: _modeButton('无限画布', StudioMode.infinite, p)),
-        ],
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: _modeButton('板组', StudioMode.paged, p)),
+            Expanded(child: _modeButton('无限画布', StudioMode.infinite, p)),
+          ],
+        ),
       ),
     );
   }
@@ -165,7 +169,8 @@ class BoardSheet extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: active ? null : () => onMode(m),
         child: Container(
-          height: 44,
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: active ? p.thumb : const Color(0x00000000),
@@ -181,6 +186,7 @@ class BoardSheet extends StatelessWidget {
           ),
           child: Text(
             label,
+            textAlign: TextAlign.center,
             style: TextStyle(
               color: active ? p.label : p.secondaryLabel,
               fontSize: 15,
@@ -245,7 +251,7 @@ class BoardSheet extends StatelessWidget {
                         fontWeight: FontWeight.w500)),
                 const SizedBox(height: 2),
                 Text('当前 $zoomPercent%',
-                    style: TextStyle(color: p.secondaryLabel, fontSize: 12)),
+                    style: TextStyle(color: p.secondaryLabel, fontSize: 13)),
               ],
             ),
           ),
@@ -256,10 +262,12 @@ class BoardSheet extends StatelessWidget {
               behavior: HitTestBehavior.opaque,
               onTap: onZoomFit,
               child: Container(
-                height: 44,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+                constraints: const BoxConstraints(minHeight: 44),
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 10, vertical: 8),
                 alignment: Alignment.center,
                 child: Text('适合画面',
+                    textAlign: TextAlign.center,
                     style: TextStyle(color: p.accent, fontSize: 13)),
               ),
             ),
@@ -327,7 +335,7 @@ class _BoardCell extends StatelessWidget {
                           color: active
                               ? ChalkColors.cream
                               : const Color(0xFFA8BBA0),
-                          fontSize: 10)),
+                          fontSize: 12)),
                 ),
               ),
             ],
@@ -363,7 +371,7 @@ class _AddBoardCell extends StatelessWidget {
               Icon(CupertinoIcons.add, size: 18, color: p.secondaryLabel),
               const SizedBox(height: 5),
               Text('新增板',
-                  style: TextStyle(color: p.secondaryLabel, fontSize: 10)),
+                  style: TextStyle(color: p.secondaryLabel, fontSize: 12)),
             ],
           ),
         ),

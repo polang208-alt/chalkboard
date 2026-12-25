@@ -348,4 +348,30 @@ void main() {
     expect(find.byKey(const Key('trace-mode-auto')), findsNothing);
     expect(find.text('自动'), findsNothing);
   });
+
+  testWidgets('大号字体（2.0×）：描摹面板不溢出且可滚到放置按钮', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _pump(
+        tester,
+        TraceSheet(
+          imageBytes: _png1x1,
+          initialMode: TraceMode.sketch,
+          process: (_, __) async => _result(),
+          onPlace: (_) {},
+          onClose: () {},
+          guess: () async => TraceMode.sketch,
+        ));
+    expect(find.text('线条'), findsOneWidget);
+    expect(find.text('素描'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.drag(
+        find.byType(SingleChildScrollView).first, const Offset(0, -260));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('trace-place')));
+    await tester.pumpAndSettle();
+    expect(find.text('放到当前板'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

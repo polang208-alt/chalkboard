@@ -179,16 +179,18 @@ class _TraceSheetState extends State<TraceSheet> {
             children: [
               const ChromeSheetGrabber(),
               const SizedBox(height: 6),
-              SizedBox(
-                height: 44,
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    Text('照片变成粉笔画',
-                        style: TextStyle(
-                            color: _p.label,
-                            fontSize: 17,
-                            fontWeight: FontWeight.w600)),
-                    const Spacer(),
+                    Expanded(
+                      child: Text('照片变成粉笔画',
+                          style: TextStyle(
+                              color: _p.label,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w600)),
+                    ),
                     _closeButton(),
                   ],
                 ),
@@ -196,7 +198,7 @@ class _TraceSheetState extends State<TraceSheet> {
               Text(
                 '从本地选一张照片，让线条留在黑板上。',
                 style: TextStyle(
-                    color: _p.secondaryLabel, fontSize: 12, height: 1.7),
+                    color: _p.secondaryLabel, fontSize: 13, height: 1.7),
               ),
               const SizedBox(height: 12),
               _modeSwitch(),
@@ -211,7 +213,7 @@ class _TraceSheetState extends State<TraceSheet> {
                     color: _auto && _resolved
                         ? _p.secondaryLabel
                         : _p.tertiaryLabel,
-                    fontSize: 11.5,
+                    fontSize: 13,
                     height: 1.5),
               ),
               const SizedBox(height: 12),
@@ -251,7 +253,7 @@ class _TraceSheetState extends State<TraceSheet> {
                 '照片只用于本次转换；放置后得到可擦除、可撤销的粉笔笔画。',
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                    color: _p.tertiaryLabel, fontSize: 11.5, height: 1.6),
+                    color: _p.tertiaryLabel, fontSize: 12, height: 1.6),
               ),
             ],
           ),
@@ -304,7 +306,7 @@ class _TraceSheetState extends State<TraceSheet> {
             Icon(CupertinoIcons.photo, size: 20, color: Color(0x3DF6F1E4)),
             SizedBox(height: 6),
             Text('没有可预览的笔画',
-                style: TextStyle(color: Color(0xFF8FA08A), fontSize: 11)),
+                style: TextStyle(color: Color(0xFF8FA08A), fontSize: 12)),
           ],
         ),
       );
@@ -327,20 +329,19 @@ class _TraceSheetState extends State<TraceSheet> {
           const SizedBox(width: 8),
           Expanded(
             child: Text(_busyText,
-                style: TextStyle(color: _p.secondaryLabel, fontSize: 12)),
+                style: TextStyle(color: _p.secondaryLabel, fontSize: 13)),
           ),
         ],
       );
     }
     if (_error != null) {
       return Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Expanded(
             child: Text('描摹失败：$_error',
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                    color: _p.danger, fontSize: 12, height: 1.5)),
+                    color: _p.danger, fontSize: 13, height: 1.5)),
           ),
           _textButton('重试', _retry),
         ],
@@ -354,7 +355,7 @@ class _TraceSheetState extends State<TraceSheet> {
             child: Text(
               result?.emptyHint ?? '没识别出可放置的笔画，换张边缘清晰的图，或切到临摹。',
               style: TextStyle(
-                  color: _p.secondaryLabel, fontSize: 12, height: 1.5),
+                  color: _p.secondaryLabel, fontSize: 13, height: 1.5),
             ),
           ),
         ],
@@ -366,7 +367,7 @@ class _TraceSheetState extends State<TraceSheet> {
         const SizedBox(width: 6),
         Expanded(
           child: Text('${result.modeLabel} · ${result.strokes.length} 笔',
-              style: TextStyle(color: _p.label, fontSize: 12)),
+              style: TextStyle(color: _p.label, fontSize: 13)),
         ),
       ],
     );
@@ -419,13 +420,15 @@ class _TraceSheetState extends State<TraceSheet> {
         behavior: HitTestBehavior.opaque,
         onTap: active ? null : () => _selectStyle(s),
         child: Container(
-          height: 34,
+          constraints: const BoxConstraints(minHeight: 34),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: active ? _p.accent : const Color(0x00000000),
+            color: active ? _p.accentFill : const Color(0x00000000),
             borderRadius: BorderRadius.circular(7),
           ),
           child: Text(label,
+              textAlign: TextAlign.center,
               style: TextStyle(
                   color: active ? _p.onAccent : _p.secondaryLabel,
                   fontSize: 13.5,
@@ -475,10 +478,11 @@ class _TraceSheetState extends State<TraceSheet> {
         behavior: HitTestBehavior.opaque,
         onTap: active ? null : onTap,
         child: Container(
-          height: 44,
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: active ? _p.accent : const Color(0x00000000),
+            color: active ? _p.accentFill : const Color(0x00000000),
             borderRadius: BorderRadius.circular(8),
             boxShadow: active
                 ? const [
@@ -490,6 +494,7 @@ class _TraceSheetState extends State<TraceSheet> {
                 : null,
           ),
           child: Text(label,
+              textAlign: TextAlign.center,
               style: TextStyle(
                   color: active ? _p.onAccent : _p.secondaryLabel,
                   fontSize: 15,
@@ -517,13 +522,15 @@ class _TraceSheetState extends State<TraceSheet> {
           key: const Key('trace-place'),
           opacity: _canPlace ? 1 : 0.45,
           child: Container(
-            height: 52,
+            constraints: const BoxConstraints(minHeight: 52),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
             decoration: BoxDecoration(
-              color: _p.accent,
+              color: _p.accentFill,
               borderRadius: BorderRadius.circular(12),
             ),
             alignment: Alignment.center,
             child: Text('放到当前板',
+                textAlign: TextAlign.center,
                 style: TextStyle(
                     color: _p.onAccent,
                     fontSize: 17,
@@ -561,16 +568,20 @@ class _TraceSheetState extends State<TraceSheet> {
   }
 
   Widget _textButton(String label, VoidCallback onTap) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: SizedBox(
-        height: 44,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Center(
-            child: Text(label,
-                style: TextStyle(color: _p.accent, fontSize: 13)),
+    return Semantics(
+      button: true,
+      label: label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            child: Center(
+              child: Text(label,
+                  style: TextStyle(color: _p.accent, fontSize: 13)),
+            ),
           ),
         ),
       ),
@@ -609,17 +620,22 @@ class _PreviewTile extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.only(top: 6),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(label,
-                  style:
-                      TextStyle(color: p.secondaryLabel, fontSize: 11.5)),
-              const Spacer(),
+              Expanded(
+                flex: 3,
+                child: Text(label,
+                    style: TextStyle(
+                        color: p.secondaryLabel, fontSize: 12)),
+              ),
               if (caption != null)
-                Text(caption!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style:
-                        TextStyle(color: p.tertiaryLabel, fontSize: 10.5)),
+                Flexible(
+                  flex: 2,
+                  child: Text(caption!,
+                      textAlign: TextAlign.right,
+                      style:
+                          TextStyle(color: p.tertiaryLabel, fontSize: 12)),
+                ),
             ],
           ),
         ),
