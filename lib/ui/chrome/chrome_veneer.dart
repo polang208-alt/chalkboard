@@ -107,6 +107,8 @@ class ChromePage extends StatelessWidget {
     this.leading,
     this.actions = const [],
     this.backgroundColor,
+    this.barPalette,
+    this.barBackgroundColor,
     this.resizeToAvoidBottomInset = true,
     required this.child,
   });
@@ -123,6 +125,12 @@ class ChromePage extends StatelessWidget {
   final ChromeBarAction? leading;
   final List<ChromeBarAction> actions;
   final Color? backgroundColor;
+
+  /// 顶栏单独使用的色板（画布页固定深色或独立设置时传入）；null = 跟随页面色板。
+  final AppPalette? barPalette;
+
+  /// 顶栏底色；null = 跟随 [barPalette] 的页面底色。
+  final Color? barBackgroundColor;
   final bool resizeToAvoidBottomInset;
   final Widget child;
 
@@ -140,51 +148,106 @@ class ChromePage extends StatelessWidget {
         leading: leading,
         actions: actions,
         backgroundColor: backgroundColor,
+        barPalette: barPalette,
+        barBackgroundColor: barBackgroundColor,
         resizeToAvoidBottomInset: resizeToAvoidBottomInset,
         child: child,
       );
     }
-    return ColoredBox(
-      color: backgroundColor ?? AppPaletteScope.of(context).page,
-      child: NativeNavigationBar(
-        leading: leading != null
-            ? NativeBarButton(
-                icon: NativeIcon.icon(leading!.icon),
-                title: leading!.label,
-                onPressed: leading!.onPressed,
-              )
-            : backLabel == null
-                ? null
-                : NativeBarButton(
-                    icon: const NativeIcon.symbol('chevron.left',
-                        fallback: CupertinoIcons.chevron_back),
-                    title: backLabel,
-                    onPressed: onBack,
-                  ),
-        // 可点的标题必须是 capsule：复刻里的普通标题不接收触摸。
-        title: NativeBarTitle(
-          title: title,
-          subtitle: subtitle,
-          capsule: onTitleTap != null,
-          accessory: onTitleTap == null
-              ? null
-              : const NativeIcon.symbol('chevron.down',
-                  fallback: CupertinoIcons.chevron_down),
-          onPressed: onTitleTap,
+    final pagePalette = AppPaletteScope.of(context);
+    final bar = barPalette;
+    final barBg = barBackgroundColor ?? bar?.page;
+    final insideTheme = Theme.of(context);
+    if (bar != null) {
+      // 顶层 Theme 只给导航栏（系统玻璃/复刻 AppBar）用，内容恢复原来的主题，
+      // 避免画布里的玻璃坞台跟着顶栏配色走。
+      final barTheme =
+          ThemeData(brightness: bar.brightness, scaffoldBackgroundColor: barBg)
+              .copyWith(extensions: [_fallbackStyle(bar)]);
+      return ColoredBox(
+        color: backgroundColor ?? pagePalette.page,
+        child: Theme(
+          data: barTheme,
+          child: _bar(
+            bar: bar,
+            barForeground: bar.label,
+            barSubtitle: bar.secondaryLabel,
+            child: Theme(data: insideTheme, child: child),
+          ),
         ),
-        trailing: [
-          for (final a in actions)
-            NativeBarButton(
-              icon: NativeIcon.icon(a.icon),
-              title: a.label,
-              onPressed: a.menu == null ? a.onPressed : null,
-              menu: _nativeMenu(a.menu),
-              prominent: a.tint != null,
-              tint: a.tint,
-            ),
-        ],
+      );
+    }
+    return ColoredBox(
+      color: backgroundColor ?? pagePalette.page,
+      child: _bar(
+        bar: null,
+        barForeground: null,
+        barSubtitle: null,
         child: child,
       ),
+    );
+  }
+
+  Widget _bar({
+    required AppPalette? bar,
+    required Color? barForeground,
+    required Color? barSubtitle,
+    required Widget child,
+  }) {
+    return NativeNavigationBar(
+      tintColor: bar?.label,
+      leading: leading != null
+          ? NativeBarButton(
+              icon: NativeIcon.icon(leading!.icon),
+              title: leading!.label,
+              onPressed: leading!.onPressed,
+            )
+          : backLabel == null
+              ? null
+              : NativeBarButton(
+                  icon: const NativeIcon.symbol('chevron.left',
+                      fallback: CupertinoIcons.chevron_back),
+                  title: backLabel,
+                  onPressed: onBack,
+                ),
+      // 可点的标题必须是 capsule：复刻里的普通标题不接收触摸。
+      title: NativeBarTitle(
+        title: title,
+        subtitle: subtitle,
+        capsule: onTitleTap != null,
+        accessory: onTitleTap == null
+            ? null
+            : const NativeIcon.symbol('chevron.down',
+                fallback: CupertinoIcons.chevron_down),
+        onPressed: onTitleTap,
+        style: bar == null
+            ? null
+            : TextStyle(
+                color: barForeground,
+                fontSize: onTitleTap != null ? 16 : 17,
+                fontWeight:
+                    onTitleTap != null ? FontWeight.w700 : FontWeight.w600,
+              ),
+        subtitleStyle: bar == null
+            ? null
+            : TextStyle(
+                color: barSubtitle,
+                fontSize: 12,
+                fontWeight: FontWeight.w400,
+              ),
+      ),
+      trailing: [
+        for (final a in actions)
+          NativeBarButton(
+            icon: NativeIcon.icon(a.icon),
+            title: a.label,
+            onPressed: a.menu == null ? a.onPressed : null,
+            menu: _nativeMenu(a.menu),
+            prominent: a.tint != null,
+            tint: a.tint,
+          ),
+      ],
+      child: child,
     );
   }
 }

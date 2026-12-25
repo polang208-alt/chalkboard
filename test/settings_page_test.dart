@@ -232,6 +232,29 @@ void main() {
     expect(kv.read(kAppearanceKey), 'dark');
   });
 
+  testWidgets('设置页：画布顶栏可独立选适配黑板 / 跟随外观并落盘', (tester) async {
+    addTearDown(() {
+      kv.write(kCanvasTopBarKey, '');
+      canvasTopBarMode.value = CanvasTopBarMode.canvas;
+    });
+    saveCanvasTopBarMode(CanvasTopBarMode.canvas);
+    await _openSettings(tester);
+
+    expect(find.text('画布顶栏'), findsOneWidget);
+    expect(find.byKey(const Key('topbar-canvas')), findsOneWidget);
+    expect(find.byKey(const Key('topbar-appearance')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('topbar-appearance')));
+    await tester.pumpAndSettle();
+    expect(canvasTopBarMode.value, CanvasTopBarMode.appearance);
+    expect(kv.read(kCanvasTopBarKey), 'appearance');
+
+    await tester.tap(find.byKey(const Key('topbar-canvas')));
+    await tester.pumpAndSettle();
+    expect(canvasTopBarMode.value, CanvasTopBarMode.canvas);
+    expect(kv.read(kCanvasTopBarKey), 'canvas');
+  });
+
   testWidgets('设置页：JEV 路由端点可填可落盘；没 Token 就是未启用', (tester) async {
     addTearDown(() => JevConfig.save(
         const JevConfig(endpoint: '', token: '', model: '')));

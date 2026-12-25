@@ -43,6 +43,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   AppearanceMode _appearance = appearanceMode.value;
   AccentChoice _accent = accentChoice.value;
+  CanvasTopBarMode _canvasTopBar = canvasTopBarMode.value;
   TraceModePref _traceModePref = TraceModePref.auto;
   SketchStyle _sketchStyle = SketchStyle.line;
   OcrLanguage _ocrLanguage = OcrLanguage.general;
@@ -128,8 +129,31 @@ class _SettingsPageState extends State<SettingsPage> {
                       },
                     ),
                   ),
+                  _segmentedRow(
+                    '画布顶栏',
+                    ChromeSegmented<CanvasTopBarMode>(
+                      value: _canvasTopBar,
+                      items: const {
+                        CanvasTopBarMode.canvas: '适配黑板',
+                        CanvasTopBarMode.appearance: '跟随外观',
+                      },
+                      itemKeys: const {
+                        CanvasTopBarMode.canvas: Key('topbar-canvas'),
+                        CanvasTopBarMode.appearance: Key('topbar-appearance'),
+                      },
+                      onChanged: (m) {
+                        HapticFeedback.selectionClick();
+                        setState(() => _canvasTopBar = m);
+                        saveCanvasTopBarMode(m);
+                      },
+                    ),
+                  ),
                   _tile(title: '强调色', trailing: _accentPicker()),
-                ]),
+                ],
+                footer: Text(
+                    '画布始终是深色黑板：「适配黑板」固定用深色顶栏与浅色文字图标，浅色外观下也清晰；「跟随外观」让顶栏随主题变浅或变深。',
+                    style: _footerStyle),
+                ),
                 _section(
                   '描摹与笔触',
                   [

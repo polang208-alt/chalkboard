@@ -8,12 +8,26 @@ import 'app_palette.dart';
 /// 外观模式：跟随系统 / 浅色 / 深色。
 enum AppearanceMode { system, light, dark }
 
+/// 画布顶栏配色：画布始终是深色黑板，顶栏可单独选适配黑板或跟随 app 外观。
+enum CanvasTopBarMode {
+  /// 深色顶栏 + 浅色文字图标（推荐；浅色外观下也清晰）。
+  canvas,
+
+  /// 跟随 app 的浅色 / 深色主题（浅色主题下顶栏变浅）。
+  appearance,
+}
+
 const String kAppearanceKey = 'appearance.mode.v1';
 const String kAccentKey = 'appearance.accent.v1';
+const String kCanvasTopBarKey = 'appearance.canvas_top_bar.v1';
 
 /// 当前外观模式。启动时由 [loadAppearance] 读入；设置页改它，整棵树跟着重建。
 final ValueNotifier<AppearanceMode> appearanceMode =
     ValueNotifier(AppearanceMode.system);
+
+/// 当前画布顶栏配色。
+final ValueNotifier<CanvasTopBarMode> canvasTopBarMode =
+    ValueNotifier(CanvasTopBarMode.canvas);
 
 /// 当前强调色。
 final ValueNotifier<AccentChoice> accentChoice =
@@ -31,6 +45,11 @@ void loadAppearance() {
     (a) => a.name == accent,
     orElse: () => AccentChoice.yellow,
   );
+  final topBar = kv.read(kCanvasTopBarKey);
+  canvasTopBarMode.value = CanvasTopBarMode.values.firstWhere(
+    (m) => m.name == topBar,
+    orElse: () => CanvasTopBarMode.canvas,
+  );
 }
 
 /// 落盘并立刻生效。
@@ -45,6 +64,12 @@ void saveAccent(AccentChoice choice) {
   accentChoice.value = choice;
   kv.write(kAccentKey, choice.name);
   applyNativeAppearance();
+}
+
+/// 落盘并立刻生效。
+void saveCanvasTopBarMode(CanvasTopBarMode mode) {
+  canvasTopBarMode.value = mode;
+  kv.write(kCanvasTopBarKey, mode.name);
 }
 
 /// 解析出实际亮度：跟随系统时用系统的深浅。

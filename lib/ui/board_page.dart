@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../engine/board_engine.dart';
 import 'bench.dart' show seedDemoScribbles;
 import 'board_painter.dart';
+import 'chalk_dust.dart';
 
 /// 单块黑板页：底图 + 内容层各自 RepaintBoundary，互不拖累。
 class BoardPage extends StatelessWidget {
@@ -35,6 +36,13 @@ class BoardPage extends StatelessWidget {
             Positioned.fill(
               // painter 自己监听引擎（repaint），这里不再逐事件重建 widget。
               child: CustomPaint(painter: BoardPainter(engine)),
+            ),
+            Positioned.fill(
+              child: ChalkDustOverlay(
+                engine: engine,
+                readActive: () => engine.active,
+                toScreen: (p) => p,
+              ),
             ),
           ],
         ),

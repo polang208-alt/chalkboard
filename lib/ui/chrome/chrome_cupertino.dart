@@ -47,6 +47,8 @@ class ChromePage extends StatelessWidget {
     this.leading,
     this.actions = const [],
     this.backgroundColor,
+    this.barPalette,
+    this.barBackgroundColor,
     this.resizeToAvoidBottomInset = true,
     required this.child,
   });
@@ -70,6 +72,12 @@ class ChromePage extends StatelessWidget {
   final List<ChromeBarAction> actions;
   final Color? backgroundColor;
 
+  /// 顶栏单独使用的色板（画布页固定深色或独立设置时传入）；null = 跟随页面色板。
+  final AppPalette? barPalette;
+
+  /// 顶栏底色；null = 跟随 [barPalette] 的页面底色。
+  final Color? barBackgroundColor;
+
   /// 键盘弹出时内容是否避开底部 inset。画布页传 false：画布不该被键盘顶缩。
   final bool resizeToAvoidBottomInset;
   final Widget child;
@@ -77,25 +85,30 @@ class ChromePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AppPaletteScope.of(context);
+    final barP = barPalette ?? p;
+    final barBg = (barBackgroundColor ?? barP.page).withValues(alpha: 0.94);
     return CupertinoPageScaffold(
       backgroundColor: backgroundColor ?? p.page,
       resizeToAvoidBottomInset: resizeToAvoidBottomInset,
       navigationBar: CupertinoNavigationBar(
-        middle: _middle(p),
+        backgroundColor: barBg,
+        brightness: barP.brightness,
+        middle: _middle(barP),
         leading: leading != null
-            ? _action(context, leading!, p)
+            ? _action(context, leading!, barP)
             : backLabel == null
                 ? null
                 : CupertinoNavigationBarBackButton(
                     key: backKey,
                     previousPageTitle: backLabel,
                     onPressed: onBack,
+                    color: barPalette == null ? null : barP.label,
                   ),
         trailing: actions.isEmpty
             ? null
             : Row(
                 mainAxisSize: MainAxisSize.min,
-                children: [for (final a in actions) _action(context, a, p)],
+                children: [for (final a in actions) _action(context, a, barP)],
               ),
       ),
       child: child,
@@ -111,7 +124,10 @@ class ChromePage extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Flexible(
-              child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+              child: Text(title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: p.label)),
             ),
             if (onTitleTap != null) ...[
               const SizedBox(width: 6),

@@ -6,7 +6,8 @@ import 'dart:ui' as ui;
 
 import 'package:cupertino_ui/cupertino_ui.dart'
     show CupertinoIcons, CupertinoPageRoute, CupertinoTheme;
-import 'package:flutter/services.dart' show HapticFeedback;
+import 'package:flutter/services.dart'
+    show HapticFeedback, SystemUiOverlayStyle;
 import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart'
     show
@@ -86,6 +87,8 @@ import 'controllers/ai_intent_controller.dart';
 import 'controllers/ai_notice.dart';
 import 'controllers/session_controller.dart';
 import 'controllers/visual_lesson_controller.dart';
+import 'app_palette.dart';
+import 'appearance.dart';
 import 'board_thumb.dart';
 import 'bench.dart';
 import 'board_page.dart';
@@ -260,6 +263,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     super.initState();
     PerfTrace.mark('initState');
     _lesson.addListener(_onLessonChanged);
+    canvasTopBarMode.addListener(_onCanvasTopBarModeChanged);
     for (var i = 0; i < 5; i++) {
       _engines.add(BoardEngine(id: i));
     }
@@ -328,8 +332,13 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     });
   }
 
+  void _onCanvasTopBarModeChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    canvasTopBarMode.removeListener(_onCanvasTopBarModeChanged);
     _watchedDoc?.removeListener(_onWatchedDocChanged);
     _lifecycle.dispose();
     _traceTimer?.cancel();
@@ -4122,6 +4131,20 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   @override
   Widget build(BuildContext context) {
     _watchActiveDoc();
+    // 画布顶栏独立配色：默认「适配黑板」（深色条 + 浅色字/图标），
+    // 也可以跟随 app 的浅色 / 深色外观。
+    final appBrightness = AppPaletteScope.of(context).brightness;
+    final barBrightness =
+        canvasTopBarMode.value == CanvasTopBarMode.appearance
+            ? appBrightness
+            : Brightness.dark;
+    final barPalette = AppPalette.of(barBrightness, accentChoice.value);
+    final barBg = barBrightness == Brightness.dark
+        ? ChalkColors.board
+        : barPalette.page;
+    final statusStyle = barBrightness == Brightness.dark
+        ? SystemUiOverlayStyle.light
+        : SystemUiOverlayStyle.dark;
     final surface = _mode == StudioMode.paged
         ? Listener(
             behavior: HitTestBehavior.opaque,
@@ -4157,6 +4180,38 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           final statusTop = _focusMode ? top + 8 : top + 6;
           return Stack(
             children: [
+              // 原生玻璃导航栏是透明的：在顶栏下方垫一块与顶栏同色的底板，
+              // 让标题与图标在画板上始终有稳定、可读的底。
+              // 始终保留这个 Stack 子节点：专注模式切换时若整段移除，
+              // 后面的画布子树下标会前移，PageView 会被重建而跳回第一块。
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                height: top > 0 ? top + 18 : 0,
+                child: IgnorePointer(
+                  child: !_focusMode && top > 0
+                      ? DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                barBg,
+                                barBg,
+                                barBg.withValues(alpha: 0),
+                              ],
+                              stops: [
+                                0,
+                                math.min(0.85, top / (top + 18)),
+                                1,
+                              ],
+                            ),
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+              ),
               // 只记数、不拦截：专注把手要知道画布此刻有没有别的触点
               // （书写 / 导航 / 手掌），见 [_onFocusPressStart]。
               Listener(
@@ -4195,39 +4250,47 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
 
     // 专注模式没有导航栏：只留画布、恢复把手与状态提示。
     if (_focusMode) {
-      return Container(color: ChalkColors.board, child: canvas);
+      return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
+        child: Container(color: ChalkColors.board, child: canvas),
+      );
     }
 
     // 相机缩放百分比在副标题里：只重建 chrome，画布子树沿用同一份 widget。
-    return ListenableBuilder(
-      listenable: _infinite,
-      builder: (_, __) => ChromePage(
-        title: _projectTitle,
-        subtitle: _mode == StudioMode.paged
-            ? '第 ${_page + 1} 块 · 共 ${_engines.length} 块'
-            : '无限画布 · ${_infinite.zoomPercent}%',
-        backLabel: null,
-        onTitleTap: _openBoardSheet,
-        titleKey: const Key('top-title'),
-        backgroundColor: ChalkColors.board,
-        resizeToAvoidBottomInset: false,
-        // 左侧放「我的黑板」入口（项目列表），右侧只留「更多」：入口不再全堆在右边。
-        leading: ChromeBarAction(
-          key: const Key('top-cabinet'),
-          icon: CupertinoIcons.square_grid_2x2,
-          label: '打开我的黑板',
-          onPressed: _openProjects,
-        ),
-        actions: [
-          ChromeBarAction(
-            key: const Key('top-more'),
-            icon: CupertinoIcons.ellipsis,
-            label: '更多黑板操作',
-            menu: _moreMenuItems(),
-            menuTitle: '更多',
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: statusStyle,
+      child: ListenableBuilder(
+        listenable: _infinite,
+        builder: (_, __) => ChromePage(
+          title: _projectTitle,
+          subtitle: _mode == StudioMode.paged
+              ? '第 ${_page + 1} 块 · 共 ${_engines.length} 块'
+              : '无限画布 · ${_infinite.zoomPercent}%',
+          backLabel: null,
+          onTitleTap: _openBoardSheet,
+          titleKey: const Key('top-title'),
+          backgroundColor: ChalkColors.board,
+          barPalette: barPalette,
+          barBackgroundColor: barBg,
+          resizeToAvoidBottomInset: false,
+          // 左侧放「我的黑板」入口（项目列表），右侧只留「更多」：入口不再全堆在右边。
+          leading: ChromeBarAction(
+            key: const Key('top-cabinet'),
+            icon: CupertinoIcons.square_grid_2x2,
+            label: '打开我的黑板',
+            onPressed: _openProjects,
           ),
-        ],
-        child: canvas,
+          actions: [
+            ChromeBarAction(
+              key: const Key('top-more'),
+              icon: CupertinoIcons.ellipsis,
+              label: '更多黑板操作',
+              menu: _moreMenuItems(),
+              menuTitle: '更多',
+            ),
+          ],
+          child: canvas,
+        ),
       ),
     );
   }

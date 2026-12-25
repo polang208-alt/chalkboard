@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../engine/board_engine.dart';
 import '../engine/textures.dart';
+import 'eraser_cursor.dart';
 
 /// 黑板内容层：位图缓存 + 活跃笔画 + 板擦光标。
 /// shouldRepaint 恒 true —— 引擎每次 notify 才会触发 paint，事件频率=帧率。
@@ -33,20 +34,8 @@ class BoardPainter extends CustomPainter {
     final cur = engine.eraserCursor;
     if (cur != null) {
       final er = (a?.style.size ?? 44.0) / 2;
-      // 擦除范围：淡淡的填充 + 细边，让用户看见「这一圈都会被擦掉」。
-      canvas.drawCircle(
-        cur,
-        er,
-        ui.Paint()..color = const ui.Color(0x14FFFFFF),
-      );
-      canvas.drawCircle(
-        cur,
-        er,
-        ui.Paint()
-          ..style = ui.PaintingStyle.stroke
-          ..strokeWidth = 1.2
-          ..color = const ui.Color(0x80FFFFFF),
-      );
+      // 实物毡面板擦光标：替代原来的透明圆，随手指/触控笔移动。
+      paintEraserCursor(canvas, cur, er);
     }
   }
 

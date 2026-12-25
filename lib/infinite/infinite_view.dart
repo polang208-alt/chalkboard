@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import '../engine/stroke.dart';
 import '../engine/stroke_renderer.dart';
 import '../engine/textures.dart';
+import '../ui/chalk_dust.dart';
+import '../ui/eraser_cursor.dart';
 import '../ui/gestures/pointer_arbiter.dart';
 import 'chunk_cache.dart';
 import 'infinite_engine.dart';
@@ -150,6 +152,14 @@ class _InfiniteViewState extends State<InfiniteView> {
                       painter: InfiniteContentPainter(widget.engine)),
                 ),
               ),
+              // 粉笔屑：独立动画与重绘层，不拖累内容层。
+              Positioned.fill(
+                child: ChalkDustOverlay(
+                  engine: widget.engine,
+                  readActive: () => widget.engine.doc.active,
+                  toScreen: widget.engine.camera.toScreen,
+                ),
+              ),
             ],
           ),
         ),
@@ -244,20 +254,12 @@ class InfiniteContentPainter extends CustomPainter {
       canvas.restore();
     }
 
-    // 板擦光标：淡淡的填充 + 细边，圈出这一下会擦掉的范围。
+    // 板擦光标：实物毡面板擦，随相机缩放同步大小。
     final cur = doc.eraserCursor;
     if (cur != null) {
       final sp = cam.toScreen(cur);
       final r = (a?.style.size ?? 44.0) * cam.scale / 2;
-      canvas.drawCircle(sp, r, Paint()..color = const ui.Color(0x14FFFFFF));
-      canvas.drawCircle(
-        sp,
-        r,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.2
-          ..color = const ui.Color(0x80FFFFFF),
-      );
+      paintEraserCursor(canvas, sp, r);
     }
   }
 
