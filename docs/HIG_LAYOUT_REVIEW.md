@@ -6,6 +6,8 @@
 > <https://developer.apple.com/cn/design/human-interface-guidelines/layout>
 > 方法：通读 `lib/ui/**`、`lib/main.dart` 与 iOS 工程配置，对照 HIG 布局的「视觉层次 / 适配性 / 指南和安全区 / 平台考量」逐项核对；对比度用 WCAG 2.x 相对亮度公式实算；图标用 Pillow 检查。**未在真机或模拟器上操作**，标「待真机确认」的项以实机为准。
 > 上一轮交互清单见 [UX_REVIEW.md](UX_REVIEW.md)（27 项已处理）。
+>
+> **修复状态（2026-12-25，本文件之后）**：第 0 批的 P0-1（隐私清单）、P1-1（加密声明）、A3（本地化声明）已修复；S1（状态栏样式）仍待真机确认。其余条目按报告排期。
 
 ## 0. 结论（先看这段）
 
@@ -14,7 +16,7 @@
    - **浅色模式可读性**：三级灰 `#8E8E93` 作 12pt 说明文字只有 2.92–3.26:1；强调色（默认粉笔黄）作文字或按钮填充只有 3.34–4.45:1；深色蓝底白字 3.65:1。叠加全仓 134 处固定 `fontSize`（最小 10pt，56 处 ≤12.5pt）。
    - **首屏与信息架构**：首次进入是一块空黑板，没有空状态/上手引导；设置页 8 个分组把 AI 端点、JEV、思考、输出上限和外观设置平铺在一起；使用说明是 103 行开发者向技术文字。
    - **触控与语义**：5 处 34–40pt 自定义按钮、AI 异常卡的关闭钮没有读屏标签、面板里的自绘控件普遍没有按压态和触感。
-3. **提审前硬缺口 1 个**：`ios/` 下没有任何 `PrivacyInfo.xcprivacy`。另建议顺手补 `ITSAppUsesNonExemptEncryption`，并把中英本地化声明与中文文案对齐。
+3. **提审前配置（第 0 批已修复）**：已补 `PrivacyInfo.xcprivacy` 与 `ITSAppUsesNonExemptEncryption=false`，本地化声明收口为简体中文；S1 状态栏样式仍待真机确认。
 4. **建议顺序**：先做 1–2 天能收口的「提审配置 + 可读性 + 首屏引导」，再动设置/说明的信息架构。如果只求尽快上线，iPad 要么按 A2 适配并真机走查，要么 v1.0 先只发 iPhone（`TARGETED_DEVICE_FAMILY = 1`）。
 
 | 级别 | 含义 | 条目 |
@@ -35,7 +37,7 @@
 | 视觉层次：区分控件与内容 | 原生导航栏 + Liquid Glass 浮起控件，黑板内容全幅在下；控件/内容区分清楚 | 达标 |
 | 适配性：动态字体 | 134 处硬编码 `fontSize`，56 处 ≤12.5；全仓无 `textScaler` 处理；原生分段控件宽度按 13pt 固定量取 | 未适配（A1） |
 | 适配性：尺寸类 / 大屏 | 工具坞 520pt 上限、板列表 3 列自适应；设置 / 说明 / 项目列表没有阅读宽度约束 | 部分（A2） |
-| 适配性：语言与区域 | `supportedLocales` 声明 `zh_CN` + `en_US`，但全部文案硬编码中文 | 不一致（A3） |
+| 适配性：语言与区域 | `supportedLocales` 曾声明 `zh_CN` + `en_US`，但全部文案硬编码中文 | 已收口为简体中文（A3，已修复） |
 | 指南和安全区 | 画布、工具坞、粉笔盒、专注把手、面板、AI 键盘 inset 都消费了安全区；**状态栏样式未随深色画布切换** | 基本达标（S1 待真机确认） |
 | 平台考量 | 原生 iOS 26 chrome 优先、Cupertino 兜底；实验与调试入口在 release 隐藏；图标齐全无 alpha；iPad 四方向且未锁全屏 | 达标（iPad 布局见 A2） |
 
@@ -164,7 +166,7 @@
 - 给 `_RenameDialog` 套 `SingleChildScrollView`，并测横屏 + 键盘。
 - **快速上线策略**：如果近期不做 iPad 真机走查，将 `TARGETED_DEVICE_FAMILY` 暂设为 `1`（仅 iPhone）；App Store 只要求 iPhone 截图，可少一整轮 iPad 布局验收。等 v1.1 再恢复 iPad。
 
-### A3 · 本地化声明与文案不一致 [P1]
+### A3 · 本地化声明与文案不一致 [P1，已修复]
 
 **证据**
 
@@ -176,6 +178,7 @@
 
 - 先只声明简体中文：`supportedLocales: const [Locale('zh', 'CN')]`；Xcode `developmentRegion` 与 `Info.plist` 改为 `zh-Hans`；App Store 主语言选简体中文。等英文文案真的完成后再加 `en`。
 - 或者在发布前补齐英文文案与 `en` 本地化；不要只加 locale 不加文案。
+- **已落地（2026-12-25）**：`lib/main.dart` 与 `lib/ui/sheets/sheet_app.dart` 的 `supportedLocales` 只留 `zh_CN`；`Info.plist` 显式写 `CFBundleDevelopmentRegion = zh-Hans`、`CFBundleLocalizations = [zh-Hans]`；Xcode 工程 `developmentRegion` / `knownRegions` 改为 `zh-Hans`。回归测试：`test/app_localization_test.dart`（en_US 系统语言回落 zh_CN）、`test/sheet_app_test.dart`（面板引擎回落）、`test/app_store_config_test.dart`（配置锁定）。
 
 ### A4 · 横屏与键盘 [P2]
 
@@ -248,7 +251,7 @@
 
 ## 六、平台考量与提审前置（布局之外，但会挡住上线）
 
-### P0-1 · 缺少隐私清单 `PrivacyInfo.xcprivacy` [P0]
+### P0-1 · 缺少隐私清单 `PrivacyInfo.xcprivacy` [P0，已修复]
 
 **证据**
 
@@ -263,12 +266,15 @@
 1. 在 Runner target 新建 `PrivacyInfo.xcprivacy`（并加入 Copy Bundle Resources），内容按实际填写：`NSPrivacyTracking=false`、`NSPrivacyTrackingDomains=[]`、`NSPrivacyCollectedDataTypes=[]`（当前无统计/广告 SDK、无开发者服务端；若后续加统计再补）、`NSPrivacyAccessedAPITypes` 至少核对 UserDefaults → `CA92.1`（若用到文件时间戳等再补对应 category）。
 2. 用 Xcode Organizer 的 **Generate Privacy Report**（Archive 后右键）确认 Flutter / plugin 自带的清单是否覆盖其余 API。
 3. 真正上架前再对照 App Privacy 问卷逐项核对：应用不内置统计 SDK；「当前板」模式会把板面截图/文字发往用户自己配置的 AI 端点，是否计为「收集」需按 Apple 对第三方处理与实时服务的定义结合实际行为确认（如果默认配置指向你方中转或以后加统计，需如实申报）。
+4. **已落地（2026-12-25）**：新增 `ios/Runner/PrivacyInfo.xcprivacy` 并加入 Runner Copy Bundle Resources：`NSPrivacyTracking=false`、`NSPrivacyTrackingDomains=[]`、`NSPrivacyCollectedDataTypes=[]`、app 级 `NSPrivacyAccessedAPITypes` 声明 UserDefaults `CA92.1`（SDK 自带清单仍由 Privacy Report 合并核对）；`test/app_store_config_test.dart` 锁定。
 
-### P1-1 · `ITSAppUsesNonExemptEncryption` 未声明 [P1，提审摩擦]
+### P1-1 · `ITSAppUsesNonExemptEncryption` 未声明 [P1，已修复]
 
-**证据**：`ios/Runner/Info.plist` 无此 key。
+**证据**：`ios/Runner/Info.plist` 原无此 key。
 
 **建议**：确认只使用系统标准 HTTPS/TLS 后，在 `Info.plist` 增加 `<key>ITSAppUsesNonExemptEncryption</key><false/>`，免去每次上传构建在 App Store Connect 回答加密合规问题。若会自行实现非标准加密，按 Apple 要求走对应申报，不要盲目填 false。
+
+**已落地（2026-12-25）**：`ios/Runner/Info.plist` 已加 `ITSAppUsesNonExemptEncryption = false`；`test/app_store_config_test.dart` 锁定。上传前仍按 Apple 出口合规说明确认。
 
 ### P2-1 · 发布配置与文案打磨 [P2]
 
@@ -285,7 +291,7 @@
 
 | 批次 | 内容 | 预计 | 验收 |
 |---|---|---|---|
-| **第 0 批（提审前必做）** | P0-1 隐私清单；P1-1 加密声明；A3 本地化声明收口（先只发简体中文）；S1 状态栏真机确认并修复 | 0.5–1 天 | Xcode Privacy Report 无未申报项；浅/深色首页状态栏清晰；Archive 通过 |
+| **第 0 批（提审前必做）** | **P0-1、P1-1、A3 已完成（2026-12-25）**；S1 状态栏真机确认并修复待做 | 0.5–1 天 | Xcode Privacy Report 无未申报项；浅/深色首页状态栏清晰；Archive 通过 |
 | **第 1 批（首屏观感）** | V1 色板可读性（accentText / accentFill / onAccent、三级灰换达标色）；A1 最小字号提升 + Dynamic Type 基础适配；V2 首屏空状态轻提示 | 1–2 天 | 对比度实算全部 ≥4.5；最大辅助字号无截断；首次进入能看到上手指引 |
 | **第 2 批（信息架构与触控）** | V3 设置拆「高级 · AI 配置」子页 + 重写使用说明；T1 44pt 命中区；V4 按压态/触感；T2 读屏语义；A2 大屏阅读宽度（或先限 iPhone）；A4 重命名弹窗滚动 | 2–3 天 | 设置首屏只见 3 个分组；5 处 <44pt 全部修复；VoiceOver 主流程可走通；iPad / 横屏走查通过 |
 | **第 3 批（打磨）** | R1 减弱动效；P2-1 配置与文案；启动屏品牌元素 | 0.5–1 天 | — |

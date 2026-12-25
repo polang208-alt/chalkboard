@@ -156,10 +156,8 @@ class _ChalkboardAppState extends State<ChalkboardApp>
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
       ],
-      supportedLocales: const [
-        Locale('zh', 'CN'),
-        Locale('en', 'US'),
-      ],
+      // v1.0 只有简体中文文案：只声明 zh_CN，避免英文系统出现中英混排。
+      supportedLocales: const [Locale('zh', 'CN')],
       home: ChromeRoot(child: spikeHome()),
     );
   }

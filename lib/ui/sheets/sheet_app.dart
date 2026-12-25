@@ -171,7 +171,8 @@ class _ChromeSheetAppState extends State<ChromeSheetApp> {
           GlobalMaterialLocalizations.delegate,
           GlobalWidgetsLocalizations.delegate,
         ],
-        supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],
+        // 与主 app 一致：v1.0 只声明简体中文。
+        supportedLocales: const [Locale('zh', 'CN')],
         home: Builder(builder: (ctx) {
           // 面板只建一次：之后键盘、旋转带来的重建不用再解一遍 payload。
           _panel ??= buildChromeSheetPanel(ctx, payload);

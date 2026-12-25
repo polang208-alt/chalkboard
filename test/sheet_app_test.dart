@@ -392,6 +392,20 @@ void main() {
       expect(find.textContaining('没有收到主 app'), findsNothing);
       expect(find.byType(IntentSheet), findsOneWidget);
     });
+
+    testWidgets('英文系统语言下面板引擎回落到简体中文', (tester) async {
+      tester.platformDispatcher.localeTestValue = const Locale('en', 'US');
+      addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+      final shown = ValueNotifier(false);
+      addTearDown(shown.dispose);
+      await pumpSheetApp(tester, shown: shown, payload: () async => intent);
+      shown.value = true;
+      await tester.pump();
+      await tester.pump();
+
+      final context = tester.element(find.byType(IntentSheet));
+      expect(Localizations.localeOf(context), const Locale('zh', 'CN'));
+    });
   });
 
   test('板面缩略数据：笔画数与每笔点数有上限，首尾点保留', () {
