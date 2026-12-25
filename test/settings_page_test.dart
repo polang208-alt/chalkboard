@@ -6,6 +6,7 @@ import 'package:veneer/veneer.dart';
 import 'package:chalkboard_mvp/ai/ai_config.dart';
 import 'package:chalkboard_mvp/ai/ai_storage.dart' as kv;
 import 'package:chalkboard_mvp/ai/jev_router.dart';
+import 'package:chalkboard_mvp/app_version.dart';
 import 'package:chalkboard_mvp/engine/stroke.dart';
 import 'package:chalkboard_mvp/trace/trace_mode.dart';
 import 'package:chalkboard_mvp/ui/appearance.dart';
@@ -329,10 +330,13 @@ void main() {
         endpoint: 'https://example.test/v1', apiKey: 'k', model: 'm'));
     await _openSettings(tester);
 
-    // 主设置只露一行入口与当前状态；点进子页才是 AI 表单。
+    // 主设置只露一行入口；点进子页才是 AI 表单。
     final entry = find.byKey(const Key('settings-ai'));
     await _scrollTo(tester, entry);
-    expect(find.textContaining('已配置'), findsOneWidget);
+    final entryTile = tester.widget<CupertinoListTile>(entry);
+    expect(entryTile.subtitle, isNull, reason: '入口只保留单行标题，不再重复状态');
+    expect(find.textContaining('已配置'), findsNothing);
+    expect(find.text('未配置'), findsNothing);
     await tester.tap(entry);
     await tester.pumpAndSettle();
     expect(find.text('高级 · AI 配置'), findsOneWidget);
@@ -366,12 +370,30 @@ void main() {
     expect(find.text('API Key'), findsNothing);
     expect(find.textContaining('perfect-freehand'), findsNothing);
     expect(find.textContaining('github.com'), findsNothing);
+    // 描述性说明收进使用说明，主设置页不再重复。
+    expect(find.textContaining('外观、描摹与笔触偏好'), findsNothing);
+    expect(find.textContaining('设置只保存在本机'), findsNothing);
+    expect(find.textContaining('画布始终是深色黑板'), findsNothing);
+    expect(find.textContaining('说明见「使用说明」'), findsNothing);
+    expect(find.textContaining('配置 AI 端点、模型、密钥'), findsNothing);
+
+    // 版本与高级 AI 配置都是单行行，不显示副标题。
+    final versionTile = tester.widget<CupertinoListTile>(find.ancestor(
+      of: find.text('版本'),
+      matching: find.byType(CupertinoListTile),
+    ));
+    expect(versionTile.subtitle, isNull);
+    expect(find.text('粉笔黑板 v$appVersion'), findsNothing);
+    expect(find.text('v$appVersion'), findsOneWidget);
 
     await _scrollTo(tester, find.byKey(const Key('settings-ai')));
-    expect(find.text('未配置'), findsOneWidget);
+    final aiTile = tester
+        .widget<CupertinoListTile>(find.byKey(const Key('settings-ai')));
+    expect(aiTile.subtitle, isNull);
+    expect(find.text('未配置'), findsNothing);
   });
 
-  testWidgets('设置页：AI 入口显示状态进入高级子页；技术信息进入开源许可子页',
+  testWidgets('设置页：AI 入口进入高级子页；技术信息进入开源许可子页',
       (tester) async {
     final prevAi = AiConfig.load();
     final prevJev = JevConfig.load();
@@ -394,7 +416,6 @@ void main() {
 
     final aiEntry = find.byKey(const Key('settings-ai'));
     await _scrollTo(tester, aiEntry);
-    expect(find.textContaining('已配置'), findsOneWidget);
     await tester.tap(aiEntry);
     await tester.pumpAndSettle();
     expect(find.text('高级 · AI 配置'), findsOneWidget);

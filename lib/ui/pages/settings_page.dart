@@ -1,8 +1,6 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 
-import '../../ai/ai_config.dart';
-import '../../ai/jev_router.dart';
 import '../../app_version.dart';
 import '../../engine/stroke.dart' show BrushKind;
 import '../../trace/ocr_language.dart';
@@ -36,8 +34,6 @@ class _SettingsPageState extends State<SettingsPage> {
   AppPalette get _p => AppPaletteScope.of(context);
   TextStyle get _headerStyle => TextStyle(
       color: _p.tertiaryLabel, fontSize: 13, fontWeight: FontWeight.w600);
-  TextStyle get _footerStyle =>
-      TextStyle(color: _p.tertiaryLabel, fontSize: 13, height: 1.5);
   TextStyle get _titleStyle => TextStyle(color: _p.label, fontSize: 16);
   TextStyle get _subStyle => TextStyle(color: _p.secondaryLabel, fontSize: 13);
 
@@ -49,14 +45,10 @@ class _SettingsPageState extends State<SettingsPage> {
   OcrLanguage _ocrLanguage = OcrLanguage.general;
   double _strokeScale = 1.0;
   BrushKind _machineBrush = BrushKind.chalk;
-  AiConfig? _saved;
-  bool _jevEnabled = false;
 
   @override
   void initState() {
     super.initState();
-    _saved = AiConfig.load();
-    _jevEnabled = JevConfig.load()?.isUsable ?? false;
     _traceModePref = loadTraceModePref();
     _sketchStyle = loadSketchStyle();
     _ocrLanguage = loadOcrLanguage();
@@ -64,20 +56,10 @@ class _SettingsPageState extends State<SettingsPage> {
     _machineBrush = loadMachineBrush();
   }
 
-  String get _aiStatus {
-    if (_saved?.isUsable != true) return '未配置';
-    return _jevEnabled ? '已配置 · 意图路由已启用' : '已配置';
-  }
-
-  Future<void> _openAiSettings() async {
-    await Navigator.of(context).push(
+  void _openAiSettings() {
+    Navigator.of(context).push(
       CupertinoPageRoute<void>(builder: (_) => const AiSettingsPage()),
     );
-    if (!mounted) return;
-    setState(() {
-      _saved = AiConfig.load();
-      _jevEnabled = JevConfig.load()?.isUsable ?? false;
-    });
   }
 
   void _openGuide() {
@@ -107,11 +89,6 @@ class _SettingsPageState extends State<SettingsPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
-                  child: Text('外观、描摹与笔触偏好 · 设置只保存在本机',
-                      style: TextStyle(color: _p.tertiaryLabel, fontSize: 13)),
-                ),
                 _section('外观', [
                   _segmentedRow(
                     '主题',
@@ -149,11 +126,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                   ),
                   _tile(title: '强调色', trailing: _accentPicker()),
-                ],
-                footer: Text(
-                    '画布始终是深色黑板：「适配黑板」固定用深色顶栏与浅色文字图标，浅色外观下也清晰；「跟随外观」让顶栏随主题变浅或变深。',
-                    style: _footerStyle),
-                ),
+                ]),
                 _section(
                   '描摹与笔触',
                   [
@@ -252,8 +225,6 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                     ),
                   ],
-                  footer: Text('描摹方式、线稿风格、识别语言与笔刷的说明见「使用说明」。',
-                      style: _footerStyle),
                 ),
                 _section(
                   '高级',
@@ -261,18 +232,15 @@ class _SettingsPageState extends State<SettingsPage> {
                     _tile(
                       key: const Key('settings-ai'),
                       title: '高级 · AI 配置',
-                      subtitle: _aiStatus,
                       trailing: const CupertinoListTileChevron(),
                       onTap: _openAiSettings,
                     ),
                   ],
-                  footer: Text('配置 AI 端点、模型、密钥、思考与可选的意图路由。',
-                      style: _footerStyle),
                 ),
                 _section('关于', [
                   _tile(
                     title: '版本',
-                    subtitle: '粉笔黑板 v$appVersion',
+                    trailing: Text('v$appVersion', style: _subStyle),
                   ),
                   _tile(
                     key: const Key('settings-guide'),
@@ -310,7 +278,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   /// inset grouped 分组：卡片色与分隔线来自统一色板。
-  Widget _section(String title, List<Widget> children, {Widget? footer}) {
+  Widget _section(String title, List<Widget> children) {
     return CupertinoListSection.insetGrouped(
       backgroundColor: _p.page,
       decoration: BoxDecoration(
@@ -320,7 +288,6 @@ class _SettingsPageState extends State<SettingsPage> {
       separatorColor: _p.separator,
       hasLeading: false,
       header: Text(title, style: _headerStyle),
-      footer: footer,
       children: children,
     );
   }
@@ -328,7 +295,6 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _tile({
     Key? key,
     required String title,
-    String? subtitle,
     Widget? additionalInfo,
     Widget? trailing,
     VoidCallback? onTap,
@@ -336,7 +302,6 @@ class _SettingsPageState extends State<SettingsPage> {
     return CupertinoListTile(
       key: key,
       title: Text(title, style: _titleStyle),
-      subtitle: subtitle == null ? null : Text(subtitle, style: _subStyle),
       additionalInfo: additionalInfo,
       trailing: trailing,
       onTap: onTap,
