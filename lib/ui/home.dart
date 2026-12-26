@@ -683,13 +683,8 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     );
   }
 
-  /// 「更多」菜单：文档操作、设置与验证入口。
+  /// 「更多」菜单：文档操作、描摹与验证入口。
   List<ChromeMenuItem> _moreMenuItems() => [
-        ChromeMenuItem(
-          title: '分享当前板',
-          icon: CupertinoIcons.share,
-          onSelected: () => _afterMenu(_shareAction),
-        ),
         ChromeMenuItem(
           title: '照片描摹',
           icon: CupertinoIcons.photo,
@@ -713,11 +708,6 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           title: '使用说明',
           icon: CupertinoIcons.question_circle,
           onSelected: () => _afterMenu(() async => _openGuide()),
-        ),
-        ChromeMenuItem(
-          title: '设置',
-          icon: CupertinoIcons.gear,
-          onSelected: () => _afterMenu(() async => _openSettings()),
         ),
         if (kIsWeb || kDebugMode)
           ChromeMenuItem(
@@ -4305,7 +4295,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           barPalette: barPalette,
           barBackgroundColor: barBg,
           resizeToAvoidBottomInset: false,
-          // 左侧放「我的黑板」入口（项目列表），右侧只留「更多」：入口不再全堆在右边。
+          // 左侧放「我的黑板」入口（项目列表）；右侧并排放设置、分享与「更多」。
           leading: ChromeBarAction(
             key: const Key('top-cabinet'),
             icon: CupertinoIcons.square_grid_2x2,
@@ -4313,6 +4303,21 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
             onPressed: _openProjects,
           ),
           actions: [
+            ChromeBarAction(
+              key: const Key('top-settings'),
+              icon: CupertinoIcons.gear,
+              label: '设置',
+              onPressed: _openSettings,
+            ),
+            ChromeBarAction(
+              key: const Key('top-share'),
+              icon: CupertinoIcons.share,
+              label: _mode == StudioMode.paged ? '分享当前板' : '分享画布内容',
+              onPressed: () {
+                _dismissFloating();
+                unawaited(_shareAction());
+              },
+            ),
             ChromeBarAction(
               key: const Key('top-more'),
               icon: CupertinoIcons.ellipsis,
@@ -4421,6 +4426,10 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
   /// 按住它，再用另一根手指拖画布 = 手势助手（无限画布平移/缩放，板组翻板），
   /// 这次按压不算点击。画布上还有别的触点时，按压整个不算数（见 [_onFocusPressStart]）。
   Widget _focusHandle() {
+    final tone = boardTone.value;
+    final panel = tone.panel;
+    final top = Color.lerp(panel, const Color(0xFFFFFFFF), 0.06)!;
+    final shade = Color.lerp(panel, const Color(0xFF000000), 0.16)!;
     return Positioned(
       left: 12,
       bottom: _safeBottom + 10,
@@ -4440,29 +4449,39 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
               constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
               child: Center(
                 child: Container(
+                  key: const Key('focus-exit-pill'),
                   constraints: const BoxConstraints(minHeight: 30),
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   decoration: BoxDecoration(
-                    color: const Color(0xB3161F1A),
                     borderRadius: BorderRadius.circular(15),
-                    border: Border.all(color: const Color(0x24F6F1E4)),
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [top, panel, shade],
+                      stops: const [0.0, 0.46, 1.0],
+                    ),
+                    border: Border.all(color: tone.panelEdge, width: 0.8),
                     boxShadow: const [
                       BoxShadow(
-                          color: Color(0x3D000000),
-                          blurRadius: 10,
-                          offset: Offset(0, 3)),
+                          color: Color(0x52000000),
+                          blurRadius: 14,
+                          offset: Offset(0, 4)),
+                      BoxShadow(
+                          color: Color(0x29000000),
+                          blurRadius: 3,
+                          offset: Offset(0, 1)),
                     ],
                   ),
                   child: const Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(CupertinoIcons.chevron_up,
-                          size: 12, color: ChalkColors.muted),
+                          size: 12, color: Color(0xCCF6F1E4)),
                       SizedBox(width: 5),
                       Text('退出专注',
                           style: TextStyle(
-                              color: ChalkColors.muted,
+                              color: Color(0xE6F6F1E4),
                               fontSize: 12,
                               fontWeight: FontWeight.w500,
                               letterSpacing: 0.3)),

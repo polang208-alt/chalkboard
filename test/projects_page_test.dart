@@ -285,7 +285,7 @@ void main() {
     expect(find.text('项目 B'), findsNothing); // 列表已刷新
   });
 
-  testWidgets('导航栏没有菜单：「设置」只在画布的「更多」里', (tester) async {
+  testWidgets('导航栏没有菜单：设置入口在画布顶栏右侧', (tester) async {
     await _pumpPage(
         tester,
         ProjectsPage(

@@ -59,11 +59,13 @@ void main() {
         .first);
     expect(title.style?.color, dark.label);
 
-    final more = tester.widget<Icon>(find.descendant(
-      of: find.byKey(const Key('top-more')),
-      matching: find.byType(Icon),
-    ));
-    expect(more.color, dark.label);
+    for (final key in const ['top-settings', 'top-share', 'top-more']) {
+      final icon = tester.widget<Icon>(find.descendant(
+        of: find.byKey(Key(key)),
+        matching: find.byType(Icon),
+      ));
+      expect(icon.color, dark.label, reason: '$key 在深色顶栏上应清晰');
+    }
 
     expect(
       find.byWidgetPredicate((w) =>
@@ -195,6 +197,27 @@ void main() {
     expect(AppPaletteScope.of(childCtx).brightness, Brightness.light);
     expect(tester.takeException(), isNull);
   });
+  testWidgets('专注模式退出把手表面随黑板色变化', (tester) async {
+    await _pumpHome(tester, appearance: Brightness.light);
+    await tester.tap(find.byKey(const Key('focus-enter')));
+    await tester.pumpAndSettle();
+
+    LinearGradient gradientOf() {
+      final pill = tester
+          .widget<Container>(find.byKey(const Key('focus-exit-pill')));
+      final deco = pill.decoration as BoxDecoration;
+      return deco.gradient as LinearGradient;
+    }
+
+    expect(gradientOf().colors[1], BoardTone.inkGreen.panel);
+
+    boardTone.value = BoardTone.mediumGray;
+    await tester.pump();
+    final gray = gradientOf();
+    expect(gray.colors[1], BoardTone.mediumGray.panel);
+    expect(gray.colors[1], isNot(BoardTone.inkGreen.panel));
+  });
+
   testWidgets('切换黑板色：工具坞与粉笔盒表面跟着变色', (tester) async {
     await _pumpHome(tester, appearance: Brightness.light);
 

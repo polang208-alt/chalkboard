@@ -220,7 +220,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
   Widget build(BuildContext context) {
     final p = AppPaletteScope.of(context);
     final empty = !_loading && _projects.isEmpty;
-    // 导航栏不放菜单：「最近删除」在下方列表里，「设置」只在画布的「更多」里。
+    // 导航栏不放菜单：「最近删除」在下方列表里，「设置」入口在画布顶栏右侧。
     return ChromePage(
       title: '我的黑板',
       backLabel: '画布',

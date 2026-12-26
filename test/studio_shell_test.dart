@@ -50,13 +50,17 @@ void main() {
       expect(find.byKey(const Key('chalk-1')), findsNothing);
     });
 
-    testWidgets('顶栏：我的黑板入口在左、「更多」在右', (tester) async {
+    testWidgets('顶栏：我的黑板在左，设置、分享、更多并排在右', (tester) async {
       await _pumpHome(tester);
 
       final cabinet = tester.getCenter(find.byKey(const Key('top-cabinet')));
+      final settings = tester.getCenter(find.byKey(const Key('top-settings')));
+      final share = tester.getCenter(find.byKey(const Key('top-share')));
       final more = tester.getCenter(find.byKey(const Key('top-more')));
       expect(cabinet.dx, lessThan(195));
-      expect(more.dx, greaterThan(195));
+      expect(settings.dx, greaterThan(195));
+      expect(share.dx, greaterThan(settings.dx));
+      expect(more.dx, greaterThan(share.dx));
     });
 
     testWidgets('手绘一笔后撤销 / 重做立即可用', (tester) async {
@@ -460,14 +464,15 @@ void main() {
   });
 
   group('A · 更多菜单', () {
-    testWidgets('板书讲解实验默认不进产品入口（画板是唯一落笔面）', (tester) async {
+    testWidgets('板书讲解实验默认不进产品入口，设置/分享不再重复收进更多', (tester) async {
       await _pumpHome(tester);
 
       await tester.tap(find.byKey(const Key('top-more')));
       await tester.pumpAndSettle();
       expect(find.text('板书讲解实验'), findsNothing);
       expect(find.text('使用说明'), findsOneWidget);
-      expect(find.text('设置'), findsOneWidget);
+      expect(find.text('设置'), findsNothing);
+      expect(find.text('分享当前板'), findsNothing);
     });
 
     testWidgets('使用说明可从画布「更多」直达并返回画布', (tester) async {
@@ -485,10 +490,34 @@ void main() {
       expect(find.byKey(const Key('top-more')), findsOneWidget);
     });
 
+    testWidgets('顶栏右侧：设置按钮直达设置页', (tester) async {
+      await _pumpHome(tester);
+      await tester.tap(find.byKey(const Key('top-settings')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('settings-back')), findsOneWidget);
+      expect(find.text('外观'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('settings-back')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('top-settings')), findsOneWidget);
+    });
+
+    testWidgets('顶栏右侧：分享按钮直接弹出分享菜单', (tester) async {
+      await _pumpHome(tester);
+      await tester.tap(find.byKey(const Key('top-share')));
+      await tester.pumpAndSettle();
+      expect(find.text('分享这块板'), findsOneWidget);
+      expect(find.text('分享透明背景 PNG（当前板）'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(find.text('分享这块板'), findsNothing);
+    });
+
     testWidgets('Cupertino 兜底：画布导航图标动作带读屏标签', (tester) async {
       await _pumpHome(tester);
       final semantics = tester.ensureSemantics();
       expect(find.bySemanticsLabel('打开我的黑板'), findsOneWidget);
+      expect(find.bySemanticsLabel('设置'), findsOneWidget);
+      expect(find.bySemanticsLabel('分享当前板'), findsOneWidget);
       expect(find.bySemanticsLabel('更多黑板操作'), findsOneWidget);
       semantics.dispose();
     });
@@ -504,9 +533,9 @@ void main() {
 
       await tester.tap(find.byKey(const Key('top-more')));
       await tester.pumpAndSettle();
-      expect(find.text('分享当前板'), findsOneWidget);
+      expect(find.text('分享当前板'), findsNothing);
       expect(find.text('照片描摹'), findsOneWidget);
-      expect(find.text('设置'), findsOneWidget);
+      expect(find.text('设置'), findsNothing);
       expect(find.text('清空当前板'), findsOneWidget);
 
       await tester.tap(find.text('清空当前板'));
