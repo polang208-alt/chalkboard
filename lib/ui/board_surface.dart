@@ -9,15 +9,10 @@ void paintBoardSurface(ui.Canvas canvas, ui.Size size, BoardTone tone) {
   if (size.isEmpty) return;
   final rect = ui.Offset.zero & size;
   canvas.drawRect(rect, ui.Paint()..color = tone.base);
-  final tex = ChalkTextures.boardTexture(tone.base, seed: tone.textureSeed);
-  const ts = ChalkTextures.boardTileExtent;
-  const src = ui.Rect.fromLTWH(0, 0, ts, ts);
-  final paint = ui.Paint()..filterQuality = ui.FilterQuality.low;
-  for (var x = 0.0; x < size.width; x += ts) {
-    for (var y = 0.0; y < size.height; y += ts) {
-      canvas.drawImageRect(tex, src, ui.Rect.fromLTWH(x, y, ts, ts), paint);
-    }
-  }
+  // 用 repeated ImageShader 一次铺满：引擎在采样阶段处理平铺边界，
+  // 不会在 256 块交界处出现半像素拼缝，也省掉逐块 drawImageRect。
+  final shader = ChalkTextures.boardShader(tone.base, seed: tone.textureSeed);
+  canvas.drawRect(rect, ui.Paint()..shader = shader);
   paintBoardVignette(canvas, size, tone);
 }
 

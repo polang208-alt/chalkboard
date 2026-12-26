@@ -159,7 +159,11 @@ class ChalkboardHome extends StatefulWidget {
 class _ChalkboardHomeState extends State<ChalkboardHome> {
   // ---- 模式1：板组 ----
   final List<BoardEngine> _engines = [];
-  final PageController _pages = PageController();
+
+  /// 板组 PageController。切到无限画布时 PageView 会被卸载；再切回板组时
+  /// 必须用「当前 _page」作为 initialPage 重新挂载，否则 PageView 会从第 1 块
+  /// 开始显示，而 _page 还停在原来的板，落笔会写到看不见的那块板上。
+  PageController _pages = PageController();
 
   // ---- 模式2：无限画布（懒初始化，壳层只持引用） ----
   late final InfiniteEngine _infinite = InfiniteEngine();
@@ -272,17 +276,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     _mode = loadStudioMode();
     _bootMode = _mode;
     _showOnboarding = kv.read(kOnboardingHintSeenKey) != '1';
-    _pages.addListener(() {
-      if (!_pages.hasClients) return;
-      final p = _pages.page;
-      if (p != null) {
-        final r = p.round();
-        if (r != _page && mounted) {
-          setState(() => _page = r);
-          _session?.onPageChanged(r);
-        }
-      }
-    });
+    _pages.addListener(_onPagesChanged);
     // 会话恢复必须排在首帧之后：磁盘读取/JSON 解码再快，也不该和首帧
     // 抢同一帧。恢复是异步的，启动窗口内用户落的笔迹会被合并而不是覆盖。
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -409,11 +403,41 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     });
   }
 
+  void _onPagesChanged() {
+    if (!_pages.hasClients) return;
+    final p = _pages.page;
+    if (p != null) {
+      final r = p.round();
+      if (r != _page && mounted) {
+        setState(() => _page = r);
+        _session?.onPageChanged(r);
+      }
+    }
+  }
+
+  /// 从无限画布切回板组时，PageView 是重新挂载的：换一个以 [_page]
+  /// 为 initialPage 的 controller，保证可见板与落笔目标一致、不闪回第 1 块。
+  void _remountPageControllerAtCurrent() {
+    final target = _page.clamp(0, _engines.isEmpty ? 0 : _engines.length - 1);
+    final old = _pages;
+    old.removeListener(_onPagesChanged);
+    _pages = PageController(initialPage: target);
+    _pages.addListener(_onPagesChanged);
+    // 旧 PageView 在下一帧重建后才会摘掉 old 的 client；等帧结束再释放。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      old.dispose();
+    });
+  }
+
   void _switchMode(StudioMode m) {
     if (m == _mode) return;
+    final from = _mode;
     saveStudioMode(m); // 无持久化仓库时的兜底；有项目时同时写入项目
     HapticFeedback.selectionClick();
     _closeFloating();
+    if (from == StudioMode.infinite && m == StudioMode.paged) {
+      _remountPageControllerAtCurrent();
+    }
     setState(() => _mode = m);
     _session?.onModeChanged(m == StudioMode.infinite);
     // 持久化时代不再种子演示涂鸦（原行为：空无限画布切换即播种）；
@@ -4317,7 +4341,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 520),
             child: ChromeGlass(
-              borderRadius: 16,
+              borderRadius: 28,
+              color: boardTone.value.panel,
+              surfaceTone: Brightness.dark,
               child: ListenableBuilder(
                 // 撤销 / 重做的可用态跟着文档走：手绘一落笔就要亮起来，
                 // 不必等下一次整页重建（AI 流程才会顺手刷新）。
@@ -4369,7 +4395,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
         ),
         child: _trayOpen
             ? ChromeGlass(
-                borderRadius: 16,
+                borderRadius: 48,
+                color: boardTone.value.panel,
+                surfaceTone: Brightness.dark,
                 child: ChalkTray(
                   key: const ValueKey('chalk-tray'),
                   tool: _tool,

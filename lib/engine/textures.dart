@@ -18,6 +18,7 @@ class ChalkTextures {
   static int get debugCachedColorCount => _shaders.length;
   static ui.Image? _bgNoise;
   static final Map<int, ui.Image> _boardTiles = {};
+  static final Map<int, ui.ImageShader> _boardShaders = {};
   static ui.Image? _tooth;
   static ui.ImageShader? _toothShader;
 
@@ -227,6 +228,24 @@ class ChalkTextures {
       }
 
       return rec.endRecording().toImageSync(s, s);
+    });
+  }
+
+  /// 黑板纹理的无缝平铺 shader：TileMode.repeated 交给引擎在采样阶段连续
+  /// 包装，避免把 256 块逐块 drawImageRect 时在缩放/半像素平移下露出的拼缝。
+  /// 坐标按「纹理像素 = 绘制坐标」映射，调用方用 canvas 变换决定世界尺度。
+  static ui.ImageShader boardShader(ui.Color base, {int seed = 0}) {
+    final argb = base.toARGB32();
+    final key = (argb ^ (seed * 0x1F123BB5)) & 0x7FFFFFFF;
+    return _boardShaders.putIfAbsent(key, () {
+      return ui.ImageShader(
+        boardTexture(base, seed: seed),
+        ui.TileMode.repeated,
+        ui.TileMode.repeated,
+        Float64List.fromList(
+          [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+        ),
+      );
     });
   }
 

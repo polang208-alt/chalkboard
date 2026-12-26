@@ -84,8 +84,9 @@ class ChromeSheetScope extends InheritedWidget {
 
 /// 浮层表面的实际明暗：玻璃/卡片是什么底色，子组件据此选前景色。
 ///
-/// 不能只看 app 外观：cupertino 后端的 [ChromeGlass] 是固定的深绿卡片，
-/// veneer 的玻璃才跟随 app 深浅。默认深色（黑板上的工具坞/粉笔盒）。
+/// 不能只看 app 外观：画布上的工具坞 / 粉笔盒固定为深色工具面
+/// （[ChromeGlass] 用 `surfaceTone: Brightness.dark` 显式指定），
+/// 普通页面的玻璃面板才跟随 app 深浅。默认深色。
 class ChromeSurfaceTone extends InheritedWidget {
   const ChromeSurfaceTone({
     super.key,

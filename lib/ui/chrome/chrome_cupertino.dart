@@ -10,7 +10,6 @@ import '../toast.dart';
 import 'chrome_types.dart';
 
 const _card = Color(0xFF2C3E33);
-const _separator = Color(0x1FF6F1E4);
 
 bool get chromeUsesVeneer => false;
 
@@ -461,29 +460,53 @@ class ChromeSegmented<T extends Object> extends StatelessWidget {
   }
 }
 
-/// 浮在内容上的容器（工具坞、粉笔盒）：卡片色 + 细边。
+/// 浮在内容上的容器（工具坞、粉笔盒）：深色玻璃卡片。
+///
+/// 画布上的浮层由调用方传入随黑板色变化的 [color]（见 BoardTone.panel），
+/// 这里画上柔和的顶部高光、细边和外投影；[surfaceTone] 控制内部前景深浅，
+/// 默认深色表面（浅色粉笔字/图标）。
 class ChromeGlass extends StatelessWidget {
   const ChromeGlass({
     super.key,
     required this.child,
     this.borderRadius = 28,
     this.color,
+    this.surfaceTone,
   });
 
   final Widget child;
   final double borderRadius;
   final Color? color;
+  final Brightness? surfaceTone;
 
   @override
-  Widget build(BuildContext context) => Container(
-        decoration: BoxDecoration(
-          color: color ?? _card,
-          borderRadius: BorderRadius.circular(borderRadius),
-          border: Border.all(color: _separator),
+  Widget build(BuildContext context) {
+    final base = color ?? _card;
+    final top = Color.lerp(base, const Color(0xFFFFFFFF), 0.06)!;
+    final shade = Color.lerp(base, const Color(0xFF000000), 0.16)!;
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(borderRadius),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [top, base, shade],
+          stops: const [0.0, 0.46, 1.0],
         ),
-        // 这张卡片固定是深绿（画布上的哑光器物），前景一直用浅色粉笔色。
-        child: ChromeSurfaceTone(brightness: Brightness.dark, child: child),
-      );
+        border: Border.all(color: const Color(0x20FFFFFF), width: 0.8),
+        boxShadow: const [
+          BoxShadow(
+              color: Color(0x66000000), blurRadius: 20, offset: Offset(0, 8)),
+          BoxShadow(
+              color: Color(0x38000000), blurRadius: 4, offset: Offset(0, 2)),
+        ],
+      ),
+      child: ChromeSurfaceTone(
+        brightness: surfaceTone ?? Brightness.dark,
+        child: child,
+      ),
+    );
+  }
 }
 
 Future<void> showChromeToast(

@@ -321,7 +321,8 @@ void main() {
       expect(chalkStickHeight(thin), lessThan(chalkStickHeight(thick)));
       expect(chalkStickWidth(thin), greaterThanOrEqualTo(5));
       expect(chalkStickWidth(thick), lessThanOrEqualTo(14));
-      expect(chalkStickHeight(thick), lessThanOrEqualTo(44));
+      expect(chalkStickHeight(thick), lessThanOrEqualTo(50));
+      expect(chalkStickHeight(thin), greaterThanOrEqualTo(36));
       expect(chalkMiniWidth(thin), greaterThanOrEqualTo(2.8));
       expect(chalkMiniWidth(thick), lessThanOrEqualTo(8.2));
     });

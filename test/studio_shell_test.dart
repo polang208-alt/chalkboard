@@ -393,6 +393,55 @@ void main() {
       expect(find.byKey(const Key('dock-chalk')), findsOneWidget);
     });
 
+    testWidgets('无限画布切回板组：当前板立即可写，笔迹不会落到别的板', (tester) async {
+      await _pumpHome(tester);
+      // 先翻到第 2 块（让 _page 与 PageView 的默认 initialPage 形成差异）。
+      final g1 = await tester.startGesture(const Offset(140, 300));
+      final g2 = await tester.startGesture(const Offset(220, 340));
+      await tester.pump(const Duration(milliseconds: 40));
+      await g1.moveBy(const Offset(-90, 0));
+      await g2.moveBy(const Offset(-90, 0));
+      await tester.pump(const Duration(milliseconds: 40));
+      await g1.up();
+      await g2.up();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('第 2 块'), findsOneWidget);
+
+      // 切到无限画布，再切回板组。
+      await tester.tap(find.byKey(const Key('top-title')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('无限画布').first);
+      await tester.pumpAndSettle();
+      expect(find.byType(InfiniteView), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('top-title')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('板组').first);
+      await tester.pumpAndSettle();
+      expect(find.byType(PageView), findsOneWidget);
+      expect(find.textContaining('第 2 块'), findsOneWidget,
+          reason: '切回板组应停在原来的第 2 块');
+
+      // 在当前可见板上写一笔：必须落在可见板，而不是没人看的第 1 块。
+      final boards = tester
+          .widgetList<BoardPage>(find.byType(BoardPage))
+          .map((b) => b.engine)
+          .toList();
+      final before = [for (final e in boards) e.doc.strokes.length];
+      final g = await tester.startGesture(const Offset(195, 300));
+      await g.moveBy(const Offset(60, 12));
+      await g.moveBy(const Offset(30, -8));
+      await g.up();
+      await tester.pump();
+      final after = [for (final e in boards) e.doc.strokes.length];
+      final visible =
+          tester.widget<BoardPage>(find.byType(BoardPage).first).engine;
+      expect(visible.doc.strokes.length, before[boards.indexOf(visible)] + 1,
+          reason: '切回板组后第一笔应落在当前可见板');
+      expect(after.reduce((a, b) => a + b) - before.reduce((a, b) => a + b), 1,
+          reason: '只应新增一笔，且落在正确板上');
+    });
+
     testWidgets('双指横拖仍然翻板（没有破坏原有导航）', (tester) async {
       await _pumpHome(tester);
 

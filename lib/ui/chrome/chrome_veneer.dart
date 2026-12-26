@@ -645,25 +645,32 @@ class ChromeGlass extends StatelessWidget {
     required this.child,
     this.borderRadius = 28,
     this.color,
+    this.surfaceTone,
   });
 
   final Widget child;
   final double borderRadius;
   final Color? color;
+  final Brightness? surfaceTone;
 
   @override
   Widget build(BuildContext context) {
     if (!chromeUsesVeneer) {
       return cup.ChromeGlass(
-          borderRadius: borderRadius, color: color, child: child);
+        borderRadius: borderRadius,
+        color: color,
+        surfaceTone: surfaceTone,
+        child: child,
+      );
     }
     return GlassBackground(
       cornerRadius: borderRadius,
+      // 画布浮层传入随黑板色变化的 panel 色（原生玻璃 tint / 复刻填充都用它）；
+      // 未指定时沿用系统玻璃材质。
       tint: color,
-      // 原生玻璃跟随 app 深浅（applyNativeAppearance 设了 window 的外观），
-      // 工具坞的前景色按这块玻璃的实际明暗选。
       child: ChromeSurfaceTone(
-        brightness: AppPaletteScope.of(context).brightness,
+        // 画布浮层始终是深色工具面（surfaceTone=dark）；普通页面玻璃跟随 app 深浅。
+        brightness: surfaceTone ?? AppPaletteScope.of(context).brightness,
         child: child,
       ),
     );

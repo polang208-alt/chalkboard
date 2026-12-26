@@ -381,8 +381,8 @@ double _t(int grade) =>
 /// 粉笔在盒里的宽度（px）：按档位线性放大，5 号最细、100 号最粗。
 double chalkStickWidth(ChalkPreset p) => 5 + 9 * _t(p.grade);
 
-/// 粉笔在盒里的高度（px）。
-double chalkStickHeight(ChalkPreset p) => 22 + 22 * _t(p.grade);
+/// 粉笔在盒里的高度（px）：现实里粉笔长度大致一致，粗细档位只轻微影响长度。
+double chalkStickHeight(ChalkPreset p) => 36 + 14 * _t(p.grade);
 
 /// 粉笔的摆放倾角（度）：按下标轮换，避免排成一条直线。
 double chalkStickAngle(int index) => _kAngles[index % _kAngles.length];

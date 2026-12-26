@@ -184,23 +184,29 @@ class InfiniteBackgroundPainter extends CustomPainter {
     canvas.drawRect(
         Offset.zero & size, Paint()..color = tone.base);
     final vw = cam.visibleWorld(size);
-    const ts = ChalkTextures.boardTileExtent;
-    // 缩得很小时，256 世界单位的纹理块会变成上千次 drawImageRect；
-    // 此时颗粒已不可辨，直接保留纯色底与暗角。
-    final cols = ((vw.right - vw.left) / ts).ceil();
-    final rows = ((vw.bottom - vw.top) / ts).ceil();
-    if (cols * rows <= 260) {
-      final tex =
-          ChalkTextures.boardTexture(tone.base, seed: tone.textureSeed);
-      const src = ui.Rect.fromLTWH(0, 0, ts, ts);
-      final paint = Paint()..filterQuality = FilterQuality.low;
-      for (var x = (vw.left / ts).floor() * ts; x < vw.right; x += ts) {
-        for (var y = (vw.top / ts).floor() * ts; y < vw.bottom; y += ts) {
-          final dst = cam.worldToScreen(
-              ui.Rect.fromLTWH(x.toDouble(), y.toDouble(), ts, ts));
-          canvas.drawImageRect(tex, src, dst, paint);
-        }
-      }
+    // 缩小画布时，固定 256 世界单位的纹理周期会重复得越来越密，肉眼看到
+    // 一格格规律块状。这里做两件事：
+    // 1) 不再逐块 drawImageRect，改成世界坐标下的一次 repeated shader 平铺，
+    //    接缝由采样器处理，没有半像素拼缝；
+    // 2) scale < 0.85 时逐渐淡出，< 0.55 完全去掉纹理，只留底色 + 暗角。
+    const fadeStart = 0.55;
+    const fadeEnd = 0.85;
+    final fade = ((cam.scale - fadeStart) / (fadeEnd - fadeStart))
+        .clamp(0.0, 1.0)
+        .toDouble();
+    if (fade > 0.01) {
+      final shader =
+          ChalkTextures.boardShader(tone.base, seed: tone.textureSeed);
+      final paint = Paint()
+        ..shader = shader
+        // Paint 的 alpha 调制 shader 输出；RGB 在有 shader 时忽略。
+        ..color = ui.Color.fromRGBO(255, 255, 255, fade);
+      canvas.save();
+      canvas.clipRect(ui.Offset.zero & size);
+      canvas.scale(cam.scale);
+      canvas.translate(-cam.pan.dx, -cam.pan.dy);
+      canvas.drawRect(vw, paint);
+      canvas.restore();
     }
     paintBoardVignette(canvas, size, tone);
   }

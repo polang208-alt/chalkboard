@@ -46,6 +46,18 @@ enum BoardTone {
 
   /// 纹理生成种子：同一底色也能得到不同的云斑/尘痕分布。
   final int textureSeed;
+
+  /// 浮在黑板上的工具坞 / 粉笔盒表面：以中性炭灰为底、混入当前板色，
+  /// 换黑板色时跟着变，同时保持深色表面让浅色粉笔与图标始终清晰。
+  Color get panel => Color.lerp(base, const Color(0xFF3F4442), 0.42)!;
+
+  /// 浮层上再抬升一级的胶囊 / 选中卡片（比 [panel] 略亮）。
+  Color get panelRaised =>
+      Color.lerp(panel, const Color(0xFFFFFFFF), 0.09)!;
+
+  /// 浮层细描边：带一点当前板的高光色，随板色变化。
+  Color get panelEdge =>
+      Color.lerp(panel, highlight, 0.5)!.withValues(alpha: 0.34);
 }
 
 const String kBoardToneKey = 'appearance.board_tone.v1';

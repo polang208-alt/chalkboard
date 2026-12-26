@@ -6,6 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalMaterialLocalizations, GlobalWidgetsLocalizations;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:veneer/veneer.dart';
+import 'package:chalkboard_mvp/ui/board_tone.dart';
 import 'package:chalkboard_mvp/ui/chrome/chrome.dart';
 
 void main() {
@@ -179,6 +180,29 @@ void main() {
       await tester.pumpAndSettle();
       expect(picked, ['长按', '点按']);
     });
+  });
+
+
+  testWidgets('cupertino 后端 ChromeGlass：底色与前景明暗按传入值，不写死墨绿', (tester) async {
+    late BuildContext inside;
+    await pumpApp(
+      tester,
+      ChromeGlass(
+        color: BoardTone.deepGreen.panel,
+        surfaceTone: Brightness.dark,
+        child: Builder(builder: (ctx) {
+          inside = ctx;
+          return const SizedBox(width: 120, height: 40);
+        }),
+      ),
+    );
+    expect(ChromeSurfaceTone.of(inside), Brightness.dark);
+    final container = tester.widget<Container>(find.descendant(
+        of: find.byType(ChromeGlass), matching: find.byType(Container)));
+    final deco = container.decoration as BoxDecoration;
+    final colors = (deco.gradient as LinearGradient).colors;
+    expect(colors[1], BoardTone.deepGreen.panel,
+        reason: '中间主色应是当前黑板的面板色');
   });
 
   group('veneer 后端（复刻）', () {
@@ -416,4 +440,25 @@ void main() {
       expect(find.text('贴内容高度'), findsOneWidget);
     });
   });
+    testWidgets('ChromeGlass：画布浮层的玻璃 tint 随黑板色传入，前景固定深色',
+        (tester) async {
+      ChromeDebug.backendOverride = ChromeBackend.veneer;
+      late BuildContext inside;
+      await pumpApp(
+        tester,
+        ChromeGlass(
+          color: BoardTone.mediumGray.panel,
+          surfaceTone: Brightness.dark,
+          child: Builder(builder: (ctx) {
+            inside = ctx;
+            return const SizedBox(width: 120, height: 40);
+          }),
+        ),
+      );
+      final glass =
+          tester.widget<GlassBackground>(find.byType(GlassBackground));
+      expect(glass.tint, BoardTone.mediumGray.panel);
+      expect(ChromeSurfaceTone.of(inside), Brightness.dark);
+    });
+
 }

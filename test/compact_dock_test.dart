@@ -49,8 +49,8 @@ void main() {
     expect(undo.color, palette.icon);
   });
 
-  testWidgets('深色卡片（cupertino 后端）上仍用浅色前景', (tester) async {
-    // web/桌面：ChromeGlass 是固定的深绿卡片，浅色外观下也不能换成深色字。
+  testWidgets('深色工具面上仍用浅色前景', (tester) async {
+    // 深色工具面上，浅色外观下也不能换成深色字。
     final palette = AppPalette.of(Brightness.light, AccentChoice.yellow);
     await tester.pumpWidget(CupertinoApp(
       home: AppPaletteScope(

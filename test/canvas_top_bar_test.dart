@@ -6,7 +6,9 @@ import 'package:chalkboard_mvp/ui/app_palette.dart';
 import 'package:chalkboard_mvp/ui/appearance.dart';
 import 'package:chalkboard_mvp/ui/board_tone.dart';
 import 'package:chalkboard_mvp/ui/chalk_theme.dart';
+import 'package:chalkboard_mvp/ui/chalk_tray.dart';
 import 'package:chalkboard_mvp/ui/chrome/chrome.dart';
+import 'package:chalkboard_mvp/ui/compact_dock.dart';
 import 'package:chalkboard_mvp/ui/home.dart';
 import 'package:chalkboard_mvp/ui/studio_mode.dart';
 
@@ -193,4 +195,38 @@ void main() {
     expect(AppPaletteScope.of(childCtx).brightness, Brightness.light);
     expect(tester.takeException(), isNull);
   });
+  testWidgets('切换黑板色：工具坞与粉笔盒表面跟着变色', (tester) async {
+    await _pumpHome(tester, appearance: Brightness.light);
+
+    ChromeGlass glassOf(Type child) => tester.widget<ChromeGlass>(
+          find.ancestor(
+            of: find.byType(child),
+            matching: find.byType(ChromeGlass),
+          ),
+        );
+
+    final dock = glassOf(CompactDock);
+    expect(dock.color, BoardTone.inkGreen.panel);
+    expect(dock.surfaceTone, Brightness.dark,
+        reason: '画布上的工具面始终是深色玻璃，浅色外观下也不切成浅字');
+
+    boardTone.value = BoardTone.deepGreen;
+    await tester.pump();
+    final deepDock = glassOf(CompactDock);
+    expect(deepDock.color, BoardTone.deepGreen.panel);
+    expect(deepDock.color, isNot(BoardTone.inkGreen.panel));
+
+    await tester.tap(find.byKey(const Key('dock-chalk')));
+    await tester.pumpAndSettle();
+    final tray = glassOf(ChalkTray);
+    expect(tray.color, BoardTone.deepGreen.panel);
+    expect(tray.surfaceTone, Brightness.dark);
+
+    boardTone.value = BoardTone.mediumGray;
+    await tester.pump();
+    final grayTray = glassOf(ChalkTray);
+    expect(grayTray.color, BoardTone.mediumGray.panel);
+    expect(grayTray.color, isNot(BoardTone.deepGreen.panel));
+  });
+
 }
