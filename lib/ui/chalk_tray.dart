@@ -126,31 +126,36 @@ class ChalkTray extends StatelessWidget {
     return Semantics(
       container: true,
       label: '粉笔盒，${presets.length} 支粉笔，选一支开始写；长按可编辑',
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-        // 「＋」固定在右侧、不参与滚动：粉笔再多它也始终完整可见；
-        // 粉笔列表放得下就居中，放不下才横向滚动。
-        child: Row(
-          children: [
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) => SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(minWidth: constraints.maxWidth),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        for (var i = 0; i < presets.length; i++)
-                          _chalkButton(i, labels[i], p, light),
-                      ],
+      child: CustomPaint(
+        key: const Key('chalk-tray-surface'),
+        painter: _ChalkTrayPainter(light: light),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 9, 8, 7),
+          // 「＋」固定在右侧、不参与滚动：粉笔再多它也始终完整可见；
+          // 粉笔列表放得下就居中，放不下才横向滚动。
+          child: Row(
+            children: [
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) => SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: ConstrainedBox(
+                      constraints:
+                          BoxConstraints(minWidth: constraints.maxWidth),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          for (var i = 0; i < presets.length; i++)
+                            _chalkButton(i, labels[i], p, light),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-            if (onAddChalk != null) _addButton(p, light),
-          ],
+              if (onAddChalk != null) _addButton(p, light),
+            ],
+          ),
         ),
       ),
     );
@@ -181,9 +186,26 @@ class ChalkTray extends StatelessWidget {
             curve: Curves.easeOut,
             decoration: BoxDecoration(
               color: selected
-                  ? (light ? p.accentWash : const Color(0x12F6F1E4))
+                  ? (light ? p.accentWash : const Color(0x16F6F1E4))
                   : const Color(0x00F6F1E4),
-              borderRadius: BorderRadius.circular(7),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: selected
+                    ? (light
+                        ? p.accent.withValues(alpha: 0.45)
+                        : const Color(0x36F6F1E4))
+                    : const Color(0x00F6F1E4),
+                width: 1,
+              ),
+              boxShadow: selected && !light
+                  ? const [
+                      BoxShadow(
+                        color: Color(0x24000000),
+                        blurRadius: 6,
+                        offset: Offset(0, 2),
+                      ),
+                    ]
+                  : null,
             ),
             child: Column(
               children: [
@@ -252,9 +274,24 @@ class ChalkTray extends StatelessWidget {
               const SizedBox(height: 5),
               Expanded(
                 child: Center(
-                  child: Icon(Icons.add,
-                      size: 22,
-                      color: light ? p.icon : const Color(0x99F6F1E4)),
+                  child: Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: light
+                          ? const Color(0x0F000000)
+                          : const Color(0x10FFFFFF),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: light
+                            ? const Color(0x26000000)
+                            : const Color(0x2EF6F1E4),
+                      ),
+                    ),
+                    child: Icon(Icons.add,
+                        size: 18,
+                        color: light ? p.icon : const Color(0xB3F6F1E4)),
+                  ),
                 ),
               ),
               const SizedBox(height: 6),
@@ -330,6 +367,136 @@ class _EraserButtonState extends State<EraserButton> {
   }
 }
 
+/// 粉笔盒内托：拉丝板面 + 凹槽 + 槽内粉笔灰，像一只搁在画布上的实体粉笔盒。
+class _ChalkTrayPainter extends CustomPainter {
+  _ChalkTrayPainter({required this.light});
+
+  final bool light;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final rect = Offset.zero & size;
+    final rr = RRect.fromRectAndRadius(
+        rect.deflate(1), const Radius.circular(14));
+    canvas.save();
+    canvas.clipRRect(rr);
+
+    // 盒身：上亮下暗的哑光漆面（深色是墨绿漆，浅色是暖木/象牙色）。
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: light
+              ? const [Color(0xFFF8F5ED), Color(0xFFEFEADD), Color(0xFFE5DFD0)]
+              : const [Color(0xFF303F35), Color(0xFF28362D), Color(0xFF1D2922)],
+          stops: const [0, 0.58, 1],
+        ).createShader(rect),
+    );
+
+    // 细微横向拉丝/木纹。
+    final grain = Paint()
+      ..strokeWidth = 1
+      ..color = (light ? const Color(0xFF7A6F58) : const Color(0xFFFFFFFF))
+          .withValues(alpha: light ? 0.045 : 0.026);
+    for (var y = 6.0; y < size.height; y += 9.0) {
+      final dy = math.sin(y * 0.37) * 0.7;
+      canvas.drawLine(
+          Offset(10, y + dy), Offset(size.width - 10, y - dy), grain);
+    }
+
+    // 顶沿一线反光。
+    canvas.drawLine(
+      const Offset(10, 2),
+      Offset(size.width - 10, 2),
+      Paint()
+        ..strokeWidth = 1
+        ..color =
+            light ? const Color(0xB3FFFFFF) : const Color(0x18FFFFFF),
+    );
+
+    // 凹槽：粉笔搁在这里，槽底比盒面略深，上沿内阴影 + 下沿亮边。
+    final grooveTop = size.height * 0.455;
+    final grooveBottom = size.height * 0.635;
+    final grooveRect = Rect.fromLTWH(
+        10, grooveTop, size.width - 20, grooveBottom - grooveTop);
+    final grr =
+        RRect.fromRectAndRadius(grooveRect, const Radius.circular(5));
+    canvas.drawRRect(
+      grr,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: light
+              ? const [Color(0xFFCEC6B5), Color(0xFFDED8CA)]
+              : const [Color(0xFF0F1813), Color(0xFF1B2720)],
+        ).createShader(grooveRect),
+    );
+    canvas.drawLine(
+      Offset(14, grooveTop + 0.8),
+      Offset(size.width - 14, grooveTop + 0.8),
+      Paint()
+        ..strokeWidth = 1.6
+        ..color = const Color(0x5C000000),
+    );
+    canvas.drawLine(
+      Offset(14, grooveBottom - 0.7),
+      Offset(size.width - 14, grooveBottom - 0.7),
+      Paint()
+        ..strokeWidth = 1.1
+        ..color =
+            light ? const Color(0xB3FFFFFF) : const Color(0x22FFFFFF),
+    );
+
+    // 槽里零星的粉笔灰与短屑。
+    final rand = math.Random(29);
+    final dust = Paint();
+    for (var i = 0; i < 30; i++) {
+      final x = 16 + rand.nextDouble() * (size.width - 32);
+      final y =
+          grooveTop + 2 + rand.nextDouble() * (grooveBottom - grooveTop - 4);
+      final base = light ? 0.16 : 0.18;
+      dust.color = const Color(0xFFF6F1E4)
+          .withValues(alpha: base + rand.nextDouble() * (light ? 0.14 : 0.18));
+      canvas.drawCircle(Offset(x, y), 0.42 + rand.nextDouble() * 0.82, dust);
+    }
+
+    // 底角淡淡的粉笔灰雾。
+    for (final corner in [0.0, size.width]) {
+      final r = size.height * 0.42;
+      canvas.drawCircle(
+        Offset(corner, size.height * 0.86),
+        r,
+        Paint()
+          ..shader = RadialGradient(colors: [
+            const Color(0xFFF6F1E4)
+                .withValues(alpha: light ? 0.10 : 0.07),
+            const Color(0xFFF6F1E4).withValues(alpha: 0),
+          ]).createShader(Rect.fromCircle(
+              center: Offset(corner, size.height * 0.86), radius: r)),
+      );
+    }
+    canvas.restore();
+
+    // 内沿细线，收住盒子的边。
+    canvas.drawRRect(
+      rr,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color =
+            light ? const Color(0x1A000000) : const Color(0x14F6F1E4),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _ChalkTrayPainter oldDelegate) =>
+      oldDelegate.light != light;
+}
+
 /// 毡面纹理：细竖纹 + 顶沿反光，让板擦不像一块塑料。
 class _FeltPainter extends CustomPainter {
   @override
@@ -353,7 +520,7 @@ class _FeltPainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-/// 粉笔头：不规则端面 + 轻微磨损，不用规则圆点冒充粉笔。
+/// 粉笔：圆柱明暗、磨出的粉笔面、侧边小缺口与细粉笔灰。
 class _ChalkStickPainter extends CustomPainter {
   final Color color;
   final int seed;
@@ -363,55 +530,115 @@ class _ChalkStickPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width, h = size.height;
+    if (w <= 0 || h <= 0) return;
     final rect = Rect.fromLTWH(0.5, 1.0, w - 1.0, h - 2.0);
-    final radius = math.min(1.6, w * 0.34);
-    final path = Path()
+    final radius = math.min(w * 0.42, 2.0);
+    var path = Path()
       ..addRRect(RRect.fromRectAndRadius(rect, Radius.circular(radius)));
-    // 粉笔是搁在槽上的实体：先落一层短投影，再画粉笔。
-    canvas.drawShadow(
-        path.shift(const Offset(0, 1.2)), const Color(0x66000000), 1.6, false);
-    final shade = Color.lerp(color, const Color(0xFF000000), 0.10)!;
+    final rnd = math.Random(seed * 97 + 13);
+
+    // 用过的小缺口：从侧边扣掉一粒，暗示不是全新塑料条。
+    if (w >= 4.8) {
+      final chipR = math.min(w * 0.22, 1.1);
+      final chipX = rnd.nextBool()
+          ? rect.right - chipR * 0.35
+          : rect.left + chipR * 0.35;
+      final chipY = rect.top + rect.height * (0.3 + rnd.nextDouble() * 0.36);
+      final chip = Path()
+        ..addOval(Rect.fromCircle(
+            center: Offset(chipX, chipY), radius: chipR));
+      path = Path.combine(PathOperation.difference, path, chip);
+    }
+
+    // 搁在槽上的短投影。
+    canvas.drawShadow(path.shift(const Offset(0.3, 1.4)),
+        const Color(0x70000000), 2.1, false);
+
+    // 圆柱体横向明暗：左缘压暗、偏左一条亮带、右缘收暗。
+    final lit = Color.lerp(color, const Color(0xFFFFFFFF), 0.26)!;
+    final shade = Color.lerp(color, const Color(0xFF000000), 0.30)!;
+    final edgeShade = Color.lerp(color, const Color(0xFF000000), 0.16)!;
     canvas.drawPath(
       path,
       Paint()
         ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [color, shade],
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [edgeShade, lit, color, shade],
+          stops: const [0.0, 0.24, 0.58, 1.0],
         ).createShader(rect),
     );
 
-    // 侧面暗边 + 顶部磨出的斜切高光（不是撕纸边）。
     canvas.save();
     canvas.clipPath(path);
+
+    // 下半部圆弧暗部。
     canvas.drawRect(
-      Rect.fromLTWH(w * 0.80, 0, w * 0.22, h),
-      Paint()..color = const Color(0x14000000),
-    );
-    canvas.drawPath(
-      Path()
-        ..moveTo(w * 0.06, h * 0.13)
-        ..lineTo(w * 0.92, h * 0.03)
-        ..lineTo(w * 0.92, h * 0.10)
-        ..lineTo(w * 0.06, h * 0.20)
-        ..close(),
-      Paint()..color = const Color(0x26FFFFFF),
-    );
-    // 磨损端：斜切一小片浅色，暗示被写过。
-    final rnd = math.Random(seed * 97 + 13);
-    for (var i = 0; i < 4; i++) {
-      final dy = h * (0.14 + rnd.nextDouble() * 0.7);
-      canvas.drawCircle(
-        Offset(w * (0.2 + rnd.nextDouble() * 0.5), dy),
-        0.55,
-        Paint()..color = const Color(0x33FFFFFF),
-      );
-    }
-    canvas.drawLine(
-      Offset(w * 0.12, h * 0.95),
-      Offset(w * 0.88, h * 0.95),
+      rect,
       Paint()
-        ..color = const Color(0x2E000000)
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: const [Color(0x00000000), Color(0x26000000)],
+          stops: const [0.55, 1.0],
+        ).createShader(rect),
+    );
+
+    // 顶端书写磨面：不规则的斜切浅色端，不是统一圆角。
+    final tipH = math.max(2.0, rect.height * (0.085 + rnd.nextDouble() * 0.04));
+    final tip = Path()
+      ..moveTo(rect.left - 1, rect.top - 1)
+      ..lineTo(rect.right + 1, rect.top - 1)
+      ..lineTo(rect.right + 1, rect.top + tipH * (0.58 + rnd.nextDouble() * 0.3))
+      ..lineTo(rect.left + rect.width * 0.55, rect.top + tipH)
+      ..lineTo(rect.left - 1, rect.top + tipH * (0.68 + rnd.nextDouble() * 0.26))
+      ..close();
+    canvas.drawPath(
+      tip,
+      Paint()
+        ..color = Color.lerp(color, const Color(0xFFFFFFFF), 0.42)!
+            .withValues(alpha: 0.78),
+    );
+    canvas.drawLine(
+      Offset(rect.left, rect.top + tipH * 0.96),
+      Offset(rect.right, rect.top + tipH * 0.9),
+      Paint()
+        ..color = const Color(0x16000000)
+        ..strokeWidth = 0.8,
+    );
+
+    // 圆柱高光细线。
+    final glint = rect.left + rect.width * 0.29;
+    canvas.drawLine(
+      Offset(glint, rect.top + tipH + 1.4),
+      Offset(glint, rect.bottom - rect.height * 0.22),
+      Paint()
+        ..color = const Color(0x38FFFFFF)
+        ..strokeWidth = math.max(0.55, w * 0.085)
+        ..strokeCap = StrokeCap.round,
+    );
+
+    // 磨损细屑 / 粉笔灰颗粒（细粉笔不画，避免糊成脏点）。
+    if (w >= 4.8) {
+      final speck = Paint();
+      for (var i = 0; i < 6; i++) {
+        final x = rect.left + rect.width * (0.18 + rnd.nextDouble() * 0.64);
+        final y = rect.top + tipH +
+            2 + rnd.nextDouble() * math.max(0.5, rect.height - tipH - 4);
+        speck.color = (i.isEven
+                ? const Color(0x33FFFFFF)
+                : const Color(0x1F000000))
+            .withValues(alpha: i.isEven ? 0.2 : 0.12);
+        canvas.drawCircle(Offset(x, y), 0.35 + rnd.nextDouble() * 0.32, speck);
+      }
+    }
+
+    // 底部一点接地暗边。
+    canvas.drawLine(
+      Offset(rect.left + rect.width * 0.18, rect.bottom - 0.55),
+      Offset(rect.right - rect.width * 0.18, rect.bottom - 0.55),
+      Paint()
+        ..color = const Color(0x30000000)
         ..strokeWidth = 0.9,
     );
     canvas.restore();
