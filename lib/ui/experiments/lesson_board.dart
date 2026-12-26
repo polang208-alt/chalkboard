@@ -21,7 +21,7 @@ class LessonBoard extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              const RepaintBoundary(
+              RepaintBoundary(
                   child: CustomPaint(painter: BackgroundPainter())),
               RepaintBoundary(child: CustomPaint(painter: painter)),
             ],

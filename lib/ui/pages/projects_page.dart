@@ -7,6 +7,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../../storage/project_record.dart';
 import '../app_palette.dart';
+import '../board_tone.dart';
 import '../chalk_theme.dart';
 import '../chrome/chrome.dart';
 import '../pressable.dart';
@@ -483,9 +484,9 @@ class _EmptyThumb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const DecoratedBox(
-      decoration: BoxDecoration(color: Color(0xFF1B2620)),
-      child: CustomPaint(painter: _EmptyThumbPainter()),
+    return DecoratedBox(
+      decoration: BoxDecoration(color: boardTone.value.base),
+      child: const CustomPaint(painter: _EmptyThumbPainter()),
     );
   }
 }
@@ -815,7 +816,7 @@ class _EmptyArt extends StatelessWidget {
       width: 280,
       height: 232,
       decoration: BoxDecoration(
-        color: const Color(0xFF1B2620),
+        color: boardTone.value.base,
         borderRadius: BorderRadius.circular(14),
       ),
       child: Stack(

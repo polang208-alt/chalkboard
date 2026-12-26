@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart'
 
 import '../ai/ai_storage.dart' as kv;
 import 'app_palette.dart';
+import 'board_tone.dart';
 
 /// 外观模式：跟随系统 / 浅色 / 深色。
 enum AppearanceMode { system, light, dark }
@@ -50,6 +51,7 @@ void loadAppearance() {
     (m) => m.name == topBar,
     orElse: () => CanvasTopBarMode.canvas,
   );
+  loadBoardTone();
 }
 
 /// 落盘并立刻生效。

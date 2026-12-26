@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import '../../document/board_document.dart';
 import '../../engine/stroke_renderer.dart';
 import '../app_palette.dart';
+import '../board_surface.dart';
+import '../board_tone.dart';
 import '../chalk_theme.dart';
 import '../chrome/chrome.dart';
 import '../pressable.dart';
@@ -292,6 +294,7 @@ class _BoardCell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AppPaletteScope.of(context);
+    final tone = boardTone.value;
     final empty = doc == null || doc!.isEmpty;
     return Semantics(
       button: true,
@@ -301,8 +304,8 @@ class _BoardCell extends StatelessWidget {
         onTap: onTap,
         child: Container(
           decoration: BoxDecoration(
-            // 缩略图是板面，保持黑板色；选中描边跟强调色。
-            color: const Color(0xFF1B2B21),
+            // 缩略图是板面，跟随当前黑板色；选中描边跟强调色。
+            color: tone.base,
             borderRadius: BorderRadius.circular(9),
             border: Border.all(
               color: active ? p.accent : p.separator,
@@ -314,8 +317,8 @@ class _BoardCell extends StatelessWidget {
             children: [
               Positioned.fill(
                 child: empty
-                    ? const CustomPaint(painter: _BlankBoardPainter())
-                    : CustomPaint(painter: _MiniBoardPainter(doc!)),
+                    ? CustomPaint(painter: _BlankBoardPainter(tone))
+                    : CustomPaint(painter: _MiniBoardPainter(doc!, tone)),
               ),
               Positioned(
                 left: 6,
@@ -324,7 +327,7 @@ class _BoardCell extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                   decoration: BoxDecoration(
-                    color: const Color(0xB31B2B21),
+                    color: tone.edge.withValues(alpha: 0.7),
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text('第 ${index + 1} 块',
@@ -378,10 +381,13 @@ class _AddBoardCell extends StatelessWidget {
 
 /// 空板：一道很淡的粉笔痕 + 一小支粉笔，避免一排「加载中」的钢笔图标。
 class _BlankBoardPainter extends CustomPainter {
-  const _BlankBoardPainter();
+  final BoardTone tone;
+
+  _BlankBoardPainter(this.tone);
 
   @override
   void paint(Canvas canvas, Size size) {
+    paintBoardSurface(canvas, size, tone);
     final w = size.width, h = size.height;
     canvas.drawPath(
       Path()
@@ -405,19 +411,20 @@ class _BlankBoardPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _BlankBoardPainter oldDelegate) =>
+      oldDelegate.tone != tone;
 }
 
 /// 74pt 高的小黑板预览：按内容包围盒缩放，空板上方由 _BlankBoardPainter 占位。
 class _MiniBoardPainter extends CustomPainter {
   final BoardDocument doc;
+  final BoardTone tone;
 
-  _MiniBoardPainter(this.doc);
+  _MiniBoardPainter(this.doc, this.tone);
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(
-        Offset.zero & size, Paint()..color = const Color(0xFF1B2620));
+    paintBoardSurface(canvas, size, tone);
     final b = doc.contentBounds;
     if (b == null || b.isEmpty) return;
     const pad = 8.0;
@@ -437,5 +444,6 @@ class _MiniBoardPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _MiniBoardPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _MiniBoardPainter oldDelegate) =>
+      oldDelegate.doc != doc || oldDelegate.tone != tone;
 }

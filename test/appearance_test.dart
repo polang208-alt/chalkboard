@@ -2,17 +2,21 @@ import 'package:flutter/widgets.dart' show Brightness;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chalkboard_mvp/ai/ai_storage.dart' as kv;
 import 'package:chalkboard_mvp/ui/appearance.dart';
+import 'package:chalkboard_mvp/ui/board_tone.dart';
 
 void main() {
   setUp(() {
     kv.write(kAppearanceKey, '');
     kv.write(kCanvasTopBarKey, '');
+    kv.write(kBoardToneKey, '');
     canvasTopBarMode.value = CanvasTopBarMode.canvas;
+    boardTone.value = BoardTone.inkGreen;
     loadAppearance();
   });
 
   tearDown(() {
     canvasTopBarMode.value = CanvasTopBarMode.canvas;
+    boardTone.value = BoardTone.inkGreen;
   });
 
   test('外观：没配过 → 跟随系统；改过能落盘并读回', () {
@@ -51,5 +55,12 @@ void main() {
     kv.write(kCanvasTopBarKey, 'not-a-mode');
     loadAppearance();
     expect(canvasTopBarMode.value, CanvasTopBarMode.canvas);
+  });
+
+  test('外观初始化：一并读回黑板色', () {
+    kv.write(kBoardToneKey, 'deep_green');
+    boardTone.value = BoardTone.inkGreen;
+    loadAppearance();
+    expect(boardTone.value, BoardTone.deepGreen);
   });
 }

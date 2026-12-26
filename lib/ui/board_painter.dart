@@ -3,7 +3,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import '../engine/board_engine.dart';
-import '../engine/textures.dart';
+import 'board_surface.dart';
+import 'board_tone.dart';
 import 'eraser_cursor.dart';
 
 /// 黑板内容层：位图缓存 + 活跃笔画 + 板擦光标。
@@ -44,29 +45,19 @@ class BoardPainter extends CustomPainter {
       oldDelegate.engine != engine;
 }
 
-/// 黑板底：深绿石板 + 磨砂噪点。const painter + 独立 RepaintBoundary，永不重绘。
+/// 黑板底：随黑板色切换的底色 + 磨砂云斑/粉笔灰痕 + 暗角。
+/// 监听 [boardTone]；底色变化会立即重绘。
 class BackgroundPainter extends CustomPainter {
-  const BackgroundPainter();
+  BackgroundPainter({this.tone}) : super(repaint: tone == null ? boardTone : null);
+
+  final BoardTone? tone;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    canvas.drawRect(
-      ui.Offset.zero & size,
-      ui.Paint()..color = const ui.Color(0xFF1B2620),
-    );
-    final tex = ChalkTextures.bgNoise();
-    for (var x = 0.0; x < size.width; x += 128) {
-      for (var y = 0.0; y < size.height; y += 128) {
-        canvas.drawImageRect(
-          tex,
-          ui.Rect.fromLTWH(0, 0, 128, 128),
-          ui.Rect.fromLTWH(x, y, 128, 128),
-          ui.Paint()..filterQuality = ui.FilterQuality.none,
-        );
-      }
-    }
+  void paint(ui.Canvas canvas, ui.Size size) {
+    paintBoardSurface(canvas, size, tone ?? boardTone.value);
   }
 
   @override
-  bool shouldRepaint(covariant BackgroundPainter oldDelegate) => false;
+  bool shouldRepaint(covariant BackgroundPainter oldDelegate) =>
+      oldDelegate.tone != tone;
 }

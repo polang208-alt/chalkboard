@@ -89,6 +89,7 @@ import 'controllers/session_controller.dart';
 import 'controllers/visual_lesson_controller.dart';
 import 'app_palette.dart';
 import 'appearance.dart';
+import 'board_tone.dart';
 import 'board_thumb.dart';
 import 'bench.dart';
 import 'board_page.dart';
@@ -264,6 +265,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     PerfTrace.mark('initState');
     _lesson.addListener(_onLessonChanged);
     canvasTopBarMode.addListener(_onCanvasTopBarModeChanged);
+    boardTone.addListener(_onBoardToneChanged);
     for (var i = 0; i < 5; i++) {
       _engines.add(BoardEngine(id: i));
     }
@@ -336,9 +338,14 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     if (mounted) setState(() {});
   }
 
+  void _onBoardToneChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
     canvasTopBarMode.removeListener(_onCanvasTopBarModeChanged);
+    boardTone.removeListener(_onBoardToneChanged);
     _watchedDoc?.removeListener(_onWatchedDocChanged);
     _lifecycle.dispose();
     _traceTimer?.cancel();
@@ -4139,8 +4146,9 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
             ? appBrightness
             : Brightness.dark;
     final barPalette = AppPalette.of(barBrightness, accentChoice.value);
+    final tone = boardTone.value;
     final barBg = barBrightness == Brightness.dark
-        ? ChalkColors.board
+        ? tone.base
         : barPalette.page;
     final statusStyle = barBrightness == Brightness.dark
         ? SystemUiOverlayStyle.light
@@ -4252,7 +4260,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
     if (_focusMode) {
       return AnnotatedRegion<SystemUiOverlayStyle>(
         value: SystemUiOverlayStyle.light,
-        child: Container(color: ChalkColors.board, child: canvas),
+        child: Container(color: tone.base, child: canvas),
       );
     }
 
@@ -4269,7 +4277,7 @@ class _ChalkboardHomeState extends State<ChalkboardHome> {
           backLabel: null,
           onTitleTap: _openBoardSheet,
           titleKey: const Key('top-title'),
-          backgroundColor: ChalkColors.board,
+          backgroundColor: tone.base,
           barPalette: barPalette,
           barBackgroundColor: barBg,
           resizeToAvoidBottomInset: false,

@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import '../engine/stroke.dart';
 import '../engine/stroke_renderer.dart';
 import '../engine/textures.dart';
+import '../ui/board_surface.dart';
+import '../ui/board_tone.dart';
 import '../ui/chalk_dust.dart';
 import '../ui/eraser_cursor.dart';
 import '../ui/gestures/pointer_arbiter.dart';
@@ -168,32 +170,39 @@ class _InfiniteViewState extends State<InfiniteView> {
   }
 }
 
-/// 无限石板底：深绿 + 磨砂噪点按世界 128 网格平铺（不随平移"游动"）。
+/// 无限石板底：当前黑板色的纹理按世界 256 网格平铺（不随平移"游动"），
+/// 暗角与上光留在屏幕上。
 class InfiniteBackgroundPainter extends CustomPainter {
   final InfiniteEngine engine;
-  InfiniteBackgroundPainter(this.engine) : super(repaint: engine);
+  InfiniteBackgroundPainter(this.engine)
+      : super(repaint: Listenable.merge([engine, boardTone]));
 
   @override
   void paint(Canvas canvas, Size size) {
     final cam = engine.camera;
+    final tone = boardTone.value;
     canvas.drawRect(
-        Offset.zero & size, Paint()..color = const ui.Color(0xFF1B2620));
+        Offset.zero & size, Paint()..color = tone.base);
     final vw = cam.visibleWorld(size);
-    // 缩得很小时，128 世界单位的噪点块会变成上千次 drawImageRect；
-    // 此时颗粒已不可辨，直接保留纯色底。
-    final cols = ((vw.right - vw.left) / 128).ceil();
-    final rows = ((vw.bottom - vw.top) / 128).ceil();
-    if (cols * rows > 400) return;
-    final tex = ChalkTextures.bgNoise();
-    final src = const ui.Rect.fromLTWH(0, 0, 128, 128);
-    final paint = Paint()..filterQuality = ui.FilterQuality.none;
-    for (var x = (vw.left / 128).floor() * 128; x < vw.right; x += 128) {
-      for (var y = (vw.top / 128).floor() * 128; y < vw.bottom; y += 128) {
-        final dst = cam.worldToScreen(
-            ui.Rect.fromLTWH(x.toDouble(), y.toDouble(), 128, 128));
-        canvas.drawImageRect(tex, src, dst, paint);
+    const ts = ChalkTextures.boardTileExtent;
+    // 缩得很小时，256 世界单位的纹理块会变成上千次 drawImageRect；
+    // 此时颗粒已不可辨，直接保留纯色底与暗角。
+    final cols = ((vw.right - vw.left) / ts).ceil();
+    final rows = ((vw.bottom - vw.top) / ts).ceil();
+    if (cols * rows <= 260) {
+      final tex =
+          ChalkTextures.boardTexture(tone.base, seed: tone.textureSeed);
+      const src = ui.Rect.fromLTWH(0, 0, ts, ts);
+      final paint = Paint()..filterQuality = FilterQuality.low;
+      for (var x = (vw.left / ts).floor() * ts; x < vw.right; x += ts) {
+        for (var y = (vw.top / ts).floor() * ts; y < vw.bottom; y += ts) {
+          final dst = cam.worldToScreen(
+              ui.Rect.fromLTWH(x.toDouble(), y.toDouble(), ts, ts));
+          canvas.drawImageRect(tex, src, dst, paint);
+        }
       }
     }
+    paintBoardVignette(canvas, size, tone);
   }
 
   @override

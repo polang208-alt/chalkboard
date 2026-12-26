@@ -10,6 +10,7 @@ import 'package:chalkboard_mvp/app_version.dart';
 import 'package:chalkboard_mvp/engine/stroke.dart';
 import 'package:chalkboard_mvp/trace/trace_mode.dart';
 import 'package:chalkboard_mvp/ui/appearance.dart';
+import 'package:chalkboard_mvp/ui/board_tone.dart';
 import 'package:chalkboard_mvp/ui/brush_settings.dart';
 import 'package:chalkboard_mvp/ui/chrome/chrome.dart';
 import 'package:chalkboard_mvp/ui/pages/guide_page.dart';
@@ -231,6 +232,30 @@ void main() {
 
     expect(appearanceMode.value, AppearanceMode.dark);
     expect(kv.read(kAppearanceKey), 'dark');
+  });
+
+  testWidgets('设置页：黑板颜色可选传统四色并落盘', (tester) async {
+    addTearDown(() {
+      kv.write(kBoardToneKey, '');
+      boardTone.value = BoardTone.inkGreen;
+    });
+    boardTone.value = BoardTone.inkGreen;
+    await _openSettings(tester);
+
+    expect(find.text('黑板'), findsOneWidget);
+    for (final t in BoardTone.values) {
+      expect(find.byKey(ValueKey('board-tone-${t.id}')), findsOneWidget);
+    }
+
+    await tester.tap(find.byKey(const ValueKey('board-tone-deep_green')));
+    await tester.pumpAndSettle();
+    expect(boardTone.value, BoardTone.deepGreen);
+    expect(kv.read(kBoardToneKey), 'deep_green');
+
+    await tester.tap(find.byKey(const ValueKey('board-tone-medium_gray')));
+    await tester.pumpAndSettle();
+    expect(boardTone.value, BoardTone.mediumGray);
+    expect(kv.read(kBoardToneKey), 'medium_gray');
   });
 
   testWidgets('设置页：画布顶栏可独立选适配黑板 / 跟随外观并落盘', (tester) async {

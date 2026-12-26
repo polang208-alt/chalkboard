@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:veneer/veneer.dart';
 import 'package:chalkboard_mvp/ui/app_palette.dart';
 import 'package:chalkboard_mvp/ui/appearance.dart';
+import 'package:chalkboard_mvp/ui/board_tone.dart';
 import 'package:chalkboard_mvp/ui/chalk_theme.dart';
 import 'package:chalkboard_mvp/ui/chrome/chrome.dart';
 import 'package:chalkboard_mvp/ui/home.dart';
@@ -16,6 +17,7 @@ Future<void> _pumpHome(
   saveStudioMode(StudioMode.paged);
   canvasTopBarMode.value = CanvasTopBarMode.canvas;
   accentChoice.value = AccentChoice.yellow;
+  boardTone.value = BoardTone.inkGreen;
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -34,6 +36,7 @@ void main() {
   tearDown(() {
     canvasTopBarMode.value = CanvasTopBarMode.canvas;
     accentChoice.value = AccentChoice.yellow;
+    boardTone.value = BoardTone.inkGreen;
     ChromeDebug.backendOverride = null;
   });
 
@@ -101,6 +104,21 @@ void main() {
           w.value == SystemUiOverlayStyle.dark),
       findsOneWidget,
     );
+  });
+
+  testWidgets('切换黑板色：画布顶栏与页面底色即时跟着换', (tester) async {
+    await _pumpHome(tester, appearance: Brightness.light);
+    boardTone.value = BoardTone.mediumGray;
+    await tester.pump();
+
+    final bar = tester
+        .widget<CupertinoNavigationBar>(find.byType(CupertinoNavigationBar));
+    expect(bar.backgroundColor,
+        BoardTone.mediumGray.base.withValues(alpha: 0.94));
+    expect(bar.brightness, Brightness.dark, reason: '默认顶栏仍适配黑板');
+    final scaffold = tester.widget<CupertinoPageScaffold>(
+        find.byType(CupertinoPageScaffold).first);
+    expect(scaffold.backgroundColor, BoardTone.mediumGray.base);
   });
 
   testWidgets('深色外观：跟随外观仍是深色顶栏浅色字', (tester) async {

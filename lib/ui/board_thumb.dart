@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import '../document/board_document.dart';
 import '../engine/stroke_renderer.dart';
+import 'board_tone.dart';
 
 /// 项目列表缩略图：文档 → 小尺寸 PNG。
 ///
@@ -16,12 +17,13 @@ class BoardThumb {
   static const int maxSide = 480;
   static const double pad = 24.0;
 
-  /// 与黑板底色一致（#1B2620），缩略图不会比画布更像一块浅色卡片。
+  /// 兼容旧调用：默认黑板色的常量；实际渲染默认跟随当前 [boardTone]。
   static const ui.Color bg = ui.Color(0xFF1B2620);
 
   /// 渲染文档内容包围盒 → PNG。空文档返回 null（列表用占位图）。
   static Future<Uint8List?> render(BoardDocument doc,
-      {int maxSidePx = maxSide, double padPx = pad, ui.Color bgPx = bg}) async {
+      {int maxSidePx = maxSide, double padPx = pad, ui.Color? bgPx}) async {
+    final bg = bgPx ?? boardTone.value.base;
     final region = doc.contentBounds;
     if (region == null || region.isEmpty) return null;
     final r = region.inflate(padPx);
@@ -34,7 +36,7 @@ class BoardThumb {
     final c = ui.Canvas(rec);
     // 铺背景（同时规避 CanvasKit 空 picture 坑，同 BoardCapture）
     c.drawRect(ui.Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()),
-        ui.Paint()..color = bgPx);
+        ui.Paint()..color = bg);
     c.clipRect(ui.Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()));
     c.scale(w / r.width, h / r.height);
     c.translate(-r.left, -r.top);

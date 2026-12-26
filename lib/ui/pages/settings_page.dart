@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 
@@ -8,7 +11,9 @@ import '../../trace/sketch_edges.dart' show SketchStyle;
 import '../../trace/trace_mode.dart';
 import '../app_palette.dart';
 import '../appearance.dart';
+import '../board_tone.dart';
 import '../brush_settings.dart';
+import '../chalk_theme.dart';
 import '../chrome/chrome.dart';
 import '../pressable.dart';
 import '../readable_width.dart';
@@ -40,6 +45,7 @@ class _SettingsPageState extends State<SettingsPage> {
   AppearanceMode _appearance = appearanceMode.value;
   AccentChoice _accent = accentChoice.value;
   CanvasTopBarMode _canvasTopBar = canvasTopBarMode.value;
+  BoardTone _tone = boardTone.value;
   TraceModePref _traceModePref = TraceModePref.auto;
   SketchStyle _sketchStyle = SketchStyle.line;
   OcrLanguage _ocrLanguage = OcrLanguage.general;
@@ -106,6 +112,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       },
                     ),
                   ),
+                  _tile(title: '黑板', trailing: _boardTonePicker()),
                   _segmentedRow(
                     '画布顶栏',
                     ChromeSegmented<CanvasTopBarMode>(
@@ -310,6 +317,62 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  /// 黑板色候选：黑色 / 墨绿色 / 深绿色 / 中灰色，点一下画布与顶栏即时跟着换。
+  Widget _boardTonePicker() {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final t in BoardTone.values)
+          Semantics(
+            button: true,
+            selected: t == _tone,
+            label: '黑板颜色：${t.label}',
+            child: Pressable(
+              key: ValueKey('board-tone-${t.id}'),
+              haptic: false,
+              onTap: () {
+                if (t == _tone) return;
+                HapticFeedback.selectionClick();
+                setState(() => _tone = t);
+                saveBoardTone(t);
+              },
+              // 命中区 44pt（色块仍是 28pt）。
+              child: SizedBox(
+                width: 44,
+                height: 44,
+                child: Center(
+                  child: Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: t.base,
+                      border: Border.all(
+                        color: t == _tone ? _p.label : _p.separator,
+                        width: t == _tone ? 2 : 1,
+                      ),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        CustomPaint(painter: _BoardToneSwatchPainter(t)),
+                        if (t == _tone)
+                          Center(
+                            child: Icon(CupertinoIcons.check_mark,
+                                size: 13, color: ChalkColors.cream),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
   /// 强调色候选：点一下整棵树的按钮 / 开关 / 选中态跟着换。
   Widget _accentPicker() {
     return Row(
@@ -356,4 +419,62 @@ class _SettingsPageState extends State<SettingsPage> {
       ],
     );
   }
+}
+
+/// 黑板色圆点里的一小块真实板面：底色 + 微光 + 细尘 + 暗角。
+class _BoardToneSwatchPainter extends CustomPainter {
+  _BoardToneSwatchPainter(this.tone);
+
+  final BoardTone tone;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = Offset(size.width / 2, size.height / 2);
+    final r = math.min(size.width, size.height) / 2;
+    canvas.drawCircle(c, r, Paint()..color = tone.base);
+    canvas.drawCircle(
+      c,
+      r,
+      Paint()
+        ..shader = ui.Gradient.radial(
+          Offset(c.dx - r * 0.28, c.dy - r * 0.3),
+          r * 1.5,
+          [
+            tone.highlight.withValues(alpha: 0.35),
+            tone.highlight.withValues(alpha: 0),
+          ],
+        ),
+    );
+    final rand = math.Random(tone.textureSeed);
+    final speck = Paint()
+      ..color = Color.lerp(tone.base, const Color(0xFFFFFFFF), 0.55)!
+          .withValues(alpha: 0.28);
+    for (var i = 0; i < 16; i++) {
+      final angle = rand.nextDouble() * math.pi * 2;
+      final dist = math.sqrt(rand.nextDouble()) * r * 0.78;
+      canvas.drawCircle(
+        Offset(c.dx + math.cos(angle) * dist, c.dy + math.sin(angle) * dist),
+        0.35 + rand.nextDouble() * 0.45,
+        speck,
+      );
+    }
+    canvas.drawCircle(
+      c,
+      r,
+      Paint()
+        ..shader = ui.Gradient.radial(
+          c,
+          r,
+          [
+            tone.edge.withValues(alpha: 0),
+            tone.edge.withValues(alpha: 0.42),
+          ],
+          const [0.55, 1.0],
+        ),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _BoardToneSwatchPainter oldDelegate) =>
+      oldDelegate.tone != tone;
 }

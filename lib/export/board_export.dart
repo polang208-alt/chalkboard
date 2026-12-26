@@ -10,6 +10,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 
 import '../document/board_document.dart';
+import '../ui/board_tone.dart';
 import '../ui/board_thumb.dart' show BoardThumb;
 
 /// 一个待分享的文件（web 走内存、原生先落临时目录）。
@@ -47,7 +48,7 @@ class BoardExport {
       BoardThumb.render(doc,
           maxSidePx: exportMaxSide,
           padPx: exportPad,
-          bgPx: transparent ? exportTransparent : exportBg);
+          bgPx: transparent ? exportTransparent : boardTone.value.base);
 
   /// 多板 → PNG 列表（跳过空板）。
   static Future<List<Uint8List>> renderBoards(List<BoardDocument> docs,

@@ -17,8 +17,13 @@ class ChalkTextures {
   /// 测试用：当前缓存的颜色 shader 数量。
   static int get debugCachedColorCount => _shaders.length;
   static ui.Image? _bgNoise;
+  static final Map<int, ui.Image> _boardTiles = {};
   static ui.Image? _tooth;
   static ui.ImageShader? _toothShader;
+
+  /// 黑板表面纹理块边长（逻辑 px，可无缝平铺）。
+  static const int boardTileSize = 256;
+  static const double boardTileExtent = 256.0;
 
   static ui.Image speckleFor(ui.Color color) {
     final argb = color.toARGB32();
@@ -105,6 +110,124 @@ class ChalkTextures {
     }
     _bgNoise = rec.endRecording().toImageSync(128, 128);
     return _bgNoise!;
+  }
+
+  /// 整块黑板表面：底色 + 大块磨砂云斑 + 粉笔灰擦痕 + 细尘颗粒，256×256 无缝平铺。
+  ///
+  /// 纹理只加「手感」不加噪点：最亮/最暗叠层都在 4%–10% 左右，
+  /// 粉笔字与界面小字始终压在底纹之上。按底色 ARGB 缓存（四种传统板色各一份）。
+  static ui.Image boardTexture(ui.Color base, {int seed = 0}) {
+    final argb = base.toARGB32();
+    final key = (argb ^ (seed * 0x1F123BB5)) & 0x7FFFFFFF;
+    return _boardTiles.putIfAbsent(key, () {
+      const s = boardTileSize;
+      final rec = ui.PictureRecorder();
+      final c = ui.Canvas(rec);
+      final rect =
+          ui.Rect.fromLTWH(0, 0, s.toDouble(), s.toDouble());
+      c.drawRect(rect, ui.Paint()..color = base);
+      final rand = math.Random(seed ^ argb);
+      final light = ui.Color.lerp(base, const ui.Color(0xFFFFFFFF), 0.2)!;
+      final dark = ui.Color.lerp(base, const ui.Color(0xFF000000), 0.4)!;
+      final chalk = ui.Color.lerp(base, const ui.Color(0xFFFFF8E7), 0.55)!;
+
+      void wrapped(double cx, double cy, double reach,
+          void Function(double x, double y) draw) {
+        for (final ox in const <double>[-256.0, 0.0, 256.0]) {
+          for (final oy in const <double>[-256.0, 0.0, 256.0]) {
+            final x = cx + ox;
+            final y = cy + oy;
+            if (x + reach < 0 ||
+                x - reach > s ||
+                y + reach < 0 ||
+                y - reach > s) {
+              continue;
+            }
+            draw(x, y);
+          }
+        }
+      }
+
+      void blob(double cx, double cy, double radius, ui.Color color,
+          double alpha) {
+        wrapped(cx, cy, radius, (x, y) {
+          final center = ui.Offset(x, y);
+          c.drawCircle(
+            center,
+            radius,
+            ui.Paint()
+              ..shader = ui.Gradient.radial(center, radius, [
+                color.withValues(alpha: alpha),
+                color.withValues(alpha: 0),
+              ]),
+          );
+        });
+      }
+
+      // 1) 大块磨砂云斑：让底板有旧漆/石板的不均匀感，而不是一张纯色卡片。
+      for (var i = 0; i < 10; i++) {
+        blob(rand.nextDouble() * s, rand.nextDouble() * s,
+            42 + rand.nextDouble() * 66, light, 0.045 + rand.nextDouble() * 0.05);
+      }
+      for (var i = 0; i < 10; i++) {
+        blob(rand.nextDouble() * s, rand.nextDouble() * s,
+            46 + rand.nextDouble() * 72, dark, 0.055 + rand.nextDouble() * 0.06);
+      }
+
+      // 2) 板擦抹过的粉笔灰痕：横向拉长的低对比云雾。
+      for (var i = 0; i < 6; i++) {
+        final cx = rand.nextDouble() * s;
+        final cy = rand.nextDouble() * s;
+        final radius = 36 + rand.nextDouble() * 44;
+        final stretch = 1.7 + rand.nextDouble() * 0.9;
+        final angle = (rand.nextDouble() - 0.5) * 0.9;
+        final alpha = 0.042 + rand.nextDouble() * 0.038;
+        wrapped(cx, cy, radius * stretch + 4, (x, y) {
+          c.save();
+          c.translate(x, y);
+          c.rotate(angle);
+          c.scale(stretch, 1.0);
+          c.drawCircle(
+            ui.Offset.zero,
+            radius,
+            ui.Paint()
+              ..shader = ui.Gradient.radial(ui.Offset.zero, radius, [
+                chalk.withValues(alpha: alpha),
+                chalk.withValues(alpha: 0),
+              ]),
+          );
+          c.restore();
+        });
+      }
+
+      // 3) 细尘颗粒：明暗交替的微小石粒与粉笔灰，跨边缘补画保证平铺无缝。
+      void dot(double x, double y, double r, ui.Paint paint) {
+        for (final ox in const <double>[-256.0, 0.0, 256.0]) {
+          for (final oy in const <double>[-256.0, 0.0, 256.0]) {
+            final px = x + ox;
+            final py = y + oy;
+            if (px < -1 || px > s + 1 || py < -1 || py > s + 1) continue;
+            c.drawCircle(ui.Offset(px, py), r, paint);
+          }
+        }
+      }
+
+      final speck = ui.Paint();
+      for (var i = 0; i < 2900; i++) {
+        final bright = rand.nextBool();
+        final alpha = (bright ? 9 : 12) + rand.nextInt(8);
+        speck.color = (bright ? light : dark).withValues(alpha: alpha / 255);
+        dot(rand.nextDouble() * s, rand.nextDouble() * s,
+            0.22 + rand.nextDouble() * 0.44, speck);
+      }
+      for (var i = 0; i < 170; i++) {
+        speck.color = chalk.withValues(alpha: (18 + rand.nextInt(17)) / 255);
+        dot(rand.nextDouble() * s, rand.nextDouble() * s,
+            0.24 + rand.nextDouble() * 0.46, speck);
+      }
+
+      return rec.endRecording().toImageSync(s, s);
+    });
   }
 
   /// 石板孔隙贴图（粉笔感笔刷用）：白 + 变化的 alpha，128x128 无缝。
